@@ -5,6 +5,7 @@ import hashlib
 import re
 from pathlib import Path
 
+from .captions import embedded_caption
 from .progress import ProgressEvent
 from .util import LBXError, clean_path, digest, read_json, write_json
 
@@ -275,34 +276,57 @@ def scan(root, credentials, *, rehash=False, cache=True, progress=None):
     # Hashing can be expensive for a large archive. Complete the full metadata
     # and hierarchy preflight first, then inspect source bytes only if it passed.
     old_cache = read_json(cache_path) if cache_path.exists() else {}
-    cached_paths = set()
+    cached_paths = {}
+    missing_captions = []
     hash_total = hash_bytes = 0
-    for _, photos, _ in albums:
+    for _, photos, fields_by_name in albums:
         for photo, stat in photos:
             previous = old_cache.get(photo.relative_to(root).as_posix(), {})
             if not rehash and previous.get("stamp") == stamp(stat):
-                cached_paths.add(photo)
+                cached_paths[photo] = previous
+                if "embedded_caption" not in previous and "caption" not in fields_by_name.get(photo.name, {}):
+                    missing_captions.append(photo)
             else:
                 hash_total += 1
                 hash_bytes += stat.st_size
+
+    # Older caches and files that previously had an override only need a
+    # metadata read. The usual stamp check below still guards hash reuse.
+    for index, photo in enumerate(missing_captions):
+        report(ProgressEvent("Captions", index, len(missing_captions), detail=photo.name))
+        try:
+            if stamp(photo.stat()) != cached_paths[photo]["stamp"]:
+                raise LBXError("file changed after inventory; retry sync")
+            with photo.open("rb") as stream:
+                cached_paths[photo]["embedded_caption"] = embedded_caption(stream)
+        except (OSError, LBXError) as exc:
+            errors.append(f"{photo}: cannot read media: {exc}")
+    if missing_captions:
+        if errors:
+            raise LibraryValidationError(errors, warnings)
+        report(ProgressEvent("Captions", len(missing_captions), len(missing_captions), finished=True))
+
     hashed_files = hashed_bytes = 0
     report(ProgressEvent("Hashing", total=hash_total, bytes_total=hash_bytes,
                          detail=f"{len(cached_paths):,} cached files"))
     for node, photos, fields_by_name in albums:
         for photo, stat in photos:
             source_path = photo.relative_to(root).as_posix()
+            fields = fields_by_name.get(photo.name, {})
             try:
                 expected_stamp = stamp(stat)
                 if stamp(photo.stat()) != expected_stamp:
                     raise LBXError("file changed after inventory; retry sync")
-                previous = old_cache.get(source_path, {})
                 if photo in cached_paths:
-                    source_hash = previous["hash"]
+                    entry = cached_paths[photo]
                 else:
                     report(ProgressEvent("Hashing", hashed_files, hash_total, hashed_bytes, hash_bytes,
                                          detail=photo.name))
                     with photo.open("rb") as stream:
-                        source_hash = hashlib.file_digest(stream, "sha256").hexdigest()
+                        entry = {"stamp": expected_stamp, "hash": hashlib.file_digest(stream, "sha256").hexdigest()}
+                        if "caption" not in fields:
+                            stream.seek(0)
+                            entry["embedded_caption"] = embedded_caption(stream)
                     if stamp(photo.stat()) != expected_stamp:
                         raise LBXError("file changed while scanning; retry sync")
                     hashed_files += 1
@@ -310,12 +334,12 @@ def scan(root, credentials, *, rehash=False, cache=True, progress=None):
             except (OSError, LBXError) as exc:
                 errors.append(f"{photo}: cannot read media: {exc}")
                 continue
-            new_cache[source_path] = {"stamp": expected_stamp, "hash": source_hash}
-            fields = fields_by_name.get(photo.name, {})
+            new_cache[source_path] = entry
+            source_hash = entry["hash"]
             media.append({
                 "album": node["path"], "filename": photo.name, "source_hash": source_hash,
                 "mtime": stat.st_mtime, "title": fields.get("title", photo.stem),
-                "caption": fields.get("caption", photo.stem),
+                "caption": fields.get("caption", entry.get("embedded_caption") or photo.stem),
                 "tags": sorted(set(node["tags"]) | set(fields.get("tags", []))),
             })
             files[source_hash] = photo

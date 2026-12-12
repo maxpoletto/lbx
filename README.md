@@ -68,9 +68,12 @@ protected; an error lists their exact paths. The server's `lbx.sqlite3` is
 separate from these master-library files.
 
 Copy JPEG, PNG, WebP, or TIFF photographs into `photos/trips/norway/`. That's
-enough to create an album: its title is `norway`, and each photograph's caption
-defaults to its filename without the final extension (`DSC_0001.JPG` becomes
-`DSC_0001`). Names keep their original case, spaces, underscores, and punctuation.
+enough to create an album titled `norway`. LBX uses an embedded caption or
+description such as IPTC `Caption-Abstract` when available, then an embedded
+title. If neither exists, the caption defaults to the filename without the
+final extension (`DSC_0001.JPG` becomes `DSC_0001`). The photo title still
+defaults to `DSC_0001`. Names keep their original case, spaces, underscores,
+and punctuation.
 Albums add no tags or description by default; tags and other inherited settings
 from parent manifests still apply.
 
@@ -124,9 +127,12 @@ this manifest adds an alias and a translated caption.
 
 Replace `fjord.jpg` with an actual filename, or omit `title_photo` and `media`.
 All fields in album manifests are optional, so a file containing only `tags`
-or `media` is valid. Explicit titles and captions override the defaults; an
-explicit empty caption stays empty. A directory holds subdirectories or
-photographs, never both. An optional local `readme.md` supplies the description
+or `media` is valid. A manifest caption always wins, including a translation
+or an explicit `"caption": ""` to suppress embedded text. Only the resulting
+caption appears in the lightbox and contributes to caption search.
+
+A directory holds subdirectories or photographs, never both. An optional
+local `readme.md` supplies the description
 when the manifest omits it or sets it to empty text, including when there is no
 album manifest.
 
@@ -209,10 +215,16 @@ when redirected.
 
 You can go straight to `sync`. Running `doctor` reads every included file even
 on a cache hit, checks readability and counts unique sources. A subsequent
-`sync` can reuse those hashes. `sync --dry-run`
-still scans/hashes and negotiates with the server, but does not upload, publish,
-or update the local hash cache. Smaller image variants are generated on demand
-when viewers request them; sync does not pre-generate them.
+`sync` can reuse those hashes.
+
+For a library synced before embedded captions were supported, run a normal
+`sync`. The one-time **Captions** phase reads missing metadata locally
+while reusing cached hashes. Unchanged originals already on the server need
+no upload. LBX caches the result even when a photo has no embedded caption.
+
+`sync --dry-run` still scans, hashes and negotiates with the server. It skips
+uploads, publication and local cache updates. LBX generates smaller image
+variants on demand when viewers request them.
 
 Sync uses the same HTTP upload protocol for local and remote servers; there is
 currently no local batch-copy/import mode. Uploads are sequential. The server

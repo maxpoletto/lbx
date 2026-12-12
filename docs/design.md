@@ -101,11 +101,20 @@ filename), `highlight_photo` (fallback cover if title_photo is absent), and
 `media`. A missing cover selects the first filename. Media metadata is an object
 keyed by filename with optional `title`, `caption`, and `tags`. Media titles and
 captions accept text or language objects. Tags union with inherited album tags.
-Missing media titles and captions use the exact filename stem (only the final
-extension is removed). Explicit values override these defaults, including an
-empty caption. The lightbox displays identical title/caption text once rather
-than repeating it. Metadata for absent/filtered files warns; a missing explicit
-cover fails validation.
+Missing media titles use the exact filename stem (only the final extension is
+removed). For captions, LBX uses the first applicable value in this order.
+
+1. A manifest `media[filename].caption`, including an empty string or translations.
+2. IPTC `Caption-Abstract` (2:120), XMP `dc:description`, EXIF `ImageDescription`,
+   then PNG `Description`.
+3. XMP `dc:title`, IPTC `ObjectName` (2:5), EXIF `XPTitle`, then PNG `Title`.
+4. The filename stem.
+
+Blank embedded values are skipped. XMP language alternatives use `x-default`
+or the first nonempty alternative. Embedded text is limited to 4,096 characters.
+Only the selected caption enters the snapshot and search index. The lightbox
+shows identical title and caption text once. Metadata for absent or filtered
+files warns. A missing explicit cover fails validation.
 
 `lbx album <directory>` edits the local title, description, tags, sort order
 and cover (`title_photo`). It finds the root above the album and reads existing
@@ -195,6 +204,11 @@ included photo, not just changed manifests. Source bytes are separately
 negotiated and uploaded once per distinct hash. A local stat cache avoids
 rehashing unchanged photographs; include/exclude changes and ancestor metadata
 changes are still discovered by every scan.
+The CLI reads embedded captions alongside hashing when a manifest omits the
+caption. The local cache records the result, including a missing value. If a
+hash is cached but its caption lookup is missing, the CLI reads the metadata
+in a separate file-counted phase. This covers older libraries and newly removed
+caption overrides without requiring a server migration or re-upload.
 The discovery pass also records file sizes and stat stamps before source reads.
 Hash progress counts only uncached work (or all files with `--rehash`), weighting
 its percentage/ETA by bytes. Stat stamps are checked again before using a cached
