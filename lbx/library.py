@@ -52,6 +52,14 @@ def string_list(value, field):
         raise LBXError(f"{field} must be a list of nonempty strings")
 
 
+def included_by_filters(filename, rules):
+    for rule in rules:
+        action, pattern = rule.split(":", 1)
+        if fnmatch.fnmatchcase(filename, pattern):
+            return action == "include"
+    return True
+
+
 def validate_manifest(manifest, *, root, album):
     if not isinstance(manifest, dict):
         raise LBXError("Manifest must be a JSON object")
@@ -188,7 +196,7 @@ def scan(root, credentials, *, rehash=False, cache=True, progress=None):
         unknown_labels = set(manifest.get("access", [])) - keys.keys()
         if unknown_labels:
             errors.append(f"{manifest_path}: unknown access labels: {', '.join(sorted(unknown_labels))}")
-        filters = manifest.get("filter", []) + (parent["filters"] if parent else ["include:*"])
+        filters = manifest.get("filter", []) + (parent["filters"] if parent else [])
         tags = sorted(set(manifest.get("tags", [])) | set(parent["tags"] if parent else []))
         acl = list(parent["acl"]) if parent else []
         if manifest.get("visibility") == "private":
@@ -228,13 +236,7 @@ def scan(root, credentials, *, rehash=False, cache=True, progress=None):
             except LBXError as exc:
                 errors.append(f"{photo}: {exc}")
                 continue
-            include = False
-            for rule in filters:
-                action, pattern = rule.split(":", 1)
-                if fnmatch.fnmatchcase(photo.name, pattern):
-                    include = action == "include"
-                    break
-            if not include:
+            if not included_by_filters(photo.name, filters):
                 continue
             included.add(photo.name)
             try:
