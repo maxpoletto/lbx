@@ -182,11 +182,14 @@ class Repository:
         local_nodes = {n["path"] for n in snapshot["nodes"]}
         remote = {(r[0], r[1]): r[2] for r in db.execute("SELECT album,filename,source_hash FROM media")}
         local = {(m["album"], m["filename"]): m["source_hash"] for m in snapshot["media"]}
-        known = {r[0] for r in db.execute("SELECT hash FROM sources")}
+        known = dict(db.execute("SELECT hash, byte_size FROM sources"))
         missing = sorted(h for h in set(local.values()) if h not in known or not self.storage.exists(source_key(h)))
+        # Pruning removes references only. A lost object with a surviving row
+        # will be replaced, so don't count it in both retained and new bytes.
+        retained = sum(known.values()) - sum(known.get(h, 0) for h in missing)
         return {
             "revision": state["revision"], "unchanged": state["snapshot_hash"] == digest(snapshot) and not missing,
-            "missing": missing, "add": len(local.keys() - remote.keys()),
+            "missing": missing, "retained_source_bytes": retained, "add": len(local.keys() - remote.keys()),
             "update": sum(remote[k] != local[k] for k in local.keys() & remote.keys()),
             "remove": len(remote.keys() - local.keys()), "remove_nodes": len(remote_nodes - local_nodes),
             "albums": sum(n["kind"] == "album" for n in snapshot["nodes"]), "photos": len(local),

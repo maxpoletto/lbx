@@ -315,6 +315,42 @@ def test_sync_can_disable_all_progress_including_server_status(library, deployed
     assert output.err == ""
 
 
+def test_dry_run_counts_missing_and_retained_originals(library, deployed, monkeypatch, capsys):
+    root, _, _ = library
+    app, repo, snapshot = deployed
+    calls = connect_to_test_server(monkeypatch, app)
+    cache = root / ".lbx/hash-cache.json"
+    before = cache.read_bytes()
+    album = root / "trips/norway"
+    existing = (album / "fjord.jpg").stat().st_size
+    removed = root / "private/family/secret.jpg"
+    retained = existing + removed.stat().st_size
+    removed.unlink()
+    new = album / "new.jpg"
+    photo(new, "orange")
+    shutil.copyfile(new, album / "duplicate.jpg")
+    added = new.stat().st_size
+
+    def check(missing):
+        assert main(["sync", str(root), "--dry-run", "--no-progress"]) == 0
+        lines = capsys.readouterr().out.splitlines()
+        assert any("Originals to upload" in line and f"({missing:,} bytes)" in line for line in lines)
+        assert any("Server originals after sync" in line and f"({retained + added:,} bytes)" in line for line in lines)
+        assert cache.read_bytes() == before
+        assert repo.state()["revision"] == 1
+
+    check(added)
+    # A previously uploaded object awaiting publication already occupies space.
+    repo.upload(hashlib.sha256(new.read_bytes()).hexdigest(), io.BytesIO(new.read_bytes()), added)
+    check(0)
+    # The database still knows this source, but its object needs to be replaced.
+    from lbx.images import source_key
+    source = next(item for item in snapshot["media"] if item["filename"] == "fjord.jpg")
+    (repo.storage.root / source_key(source["source_hash"])).unlink()
+    check(existing)
+    assert calls == ["sync/negotiate"] * 3
+
+
 def test_sync_reuses_one_terminal_line_and_shows_active_file(library, deployed, monkeypatch, capsys):
     root, _, _ = library
     app, _, _ = deployed

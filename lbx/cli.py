@@ -11,7 +11,7 @@ from urllib.request import Request, urlopen
 
 from .db import Repository
 from .library import LibraryValidationError, scan, validate_manifest
-from .progress import ProgressDisplay, ProgressEvent
+from .progress import ProgressDisplay, ProgressEvent, byte_size
 from .storage import storage_from_environment
 from .util import LBXError, canonical, new_identity, read_json, write_json
 
@@ -117,24 +117,25 @@ def _sync_library(args, progress):
     progress.message("Checking server inventory...")
     plan = client.request("POST", "sync/negotiate", snapshot)
     removals = plan["remove"] or plan["remove_nodes"]
+    uploads = [(h, files[h], files[h].stat().st_size) for h in plan["missing"]]
+    total_bytes = sum(size for _, _, size in uploads)
     if args.verbose or args.dry_run or removals:
         progress.clear()
         print(f"{plan['albums']} albums · {plan['photos']} photographs · {len(plan['missing'])} source uploads")
         print(f"+{plan['add']} new · {plan['update']} changed files · -{plan['remove']} photographs / -{plan['remove_nodes']} directories")
+        print(f"Originals to upload: {byte_size(total_bytes)} ({total_bytes:,} bytes)")
+        if "retained_source_bytes" in plan:
+            projected = plan["retained_source_bytes"] + total_bytes
+            print(f"Server originals after sync: {byte_size(projected)} ({projected:,} bytes)")
     if args.dry_run:
         return "Dry run: the server was not changed."
     if removals and not args.prune:
         raise LBXError("Content would be removed. Review --dry-run, then use --prune to apply deletions")
     if plan["unchanged"]:
         return f"Already up to date (revision {plan['revision']})."
-    uploads = []
-    for source_hash in plan["missing"]:
-        photo = files[source_hash]
-        size = photo.stat().st_size
+    for _, photo, size in uploads:
         if size > 128 * 1024 * 1024:
             raise LBXError(f"{photo} exceeds the 128 MiB upload limit")
-        uploads.append((source_hash, photo, size))
-    total_bytes = sum(size for _, _, size in uploads)
     sent_bytes = 0
     for index, (source_hash, photo, size) in enumerate(uploads):
         if args.verbose:

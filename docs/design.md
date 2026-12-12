@@ -248,7 +248,11 @@ only for a changed snapshot. An unchanged retry is a no-op. A concurrent commit
 returns 409 and the CLI asks the owner to retry negotiation.
 
 The CLI validates locally before making requests. Dry runs negotiate and print
-diff counts but do not upload, publish, or update the local hash cache. For a
+diff counts and storage totals without uploading, publishing, or updating
+the local hash cache. The server returns `retained_source_bytes`, the sum of
+recorded source sizes excluding objects that need replacement. The client
+adds the sizes of distinct missing sources to project total original storage.
+This includes interrupted uploads and originals kept after pruning. For a
 stale master, `--prune` really does remove server references absent locally;
 use the preview. No subtree-sync ambiguity exists because only full-library
 sync is supported. Key management edits credentials locally; its server effect

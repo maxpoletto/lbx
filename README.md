@@ -264,9 +264,10 @@ For a library synced before embedded captions were supported, run a normal
 while reusing cached hashes. Unchanged originals already on the server need
 no upload. LBX caches the result even when a photo has no embedded caption.
 
-`sync --dry-run` still scans, hashes and negotiates with the server. It skips
-uploads, publication and local cache updates. LBX generates smaller image
-variants on demand when viewers request them.
+`sync --dry-run` scans, hashes and negotiates with the server. It reports the
+bytes to upload and the projected total for stored originals, including
+previous uploads retained after `--prune`. These figures exclude SQLite and
+the image cache. Dry runs skip uploads, publication and local cache updates.
 
 Sync uses the same HTTP upload protocol for local and remote servers; there is
 currently no local batch-copy/import mode. Uploads are sequential. The server
