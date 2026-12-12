@@ -2,7 +2,9 @@
 
 import fnmatch
 import hashlib
+import os
 import re
+from dataclasses import dataclass
 from pathlib import Path
 
 from .captions import embedded_caption
@@ -131,15 +133,33 @@ def validate_manifest(manifest, *, root, album):
             string_list(fields["tags"], "tags")
 
 
-def scan(root, credentials, *, rehash=False, cache=True, progress=None):
+@dataclass
+class Inventory:
+    root: Path
+    identity: dict
+    site: dict
+    nodes: list[dict]
+    albums: list[tuple[dict, list[tuple[Path, os.stat_result]], dict]]
+    warnings: list[str]
+
+    def photos(self):
+        for _, photos, _ in self.albums:
+            yield from photos
+
+
+def stamp(stat):
+    return [stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns]
+
+
+def inventory(root, credentials, *, progress=None):
+    """Validate the tree and collect included photos without reading their contents."""
     root = Path(root).resolve()
     identity = read_json(root / ".lbx/identity.json")
     if (not isinstance(identity, dict) or not isinstance(identity.get("site_id"), str)
             or not re.fullmatch(r"[0-9a-f]{32}", identity["site_id"])
             or not isinstance(identity.get("secret"), str) or not re.fullmatch(r"[0-9a-f]{64}", identity["secret"])):
         raise LBXError("Invalid .lbx/identity.json; restore the original collection identity")
-    cache_path = root / ".lbx/hash-cache.json"
-    new_cache, nodes, media, files, warnings = {}, [], [], {}, []
+    nodes, warnings = [], []
     errors, hints, albums = [], [], []
     site_manifest = {}
     found_files = found_bytes = found_directories = 0
@@ -152,9 +172,6 @@ def scan(root, credentials, *, rehash=False, cache=True, progress=None):
     def report(event):
         if progress is not None:
             progress(event)
-
-    def stamp(stat):
-        return [stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns]
 
     report(ProgressEvent("Inventory", detail="finding directories and file sizes"))
 
@@ -288,6 +305,32 @@ def scan(root, credentials, *, rehash=False, cache=True, progress=None):
                          detail=f"{found_directories:,} directories", finished=True))
     if errors:
         raise LibraryValidationError(errors, warnings, hints)
+    site = {key: site_manifest.get(key, default) for key, default in
+            (("name", "LBX"), ("author", ""), ("url", ""), ("max_size", 0))}
+    return Inventory(root, identity, site, nodes, albums, warnings)
+
+
+def hash_source(photo, expected_stamp, *, read_caption=False):
+    with photo.open("rb") as stream:
+        entry = {"stamp": expected_stamp, "hash": hashlib.file_digest(stream, "sha256").hexdigest()}
+        if read_caption:
+            stream.seek(0)
+            entry["embedded_caption"] = embedded_caption(stream)
+    if stamp(photo.stat()) != expected_stamp:
+        raise LBXError("file changed while scanning; retry sync")
+    return entry
+
+
+def scan(root, credentials, *, rehash=False, cache=True, progress=None):
+    tree = inventory(root, credentials, progress=progress)
+    root, albums, warnings = tree.root, tree.albums, tree.warnings
+    cache_path = root / ".lbx/hash-cache.json"
+    keys = credentials.get("access", {})
+    new_cache, media, files, errors = {}, [], {}, []
+
+    def report(event):
+        if progress is not None:
+            progress(event)
 
     # Hashing can be expensive for a large archive. Complete the full metadata
     # and hierarchy preflight first, then inspect source bytes only if it passed.
@@ -338,13 +381,7 @@ def scan(root, credentials, *, rehash=False, cache=True, progress=None):
                 else:
                     report(ProgressEvent("Hashing", hashed_files, hash_total, hashed_bytes, hash_bytes,
                                          detail=photo.name))
-                    with photo.open("rb") as stream:
-                        entry = {"stamp": expected_stamp, "hash": hashlib.file_digest(stream, "sha256").hexdigest()}
-                        if "caption" not in fields:
-                            stream.seek(0)
-                            entry["embedded_caption"] = embedded_caption(stream)
-                    if stamp(photo.stat()) != expected_stamp:
-                        raise LBXError("file changed while scanning; retry sync")
+                    entry = hash_source(photo, expected_stamp, read_caption="caption" not in fields)
                     hashed_files += 1
                     hashed_bytes += stat.st_size
             except (OSError, LBXError) as exc:
@@ -364,10 +401,7 @@ def scan(root, credentials, *, rehash=False, cache=True, progress=None):
     report(ProgressEvent("Hashing", hashed_files, hash_total, hashed_bytes, hash_bytes,
                          detail=f"{len(cached_paths):,} cached files", finished=True))
     snapshot = {
-        "identity": identity,
-        "site": {key: site_manifest.get(key, default) for key, default in
-                 (("name", "LBX"), ("author", ""), ("url", ""), ("max_size", 0))},
-        "nodes": nodes, "media": media,
+        "identity": tree.identity, "site": tree.site, "nodes": tree.nodes, "media": media,
         "access": [{"label": label, "token_hash": hashlib.sha256(value["token"].encode()).hexdigest(),
                     "expires_at": value.get("expires_at")} for label, value in sorted(keys.items())],
     }
