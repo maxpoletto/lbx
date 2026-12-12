@@ -33,7 +33,7 @@ def read_json(path):
         raise LBXError(f"{path}: {exc}") from exc
 
 
-def write_json(path, value, *, private=False):
+def write_json(path, value, *, private=False, mode=0o644):
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     fd, temporary = tempfile.mkstemp(dir=path.parent, prefix=".lbx-")
@@ -43,7 +43,7 @@ def write_json(path, value, *, private=False):
             out.write("\n")
             out.flush()
             os.fsync(out.fileno())
-        os.chmod(temporary, 0o600 if private else 0o644)
+        os.chmod(temporary, 0o600 if private else mode)
         os.replace(temporary, path)
     finally:
         Path(temporary).unlink(missing_ok=True)

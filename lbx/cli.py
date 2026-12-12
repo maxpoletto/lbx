@@ -243,6 +243,11 @@ def parser():
     init.add_argument("--name", default="My photographs")
     init.add_argument("--author", default="")
 
+    album = commands.add_parser("album", help="Interactively create or edit a leaf album's manifest",
+                                description="Edit title, description, tags, sort order and cover photo locally. "
+                                            "Press Tab to complete tags and choices. Review changes before saving.")
+    album.add_argument("directory", type=Path, help="Existing leaf album inside a library")
+
     sync = commands.add_parser("sync", help="Validate, negotiate, upload missing sources, then publish atomically")
     library_arguments(sync)
     remote_arguments(sync)
@@ -307,6 +312,9 @@ def main(argv=None):
                   "Run lbx doctor on the library to check its layout.\n"
                   "Start lbx serve with a separate --data directory outside the photo tree, "
                   "then run lbx sync in another terminal.")
+        elif args.command == "album":
+            from .album import edit_album
+            edit_album(args.directory)
         elif args.command == "sync":
             sync_library(args)
         elif args.command == "doctor":

@@ -107,6 +107,14 @@ empty caption. The lightbox displays identical title/caption text once rather
 than repeating it. Metadata for absent/filtered files warns; a missing explicit
 cover fails validation.
 
+`lbx album <directory>` edits the local title, description, tags, sort order
+and cover (`title_photo`). It finds the root above the album and reads existing
+tags from folder, album and photo metadata in the master tree. It needs no
+server or credentials and runs without hashing or decoding photos. The editor
+shows inherited values separately from local overrides and preserves
+unrelated fields, including aliases, access rules and photo metadata. It
+checks the album again before replacing the manifest with an atomic write.
+
 `?lang=xx` selects a translation, then English, then the first supplied language.
 Titles, descriptions, captions, and tags are escaped in HTML. All localized
 media text contributes to search; album title text is included with each media

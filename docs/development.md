@@ -29,6 +29,8 @@ The runtime is entirely Python plus browser-native JavaScript. `lbx/library.py`
 validates and projects manifests; `db.py` owns schema/transactions; `storage.py`
 abstracts portable object keys; `images.py` inspects and renders photographs;
 `web.py` serves pages and the owner API; `cli.py` implements the owner workflow.
+`album.py` uses prompt_toolkit for interactive completion and plain prompts
+for redirected input. The editor and scanner share filename filter matching.
 Templates and static assets ship in the Python package.
 
 The pytest suite uses isolated temporary libraries and SQLite databases. It

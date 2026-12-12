@@ -12,6 +12,7 @@ dependencies = [
     "Flask>=3.1,<4",
     "Pillow>=11,<14",
     "markdown-it-py>=3,<5",
+    "prompt-toolkit>=3.0.43,<4",
     "wcwidth>=0.2.13,<1",
 ]
 

@@ -74,8 +74,37 @@ defaults to its filename without the final extension (`DSC_0001.JPG` becomes
 Albums add no tags or description by default; tags and other inherited settings
 from parent manifests still apply.
 
-Only the root `manifest.json` is required. To customize an album, optionally add
-`photos/trips/norway/manifest.json`:
+Only the root `manifest.json` is required.
+
+### Edit an album
+
+Point the interactive editor at an existing leaf directory to create or update
+its `manifest.json` locally.
+
+```sh
+./dev lbx album ./photos/trips/norway
+```
+
+The editor prompts for title, description, tags, sort order and cover photo.
+**Enter** keeps the current setting. Type `-` to remove a local override.
+For existing translations, it prompts once per language.
+
+- At the tag prompt, type a new tag or press **Tab** to browse tags used
+  anywhere in the library, including on individual photos. Type a prefix to
+  narrow the menu. **Tab** and **Shift+Tab** cycle through matches. Enter one
+  tag per line, including spaces, then press **Enter** on a blank line to finish.
+- Type `-summer` to remove `summer` from this album or `-` to clear its local
+  tags. Inherited tags stay on the parent. Prefix a literal tag starting
+  with `-`, `+` or `?` with `+`.
+- Sort order and cover photo also support completion. Type `?` to list choices.
+  The cover list respects all active filename filters.
+
+Review the changes and type `y` to save. **Ctrl+C** cancels. Keeping all defaults
+leaves a new album without a manifest. Editing reads local metadata and leaves
+the photos untouched. Run `sync` when ready to publish.
+
+You can also edit `photos/trips/norway/manifest.json` directly. For example,
+this manifest adds an alias and a translated caption.
 
 ```json
 {
@@ -100,6 +129,8 @@ explicit empty caption stays empty. A directory holds subdirectories or
 photographs, never both. An optional local `readme.md` supplies the description
 when the manifest omits it or sets it to empty text, including when there is no
 album manifest.
+
+### Validate and sync
 
 For an optional offline check of the entire archive, run
 
