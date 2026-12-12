@@ -243,10 +243,11 @@ def parser():
     init.add_argument("--name", default="My photographs")
     init.add_argument("--author", default="")
 
-    album = commands.add_parser("album", help="Interactively create or edit a leaf album's manifest",
-                                description="Edit title, description, tags, sort order and cover photo locally. "
+    album = commands.add_parser("album", help="Edit library settings or a leaf album's manifest interactively",
+                                description="Choose the library root for site settings and album defaults, "
+                                            "or a leaf album for its title, description, tags, sort order and cover. "
                                             "Press Tab to complete tags and choices. Review changes before saving.")
-    album.add_argument("directory", type=Path, help="Existing leaf album inside a library")
+    album.add_argument("directory", type=Path, help="Library root or existing leaf album")
 
     sync = commands.add_parser("sync", help="Validate, negotiate, upload missing sources, then publish atomically")
     library_arguments(sync)

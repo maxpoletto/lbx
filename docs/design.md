@@ -124,13 +124,18 @@ Only the selected caption enters the snapshot and search index. The lightbox
 shows identical title and caption text once. Metadata for absent or filtered
 files warns. A missing explicit cover fails validation.
 
-`lbx album <directory>` edits the local title, description, tags, sort order
-and cover (`title_photo`). It finds the root above the album and reads existing
-tags from folder, album and photo metadata in the master tree. It needs no
-server or credentials and runs without hashing or decoding photos. The editor
-shows inherited values separately from local overrides and preserves
-unrelated fields, including aliases, access rules and photo metadata. It
-checks the album again before replacing the manifest with an atomic write.
+`lbx album <directory>` edits one local manifest. At the root it guides the
+user through site details, tags, sorting, image limits, album layout,
+filters, enabled state and access. The version stays fixed. A home page
+heading that matches the old library name follows a rename unless edited
+separately. A leaf album gets prompts for title, description, tags, sort
+order and cover (`title_photo`). Other album fields are preserved.
+
+Both modes read tag suggestions from folder, album and photo metadata in the
+master tree without hashing or decoding photos. The editor needs no server
+or credentials. `doctor` and `sync` validate key labels against the credentials.
+After confirmation, the editor checks for concurrent changes before replacing
+the manifest with an atomic write.
 
 `?lang=xx` selects a translation, then English, then the first supplied language.
 Titles, descriptions, captions, and tags are escaped in HTML. All localized

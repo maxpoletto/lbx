@@ -46,11 +46,10 @@ def test_tag_suggestions_include_photo_tags_and_skip_hidden_and_linked_trees(lib
     assert library_tags(root) == {"summer", "travel", "Sicilia", "New York"}
 
 
-def test_reject_root_folder_and_linked_album_or_manifest(library):
+def test_reject_intermediate_folder_and_linked_album_or_manifest(library):
     root, _, _ = library
-    for directory in (root, root / "trips"):
-        with pytest.raises(LBXError, match="leaf album"):
-            load_album(directory)
+    with pytest.raises(LBXError, match="leaf album"):
+        load_album(root / "trips")
     (root / "linked").symlink_to(root / "trips/norway", target_is_directory=True)
     with pytest.raises(LBXError, match="symlinks"):
         load_album(root / "linked")
@@ -84,6 +83,66 @@ def test_tag_menu_completes_whole_phrases_and_updates_choices(monkeypatch):
 def run_editor(monkeypatch, directory, *answers):
     monkeypatch.setattr(sys, "stdin", io.StringIO("".join(answer + "\n" for answer in answers)))
     return main(["album", str(directory)])
+
+
+def test_edit_root_guides_library_and_inherited_settings(library, monkeypatch, capsys):
+    root, owner, credentials = library
+    path = root / "manifest.json"
+    child = root / "trips/norway/manifest.json"
+    untouched = {p: p.read_bytes() for p in (child, owner, root / ".lbx/identity.json")}
+    assert run_editor(
+        monkeypatch, root,
+        "-", "Archive", "", "A. Photographer", "https://example.org", "Family pictures",
+        "?", "travel", "", "name:rev",
+        "20001", "1600", "small", "0", "240", "circle", "square", "maybe", "n", "yes",
+        "skip:*.png", "exclude:*.png", "include:*", "", "", "private", "", "outer", "inner", "", "y",
+    ) == 0
+    output = capsys.readouterr().out
+    assert "Library  " in output and "Cover photo" not in output
+    assert "summer" in output.split("Tag [none]")[1]
+    assert "max_size must be an integer" in output and "thumbnail_size must be an integer" in output
+    assert "Invalid filter rule" in output and "requires at least one access label" in output
+    assert 'thumbnail_size  240' in output and 'show_captions  false' in output
+    assert read_json(path) == {
+        "version": "1", "name": "Archive", "title": "Archive", "author": "A. Photographer",
+        "url": "https://example.org", "description": "Family pictures", "tags": ["travel"],
+        "sort_order": "name:rev", "max_size": 1600, "thumbnail_size": 240, "thumbnail_shape": "square",
+        "show_captions": False, "show_photo_numbers": True, "filter": ["exclude:*.png", "include:*"],
+        "visibility": "private", "access": ["outer", "inner"],
+    }
+    assert all(p.read_bytes() == before for p, before in untouched.items())
+    assert not (root / ".lbx/hash-cache.json").exists()
+    snapshot, _, _ = scan(root, credentials)
+    assert snapshot["site"]["max_size"] == 1600
+    album = next(n for n in snapshot["nodes"] if n["path"] == "trips/norway")
+    assert album["grid"]["thumbnail_size"] == 240 and not album["grid"]["show_captions"]
+    assert album["acl"] == [["inner", "outer"]]
+
+
+def test_edit_root_before_init_preserves_translations_and_resets_overrides(tmp_path, monkeypatch, capsys):
+    path = tmp_path / "manifest.json"
+    original = {"version": "1", "name": "Old", "title": {"en": "Home", "it": "Inizio"},
+                "visibility": "private", "access": ["family"], "max_size": 1200, "show_captions": False,
+                "thumbnail_size": 300, "filter": ["exclude:*.tif"]}
+    write_json(path, original, private=True)
+    assert run_editor(monkeypatch, tmp_path, "New", "", "", "", "", "", "", "",
+                      "0", "-", "", "-", "", "", "", "", "", "y") == 0
+    expected = dict(original, name="New", max_size=0)
+    del expected["show_captions"], expected["thumbnail_size"]
+    assert read_json(path) == expected
+    assert path.stat().st_mode & 0o777 == 0o600
+    assert "lbx init" in capsys.readouterr().out
+
+
+def test_root_defaults_and_cancel_leave_bytes_untouched(library, monkeypatch, capsys):
+    root, _, _ = library
+    path = root / "manifest.json"
+    before = path.read_bytes()
+    assert run_editor(monkeypatch, root, *([""] * 15)) == 0
+    assert "No changes." in capsys.readouterr().out
+    assert run_editor(monkeypatch, root, "New name", *([""] * 14), "n") == 0
+    assert "Cancelled" in capsys.readouterr().out
+    assert path.read_bytes() == before
 
 
 def test_create_album_from_suggestions_and_new_tags(library, monkeypatch, capsys):

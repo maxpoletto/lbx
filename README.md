@@ -79,17 +79,29 @@ from parent manifests still apply.
 
 Only the root `manifest.json` is required.
 
-### Edit an album
+### Edit library settings or an album
 
-Point the interactive editor at an existing leaf directory to create or update
-its `manifest.json` locally.
+Point the interactive editor at the library root to review its settings.
+
+```sh
+./dev lbx album ./photos
+```
+
+The root prompts cover the library name, home page heading, author, website
+URL, description, tags, sorting, image limits and [album layout](#album-layout).
+You can also change filename filters, enable or disable the library, and set
+its visibility. For a private library, enter existing sharing key **labels**.
+LBX checks them against the owner credentials during `doctor` or `sync`.
+Only the root manifest changes. Albums keep their local overrides.
+
+To create or update a leaf album's `manifest.json`, use its directory instead.
 
 ```sh
 ./dev lbx album ./photos/trips/norway
 ```
 
-The editor prompts for title, description, tags, sort order and cover photo.
-**Enter** keeps the current setting. Type `-` to remove a local override.
+The album prompts cover title, description, tags, sort order and cover photo.
+In either mode, **Enter** keeps the current setting. Type `-` to reset it.
 For existing translations, it prompts once per language.
 
 - At the tag prompt, type a new tag or press **Tab** to browse tags used

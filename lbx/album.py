@@ -1,4 +1,4 @@
-"""Local album metadata editing. Only manifests and directory entries are needed."""
+"""Local library and album editing. Only manifests and directory entries are needed."""
 
 import json
 import os
@@ -11,7 +11,7 @@ from pathlib import Path
 from prompt_toolkit import prompt
 from prompt_toolkit.completion import WordCompleter
 
-from .library import EXTENSIONS, SORTS, included_by_filters, validate_manifest
+from .library import EXTENSIONS, GRID_DEFAULTS, SORTS, included_by_filters, validate_manifest
 from .util import LBXError, clean_path, read_json, write_json
 
 
@@ -28,7 +28,7 @@ class Album:
 def load_album(directory):
     directory = Path(os.path.abspath(directory))
     if not directory.is_dir():
-        raise LBXError(f"{directory}: expected an existing album directory")
+        raise LBXError(f"{directory}: expected a library root or an existing album directory")
 
     # Walk up from the album so the closest filter and sort settings win.
     filters, tags, sort = [], set(), None
@@ -38,12 +38,12 @@ def load_album(directory):
             raise LBXError(f"{folder}: symlinks are not supported")
         data = read_json(path) if path.exists() else {}
         is_root = (folder / ".lbx/identity.json").is_file() or (isinstance(data, dict) and "version" in data)
-        if is_root and folder == directory:
-            raise LBXError("Choose a leaf album below the library root")
         try:
-            validate_manifest(data, root=is_root, album=folder == directory)
+            validate_manifest(data, root=is_root, album=folder == directory and not is_root)
         except LBXError as exc:
             raise LBXError(f"{path}: {exc}") from exc
+        if is_root and folder == directory:
+            return Album(folder, directory, data, set(), "taken", [])
         filters.extend(data.get("filter", []))
         if folder == directory:
             manifest = data
@@ -155,11 +155,11 @@ def edit_tags(data, inherited, known):
             if tag in tags:
                 tags.remove(tag)
             else:
-                print("Only tags on this album can be removed here.")
+                print("Only local tags can be removed here.")
         else:
             tag = answer.removeprefix("+").strip()
             if tag in inherited or tag in tags:
-                print("This tag already applies to the album.")
+                print("This tag already applies here.")
             elif tag:
                 tags.append(tag)
                 known.add(tag)
@@ -170,31 +170,141 @@ def edit_tags(data, inherited, known):
             data.pop("tags", None)
 
 
+def edit_number(data, key, label, default):
+    while True:
+        answer = ask(label, str(data.get(key, default)))
+        if not answer:
+            return
+        if answer == "-":
+            data.pop(key, None)
+            return
+        try:
+            value = int(answer)
+            validate_manifest({**data, key: value}, root=True, album=False)
+        except LBXError as exc:
+            print(exc)
+        except ValueError:
+            print("Enter a whole number of pixels.")
+        else:
+            data[key] = value
+            return
+
+
+def edit_switch(data, key, label, default):
+    while True:
+        current = "yes" if data.get(key, default) else "no"
+        answer = ask(label + " (yes/no)", current, ["yes", "no"]).lower()
+        if not answer:
+            return
+        if answer == "-":
+            data.pop(key, None)
+            return
+        if answer in ("y", "yes", "true", "n", "no", "false"):
+            data[key] = answer in ("y", "yes", "true")
+            return
+        print("Choose yes or no.")
+
+
+def edit_list(data, key, label):
+    """Replace a list one entry per line so patterns can contain spaces and commas."""
+    original = data.get(key, [])
+    values = []
+    while True:
+        answer = ask("Next entry") if values else ask(label, ", ".join(original) or "none")
+        if answer and answer != "-":
+            try:
+                validate_manifest({**data, key: [answer]}, root=True, album=False)
+            except LBXError as exc:
+                print(exc)
+                continue
+            values.append(answer)
+            continue
+        if answer == "-":
+            values = []
+        elif not values and original:
+            return
+        if key == "access" and data.get("visibility") == "private" and not values:
+            print("A private library requires at least one access label.")
+            continue
+        if values != original:
+            if values:
+                data[key] = values
+            else:
+                data.pop(key, None)
+        return
+
+
+def edit_site_details(data):
+    while True:
+        name = ask("Library name (breadcrumbs)", data["name"]) or data["name"]
+        if name and name != "-":
+            break
+        print("A library name is required.")
+    # init writes the same name twice. Keep a distinct or translated heading intact.
+    if data.get("title") == data["name"]:
+        data["title"] = name
+    data["name"] = name
+    edit_field(data, "title", "Home page heading", name)
+    edit_field(data, "author", "Author", "none")
+    edit_field(data, "url", "Website URL (informational only)", "none")
+
+
+def edit_library_defaults(data):
+    print("\nImage delivery and album layout")
+    edit_number(data, "max_size", "Longest edge including downloads (0–20000 px, 0 removes the cap)", 0)
+    edit_number(data, "thumbnail_size", "Maximum thumbnail width in pixels (64–1600)", GRID_DEFAULTS["thumbnail_size"])
+    edit_field(data, "thumbnail_shape", "Thumbnail shape (original/square)", GRID_DEFAULTS["thumbnail_shape"],
+               ["original", "square"])
+    edit_switch(data, "show_captions", "Show captions under thumbnails?", GRID_DEFAULTS["show_captions"])
+    edit_switch(data, "show_photo_numbers", "Show photo numbers?", GRID_DEFAULTS["show_photo_numbers"])
+
+    print("\nPublishing settings apply to the whole library.")
+    print("The first matching filter wins. To replace the list, enter one rule per line, then a blank line.")
+    edit_list(data, "filter", "Filename filter (e.g. exclude:*.tif or include:*)")
+    edit_switch(data, "enabled", "Enable the library?", True)
+    edit_field(data, "visibility", "Visibility (public/private, reset to public)", "public", ["public", "private"])
+    if data.get("visibility") == "private" or data.get("access"):
+        print("Use existing key labels only. To replace the list, enter one label per line, then a blank line.")
+        edit_list(data, "access", "Access label")
+
+
 def edit_album(directory):
     album = load_album(directory)
     path = album.directory / "manifest.json"
     data = album.manifest.copy()
-    print(f"Album  {album.directory.relative_to(album.root)} ({len(album.photos)} included photos)")
+    is_root = album.directory == album.root
+    if is_root:
+        print(f"Library  {album.root}")
+    else:
+        print(f"Album  {album.directory.relative_to(album.root)} ({len(album.photos)} included photos)")
     print("Enter keeps a setting. Type - to reset it. Ctrl-C cancels without saving.")
-    print("For tags, sort order and cover photo, Tab completes and ? lists choices.")
+    print("Tab completes tags and choices. Type ? to list them.")
     try:
-        edit_field(data, "title", "Title", album.directory.name)
+        if is_root:
+            edit_site_details(data)
+        else:
+            edit_field(data, "title", "Title", album.directory.name)
         description = "readme.md" if (album.directory / "readme.md").is_file() else "none"
         edit_field(data, "description", "Description", description)
+        if is_root:
+            print("\nTags and sort order apply throughout the library. Albums can override the sort order.")
         edit_tags(data, album.inherited_tags, library_tags(album.root))
         edit_field(data, "sort_order", "Sort order (taken, name, mtime, optional :rev)", album.inherited_sort,
                    sorted(SORTS))
-        if album.photos or data.get("title_photo"):
-            edit_field(data, "title_photo", "Cover photo", data.get("highlight_photo") or "automatic", album.photos)
-        cover = data.get("title_photo", data.get("highlight_photo"))
-        if cover and cover not in album.photos:
-            raise LBXError(f"{path}: {cover} is not an included photo")
-        validate_manifest(data, root=False, album=True)
+        if is_root:
+            edit_library_defaults(data)
+        else:
+            if album.photos or data.get("title_photo"):
+                edit_field(data, "title_photo", "Cover photo", data.get("highlight_photo") or "automatic", album.photos)
+            cover = data.get("title_photo", data.get("highlight_photo"))
+            if cover and cover not in album.photos:
+                raise LBXError(f"{path}: {cover} is not an included photo")
+        validate_manifest(data, root=is_root, album=not is_root)
         if data == album.manifest:
             print("No changes.")
             return
         print(f"\nChanges to {path}")
-        for key in ("title", "description", "tags", "sort_order", "title_photo"):
+        for key in sorted(data.keys() | album.manifest.keys()):
             if data.get(key) != album.manifest.get(key):
                 value = json.dumps(data[key], ensure_ascii=False) if key in data else "(reset)"
                 print(f"  {key}  {value}")
@@ -205,7 +315,7 @@ def edit_album(directory):
         raise LBXError("Cancelled. No changes saved.") from None
 
     if load_album(album.directory) != album:
-        raise LBXError("Album changed during editing. No changes saved. Please try again.")
+        raise LBXError("Manifest or album contents changed during editing. No changes saved. Please try again.")
     write_json(path, data, mode=path.stat().st_mode & 0o777 if path.exists() else 0o644)
     print(f"Saved {path}")
     if (album.root / ".lbx/identity.json").is_file():
