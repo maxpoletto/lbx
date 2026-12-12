@@ -1,3 +1,9 @@
+> **Historical document:** this review discusses the abandoned proposal, not
+> the current Python prototype. Its Go recommendation and descriptions of
+> unresolved problems are retained as context. See the [current design](design.md)
+> for the implemented decisions and the [documentation guide](README.md) for
+> where to start.
+
 #  Major problems
 
 ## The database contains irreplaceable state, which contradicts the durability story.

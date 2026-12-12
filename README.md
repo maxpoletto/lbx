@@ -98,7 +98,8 @@ All fields in album manifests are optional, so a file containing only `tags`
 or `media` is valid. Explicit titles and captions override the defaults; an
 explicit empty caption stays empty. A directory holds subdirectories or
 photographs, never both. An optional local `readme.md` supplies the description
-when the manifest omits it, including when there is no album manifest.
+when the manifest omits it or sets it to empty text, including when there is no
+album manifest.
 
 Validate the entire archive before starting an upload:
 
@@ -171,6 +172,20 @@ After `doctor`, a subsequent sync can reuse those hashes. `sync --dry-run`
 still scans/hashes and negotiates with the server, but does not upload, publish,
 or update the local hash cache. Smaller image variants are generated on demand
 when viewers request them; sync does not pre-generate them.
+
+Sync uses the same HTTP upload protocol for local and remote servers; there is
+currently no local batch-copy/import mode. Uploads are sequential. The server
+checks each file's hash, fully decodes it to detect corruption, extracts image
+metadata, and stores the **original bytes unchanged**. It does not resize during
+sync. With filesystem storage, budget for a separate full-size copy of each
+unique source, plus generated variants, in the server data directory.
+
+The root `max_size` setting limits the longest edge of images delivered to
+viewers, including downloads; it does **not** reduce upload volume or original
+storage. `init` sets it to 2400 pixels in a new manifest. Allowed values are
+0–20,000; 0 removes the site cap, while the largest generated version still has
+a 20,000-pixel bound. See the [image pipeline](docs/design.md#storage-image-pipeline-and-operating-limits)
+for variant sizes and processing details.
 
 ## Private sharing
 
@@ -264,6 +279,7 @@ S3 has contract tests; it has not been tested against a live provider here.
 ./dev pytest -q
 ```
 
+[Documentation guide](docs/README.md) lists the current guides.
 [Resolved design](docs/design.md) explains the choices and protocol. The
 [original review](docs/review.md) records the inconsistencies that prompted them.
 [Development notes](docs/development.md) cover the package and browser checks.

@@ -35,7 +35,7 @@ and a Docker image definition record the Python environment.
 | FTS schema | A real `media.search_text` column backs an external-content FTS5 table with insert/update/delete triggers in the same transaction. |
 | Filename collision | Photo page URLs retain the complete filename, including extension; `(album, filename)` is unique. |
 | Internationalized text | Text or objects keyed by language, nested under `media[filename]`. No delimiter parsing or duplicate `captions` keys. Duplicate JSON keys are rejected. |
-| Maximum size | `max_size` caps every delivered representation, including downloads. `0` removes the site cap; this prototype's original derivative is bounded to 20,000 pixels. Raw source bytes never leave the storage layer. |
+| Maximum size | `max_size` caps every delivered representation, including downloads. `0` removes the site cap; this prototype's original derivative is bounded to 20,000 pixels. Raw source bytes are never served to viewers. |
 | Sort values | Strings throughout: `name`, `mtime`, `taken`, each optionally followed by `:rev`. Taken time falls back to file mtime; filename breaks ties. |
 | Storage setting | Deployment environment only. Object keys are backend-independent. No bucket names, paths, or credentials in manifests. |
 | TLS | Reverse proxy, with an included Caddy example. The CLI refuses remote HTTP unless explicitly allowed for development. |
@@ -79,7 +79,9 @@ validation so a misspelled privacy field cannot quietly become public.
 
 Root-only fields: `version` (must be `"1"`), `name` (required), `author`, `url`,
 `max_size`. The `url` field is informational; use CLI/server configuration to
-choose where to sync. The root may use the ordinary folder fields too.
+choose where to sync. `max_size` is an integer from 0 to 20,000, measuring the
+longest edge in pixels. Omission or 0 removes the site cap; `init` writes 2400
+when creating a new manifest. The root may use the ordinary folder fields too.
 `init` validates and preserves an existing root manifest, creating a default
 only when it is absent. It refuses to replace existing library identity or
 owner credential files and lists those paths in its error message.
@@ -87,7 +89,7 @@ owner credential files and lists those paths in its error message.
 | Folder/album field | Default and behavior |
 | --- | --- |
 | `title` | Optional; exact directory name for folders/albums, root `name` otherwise. Text or language object. Case and punctuation are preserved. Not inherited. |
-| `description` | Text or language object; otherwise local `readme.md`. Not inherited. Safe CommonMark with HTML disabled. |
+| `description` | Text or language object; missing or empty text falls back to local `readme.md`. Not inherited. Safe CommonMark with HTML disabled. |
 | `enabled` | True; AND with effective parent setting. |
 | `visibility` | Public; private adds an access group to all descendants. |
 | `access` | List of known key labels. Required and nonempty when private. |
@@ -224,6 +226,11 @@ leaves an existing server projection unchanged. The server and master directory
 need not be on the same machine; the CLI sends the complete validated snapshot
 and missing source bytes over the owner API.
 
+The CLI uploads one source at a time over HTTP, including when the server is
+local. There is no local batch-copy/import mode. The server performs the same
+hash check, full image decode, metadata extraction, and storage write in either
+case. This decode validates the image; it does not resize it.
+
 ## Storage, image pipeline, and operating limits
 
 Schema lives beside its implementation in `lbx/db.py`:
@@ -235,6 +242,13 @@ or FTS columns drawn from unrelated tables.
 sources/<first-two-hash-characters>/<source-hash>
 variants/v1/<source-hash>/<pixel-bound>.<jpeg|webp>
 ```
+
+Sources retain the exact uploaded bytes at full resolution. With filesystem
+storage, the server keeps a separate copy of every unique source under its data
+directory; it does not reference the master files in place. Allow disk space
+for these originals, SQLite, and generated variants in addition to the master
+tree. `max_size` affects delivered variants, not upload volume or stored source
+size. Derivatives are first generated when a viewer requests them.
 
 The display sizes are `thumb=480`, `small=800`, `medium=1600`, `large=2400`,
 and `original=20000`. The effective bound is the smaller of that size and the
@@ -250,7 +264,8 @@ upload and Pillow's 60-million-pixel decode limit. Corrupt, animated, and
 unsupported inputs are rejected. Non-media files are ignored with warnings.
 Video, RAW, HEIC, and AVIF output remain future work. Pillow processing is
 synchronous; this is suitable for an exploratory prototype, not an established
-throughput guarantee. Photo pages use 48 items and album/folder listings 24;
+throughput guarantee. Album photo grids and search use 48 items per page;
+folder listings use 24 child directories per page.
 SQL indexes and FTS avoid loading the whole media library to render a page.
 Sync still serializes a full metadata snapshot and rebuilds effective metadata
 in O(N), with a 128 MiB HTTP request limit. A streaming/delta protocol, job queue,
