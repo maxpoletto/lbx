@@ -61,7 +61,14 @@ to search. Photographs also have ordinary links that work without JavaScript.
 mkdir -p photos/trips/norway
 ```
 
-Copy JPEG, PNG, WebP, or TIFF photographs into `photos/trips/norway/` and add
+Copy JPEG, PNG, WebP, or TIFF photographs into `photos/trips/norway/`. That's
+enough to create an album: its title is `norway`, and each photograph's caption
+defaults to its filename without the final extension (`DSC_0001.JPG` becomes
+`DSC_0001`). Names keep their original case, spaces, underscores, and punctuation.
+Albums add no tags or description by default; tags and other inherited settings
+from parent manifests still apply.
+
+Only the root `manifest.json` is required. To customize an album, optionally add
 `photos/trips/norway/manifest.json`:
 
 ```json
@@ -81,9 +88,11 @@ Copy JPEG, PNG, WebP, or TIFF photographs into `photos/trips/norway/` and add
 ```
 
 Replace `fjord.jpg` with an actual filename, or omit `title_photo` and `media`.
-The root and every leaf album require a manifest. Intermediate folder manifests
-are optional. A directory holds subdirectories or photographs, never both.
-An optional `readme.md` supplies the description when the manifest omits it.
+All fields in album manifests are optional, so a file containing only `tags`
+or `media` is valid. Explicit titles and captions override the defaults; an
+explicit empty caption stays empty. A directory holds subdirectories or
+photographs, never both. An optional local `readme.md` supplies the description
+when the manifest omits it, including when there is no album manifest.
 
 Start the server in one terminal:
 

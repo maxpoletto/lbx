@@ -32,7 +32,8 @@ abstracts portable object keys; `images.py` inspects and renders photographs;
 Templates and static assets ship in the Python package.
 
 The pytest suite uses isolated temporary libraries and SQLite databases. It
-exercises manifest inheritance/validation, upload failures, deduplication,
+exercises optional album manifests, filename defaults, inheritance/validation,
+upload failures, deduplication,
 stable identity after rebuilding, transaction/revision checks, deletion previews,
 the sync CLI, safe Markdown, nested privacy and revocation, variants/EXIF,
 FTS updates, aliases, pagination, backups, and storage contracts. The optional
@@ -59,7 +60,7 @@ for a server with a supported local disk; the Docker image selects it. Test
 databases under `/tmp` can exercise either mode. No tests need private user
 photos, AWS credentials, or externally hosted demo images.
 
-The completed prototype was checked with Python 3.14: all 43 pytest cases pass,
+The completed prototype was checked with Python 3.14: all 55 pytest cases pass,
 including simulated macOS/Linux launcher paths. The gallery/database checks also
 pass with both rollback and WAL journals. Desktop/mobile browser interactions, actual
 HTTP upload/commit/retry, and an installed wheel with the offline demo also pass.

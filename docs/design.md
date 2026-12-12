@@ -54,14 +54,19 @@ photos/
   trips/
     manifest.json                 # optional folder overrides
     norway/
-      manifest.json               # required album
+      manifest.json               # optional album overrides
       readme.md                   # optional Markdown description
       fjord.jpg
 ```
 
 Directories contain subdirectories or supported photographs, never both. The
 root is always a folder; other leaf directories are albums (including empty
-ones). Dotfiles/directories are ignored; visible symlinks are rejected. The top
+ones). Only the root manifest is required; folder and album manifests are
+optional, and album manifests can omit the title. Without local metadata,
+an album has its exact directory name as the title, no description, and no
+additional tags. Parent tags, visibility/access requirements, enabled state,
+filtering, and sorting still apply. Dotfiles/directories are ignored; visible
+symlinks are rejected. The top
 `_` namespace and root `robots.txt` are reserved. Unknown manifest fields fail
 validation so a misspelled privacy field cannot quietly become public.
 
@@ -71,7 +76,7 @@ choose where to sync. The root may use the ordinary folder fields too.
 
 | Folder/album field | Default and behavior |
 | --- | --- |
-| `title` | Required for albums; folder directory name otherwise, root `name` otherwise. Text or language object. Not inherited. |
+| `title` | Optional; exact directory name for folders/albums, root `name` otherwise. Text or language object. Case and punctuation are preserved. Not inherited. |
 | `description` | Text or language object; otherwise local `readme.md`. Not inherited. Safe CommonMark with HTML disabled. |
 | `enabled` | True; AND with effective parent setting. |
 | `visibility` | Public; private adds an access group to all descendants. |
@@ -85,8 +90,11 @@ filename), `highlight_photo` (fallback cover if title_photo is absent), and
 `media`. A missing cover selects the first filename. Media metadata is an object
 keyed by filename with optional `title`, `caption`, and `tags`. Media titles and
 captions accept text or language objects. Tags union with inherited album tags.
-Missing media titles use the filename stem. Metadata for absent/filtered files
-warns; a missing explicit cover fails validation.
+Missing media titles and captions use the exact filename stem (only the final
+extension is removed). Explicit values override these defaults, including an
+empty caption. The lightbox displays identical title/caption text once rather
+than repeating it. Metadata for absent/filtered files warns; a missing explicit
+cover fails validation.
 
 `?lang=xx` selects a translation, then English, then the first supplied language.
 Titles, descriptions, captions, and tags are escaped in HTML. All localized

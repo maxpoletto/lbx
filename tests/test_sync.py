@@ -89,6 +89,28 @@ def test_metadata_only_no_upload_and_fts_updated(deployed):
     assert repo.plan(changed)["unchanged"]
 
 
+def test_removing_album_manifest_applies_defaults_without_upload(library, deployed):
+    root, _, credentials = library
+    app, repo, _ = deployed
+    with repo.connect() as db:
+        token = db.execute("SELECT s.public_id FROM sources s JOIN media m ON m.source_hash=s.hash WHERE m.filename='fjord.jpg'").fetchone()[0]
+    (root / "trips/norway/manifest.json").unlink()
+    snapshot, _, _ = scan(root, credentials)
+    plan = repo.plan(snapshot)
+    assert not plan["missing"]
+    assert plan["remove"] == plan["remove_nodes"] == 0
+    repo.commit(snapshot, plan["revision"])
+    client = app.test_client()
+    page = client.get("/trips/norway")
+    assert page.status_code == 200
+    assert b"<h1>norway</h1>" in page.data
+    assert b'"caption": "fjord"' in page.data
+    assert client.get("/_/m/" + token).status_code == 200
+    assert b"fjord.jpg" in client.get("/_/search?q=fjord").data
+    assert b"fjord.jpg" not in client.get("/_/search?q=mountain").data
+    assert client.get("/north").status_code == 404
+
+
 def test_consistent_database_backup(deployed, tmp_path):
     _, repo, _ = deployed
     target = tmp_path / "backup.sqlite3"

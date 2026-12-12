@@ -176,3 +176,18 @@ def test_disabled_alias_is_unavailable(deployed):
     next(n for n in changed["nodes"] if n["path"] == "trips/norway")["enabled"] = False
     repo.commit(changed, 1)
     assert app.test_client().get("/north").status_code == 404
+
+
+def test_manifestless_album_keeps_private_ancestor_access(deployed, library):
+    app, repo, _ = deployed
+    root, _, credentials = library
+    token = source_id(repo, "secret.jpg")
+    (root / "private/family/manifest.json").unlink()
+    snapshot, _, _ = scan(root, credentials)
+    repo.commit(snapshot, repo.state()["revision"])
+    client = app.test_client()
+    assert client.get("/private/family").status_code == 403
+    assert client.get("/_/m/" + token).status_code == 404
+    client.get("/private/family?key=" + credentials["access"]["outer"]["token"])
+    assert client.get("/private/family").status_code == 200
+    assert client.get("/_/m/" + token).status_code == 200

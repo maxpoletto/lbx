@@ -45,8 +45,8 @@ def validate_manifest(manifest, *, root, album):
         raise LBXError('The root manifest must specify "version": "1"')
     if root and not isinstance(manifest.get("name"), str):
         raise LBXError("The root manifest requires a name")
-    if album and not manifest.get("title"):
-        raise LBXError("Album manifests require a title")
+    if album and "title" in manifest and not manifest["title"]:
+        raise LBXError("Album title must not be empty")
     for key in ("title", "description"):
         if key in manifest:
             localized(manifest[key], key)
@@ -117,7 +117,7 @@ def scan(root, credentials, *, rehash=False, cache=True):
             raise LBXError(f"{directory}: put photos in leaf album directories")
         album = bool(relative) and not directories
         manifest_path = directory / "manifest.json"
-        if not manifest_path.is_file() and (album or not relative):
+        if not manifest_path.is_file() and not relative:
             raise LBXError(f"{manifest_path} is required")
         manifest = read_json(manifest_path) if manifest_path.exists() else {}
         try:
@@ -141,7 +141,7 @@ def scan(root, credentials, *, rehash=False, cache=True):
         node = {
             "path": relative, "parent": parent["path"] if parent else None,
             "kind": "album" if album else "folder",
-            "title": manifest.get("title", manifest.get("name", directory.name.replace("-", " ").title())),
+            "title": manifest.get("title", manifest.get("name", directory.name)),
             "description": description, "tags": tags, "acl": acl,
             "enabled": manifest.get("enabled", True) and (parent["enabled"] if parent else True),
             "sort_order": manifest.get("sort_order", parent["sort_order"] if parent else "taken"),
@@ -183,8 +183,8 @@ def scan(root, credentials, *, rehash=False, cache=True):
             fields = manifest.get("media", {}).get(photo.name, {})
             media.append({
                 "album": relative, "filename": photo.name, "source_hash": source_hash,
-                "mtime": stat.st_mtime, "title": fields.get("title", photo.stem.replace("_", " ")),
-                "caption": fields.get("caption", ""),
+                "mtime": stat.st_mtime, "title": fields.get("title", photo.stem),
+                "caption": fields.get("caption", photo.stem),
                 "tags": sorted(set(tags) | set(fields.get("tags", []))),
             })
             files[source_hash] = photo

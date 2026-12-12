@@ -193,7 +193,7 @@ def main(argv=None):
     try:
         if args.command == "init":
             path = initialize(args.root, name=args.name, author=args.author, credentials=args.credentials)
-            print(f"Library created: {args.root}\nOwner credentials: {path}\nAdd album directories with manifest.json files, then run lbx sync.")
+            print(f"Library created: {args.root}\nOwner credentials: {path}\nAdd album directories with photographs, then run lbx sync.")
         elif args.command == "sync":
             sync_library(args)
         elif args.command == "doctor":
