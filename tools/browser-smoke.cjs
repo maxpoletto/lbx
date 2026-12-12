@@ -4,6 +4,24 @@ const fs = require("node:fs");
 const path = require("node:path");
 const {chromium} = require(process.env.LBX_PLAYWRIGHT_MODULE || "playwright");
 
+async function checkPhotoOrder(page, columns) {
+  const positions = await page.locator("[data-photo]").evaluateAll(tiles =>
+    tiles.map(tile => {
+      const {x, y} = tile.getBoundingClientRect();
+      return {x, y};
+    }));
+  assert.ok(positions.length >= 3);
+  positions.slice(1).forEach(({x, y}, i) => {
+    if ((i + 1) % columns) {
+      assert.equal(y, positions[i].y);
+      assert.ok(x > positions[i].x);
+    } else {
+      assert.equal(x, positions[0].x);
+      assert.ok(y > positions[i].y);
+    }
+  });
+}
+
 (async () => {
   const base = process.env.LBX_BASE_URL || "http://127.0.0.1:8001";
   const browser = await chromium.launch({headless: true,
@@ -23,6 +41,7 @@ const {chromium} = require(process.env.LBX_PLAYWRIGHT_MODULE || "playwright");
     await page.locator(".folder-image img").first().waitFor();
     await page.screenshot({path: "/tmp/lbx-desktop.png", fullPage: true});
     await page.locator(".album-card").filter({hasText: "Mountains and rivers"}).click();
+    await checkPhotoOrder(page, 3);
     await page.locator("[data-photo]").first().click();
     assert.equal(await page.locator("#lightbox").evaluate(element => element.open), true);
     await page.waitForFunction(() => document.querySelector("#lightbox-image").complete && document.querySelector("#lightbox-image").naturalWidth > 0 && !document.querySelector("#lightbox-image").classList.contains("loading"));
@@ -69,6 +88,10 @@ const {chromium} = require(process.env.LBX_PLAYWRIGHT_MODULE || "playwright");
     await mobile.waitForLoadState("networkidle");
     assert.equal(await mobile.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
     await mobile.waitForFunction(() => [...document.querySelectorAll(".photo-tile img")].every(image => image.complete && image.naturalWidth > 0));
+    await checkPhotoOrder(mobile, 2);
+    await mobile.locator("#density-toggle").click();
+    await checkPhotoOrder(mobile, 3);
+    await mobile.locator("#density-toggle").click();
     await mobile.screenshot({path: "/tmp/lbx-mobile.png", fullPage: true});
     await mobile.locator("[data-photo]").first().click();
     await mobile.waitForFunction(() => document.querySelector("#lightbox-image").naturalWidth > 0);
