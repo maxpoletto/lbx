@@ -208,7 +208,7 @@ All operations are owner-authenticated:
 
 ```
 GET  /_/api/v1/status
-POST /_/api/v1/sync/negotiate     # complete snapshot -> revision, missing hashes, diff counts
+POST /_/api/v1/sync/negotiate     # snapshot -> revision, missing hashes, retained source bytes, diff counts
 PUT  /_/api/v1/sources/<sha256>   # raw bytes; hash and image verified before insertion
 POST /_/api/v1/sync/commit        # {snapshot, revision, prune}
 ```
@@ -293,6 +293,23 @@ directory; it does not reference the master files in place. Allow disk space
 for these originals, SQLite, and generated variants in addition to the master
 tree. `max_size` affects delivered variants, not upload volume or stored source
 size. Derivatives are first generated when a viewer requests them.
+
+`lbx estimate` uses the same inventory and filters as sync without contacting
+a server or updating the hash cache. Distinct lengths imply distinct sources.
+For matching lengths it compares SHA-256 digests, reading bytes only on cache
+misses. The initial space estimate adds a SQLite allowance of 1 MiB plus
+4 KiB per photo and directory, and reserves space for the largest upload if
+it exceeds the 8 MiB memory spool threshold. Metadata, indexes, journals and
+filesystem allocation vary. These allowances assume one serial upload stream.
+
+For the cache estimate, LBX sorts unique originals by byte size, divides them
+into up to 16 equal-count groups and encodes the middle photo of each group
+at each distinct bound in both formats. It multiplies the measured sizes by
+the corresponding group counts. `--sample N` sets the group count, and zero
+skips all decoding. The suggested capacity adds 20% to the initial estimate
+plus the projected cache for every size in both formats. This scenario
+assumes a fresh server and the current size cap. Older cached sizes, retained
+originals from previous syncs and backups can require additional space.
 
 The display sizes are `thumb=480`, `small=800`, `medium=1600`, `large=2400`,
 and `original=20000`. The effective bound is the smaller of that size and the

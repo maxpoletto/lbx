@@ -251,10 +251,18 @@ def parser():
                                             "Press Tab to complete tags and choices. Review changes before saving.")
     album.add_argument("directory", type=Path, help="Library root or existing leaf album")
 
+    estimate = commands.add_parser("estimate", help="Estimate storage for a fresh server offline",
+                                   description="Measure distinct originals and sample on-demand images locally. "
+                                               "No server, uploads or local cache updates.")
+    library_arguments(estimate)
+    estimate.add_argument("--sample", type=int, default=16, metavar="N",
+                          help="Measure JPEG and WebP variants for N originals (default 16, 0 skips the cache estimate)")
+    estimate.add_argument("--no-progress", action="store_true", help="Hide progress output on stderr")
+
     sync = commands.add_parser("sync", help="Validate, negotiate, upload missing sources, then publish atomically")
     library_arguments(sync)
     remote_arguments(sync)
-    sync.add_argument("--dry-run", action="store_true")
+    sync.add_argument("--dry-run", action="store_true", help="Preview changes and upload bytes without publishing")
     sync.add_argument("--prune", action="store_true", help="Apply deletions detected in the master tree")
     sync.add_argument("--rehash", action="store_true", help="Hash every file rather than trusting the local stat cache")
     sync.add_argument("--no-progress", action="store_true", help="Hide progress output on stderr")
@@ -318,6 +326,10 @@ def main(argv=None):
         elif args.command == "album":
             from .album import edit_album
             edit_album(args.directory)
+        elif args.command == "estimate":
+            from .estimate import estimate_library
+            with ProgressDisplay(enabled=not args.no_progress, compact=True) as progress:
+                estimate_library(args.root, owner_credentials(args), args.sample, progress)
         elif args.command == "sync":
             sync_library(args)
         elif args.command == "doctor":

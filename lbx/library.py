@@ -317,7 +317,7 @@ def hash_source(photo, expected_stamp, *, read_caption=False):
             stream.seek(0)
             entry["embedded_caption"] = embedded_caption(stream)
     if stamp(photo.stat()) != expected_stamp:
-        raise LBXError("file changed while scanning; retry sync")
+        raise LBXError("file changed while scanning; retry the command")
     return entry
 
 

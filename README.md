@@ -178,6 +178,33 @@ ellipsis when needed. The lightbox keeps the full image, caption and counter
 regardless of grid settings. Restart the server after upgrading LBX, then run
 a normal `sync` to publish manifest changes.
 
+### Estimate server storage
+
+Before provisioning a server, run this on the computer with your initialized
+photo library. It works offline and leaves the library and hash cache unchanged.
+
+```sh
+./dev lbx estimate ./photos
+```
+
+- **Initial sync** counts full-size originals once per distinct file, plus
+  allowances for SQLite and a temporary upload. LBX applies the same filters as
+  sync. It only needs hashes for files of identical size and reuses valid
+  cached hashes.
+- **On-demand cache** estimates what happens if viewers eventually request
+  every available size. LBX samples up to 16 originals across the file-size
+  range and measures JPEG and WebP output in memory using your `max_size`.
+  The suggested capacity includes both formats and 20% extra space. Actual
+  usage depends on the images and which sizes people request.
+
+Use `--sample 0` for just the initial sync estimate, or `--sample 64` for a
+larger sample. Budget separately for backups and future growth. With S3,
+originals and cached images go in the bucket. SQLite and temporary upload
+space stay on the server.
+
+For an **existing server**, use `./dev lbx sync ./photos --dry-run` to see
+the extra original bytes needed for this upload.
+
 ### Validate and sync
 
 For an optional offline check of the entire archive, run
@@ -252,6 +279,7 @@ when redirected.
 
 | Command | Local work | Server work |
 | --- | --- | --- |
+| `estimate` | Validate the tree, deduplicate originals and sample cached image sizes. | None. |
 | `doctor` | Validate the whole tree and rehash every supported photo; `--verify-images` also decodes each unique source. Refreshes the local hash cache. | None. |
 | `sync` | Validate the tree and hash files whose stat cache changed; `--rehash` forces all hashes. | Negotiate missing sources, upload originals, validate/decode uploads, and publish metadata. |
 

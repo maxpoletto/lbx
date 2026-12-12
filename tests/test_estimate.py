@@ -1,0 +1,143 @@
+import hashlib
+import shutil
+
+import pytest
+from PIL import Image
+
+from lbx.cli import main
+from lbx.estimate import cache_estimate, unique_sources
+from lbx.images import SIZES, UPLOAD_SPOOL_BYTES, encode_variant, source_key, variant, variant_bound
+from lbx.library import hash_source, inventory, scan
+from lbx.progress import byte_size
+from lbx.storage import FilesystemStorage
+from lbx.util import read_json, write_json
+
+
+def test_offline_estimate_filters_and_deduplicates_without_writes(library, monkeypatch, capsys):
+    root, _, credentials = library
+    album = root / "trips/norway"
+    original = album / "fjord.jpg"
+    second = root / "private/family/secret.jpg"
+    shutil.copyfile(original, second.parent / "duplicate.jpg")
+    (album / "skip.jpg").write_bytes(b"filtered")
+    (album / ".hidden.jpg").write_bytes(b"hidden")
+    (album / "notes.txt").write_text("ignored")
+    write_json(root / "trips/manifest.json", {"filter": ["exclude:skip*"]})
+    cache = root / ".lbx/hash-cache.json"
+
+    def unexpected(*args, **kwargs):
+        pytest.fail("Unexpected server request, image decode or hashing of a cached photo")
+
+    monkeypatch.setattr("lbx.cli.Client.request", unexpected)
+    monkeypatch.setattr("lbx.estimate.open_source", unexpected)
+    total = original.stat().st_size + second.stat().st_size
+    args = ["estimate", str(root), "--sample", "0", "--no-progress"]
+    assert main(args) == 0
+    result = capsys.readouterr()
+    assert "3 photographs · 2 unique originals" in result.out
+    assert f"({total:,} bytes)" in result.out
+    assert f"Space saved by deduplication: {byte_size(original.stat().st_size)}" in result.out
+    assert "cache excluded" in result.out
+    assert "notes.txt" in result.err and "Inventory" not in result.err
+    assert not cache.exists()
+
+    scan(root, credentials)
+    before = cache.read_bytes()
+    monkeypatch.setattr("lbx.estimate.hash_source", unexpected)
+    assert main(args) == 0
+    assert capsys.readouterr() == result
+    assert cache.read_bytes() == before
+
+
+def test_only_hash_equal_sizes_and_keep_different_content(library, monkeypatch):
+    root, _, credentials = library
+    paths = [root / "trips/norway/fjord.jpg", root / "private/family/secret.jpg"]
+    paths[0].write_bytes(b"same length")
+    paths[1].write_bytes(b"diff length")
+    other = paths[0].parent / "other.jpg"
+    other.write_bytes(b"unique size, no need to read")
+    hashed = []
+
+    def record(path, stamp):
+        hashed.append(path)
+        return hash_source(path, stamp)
+
+    monkeypatch.setattr("lbx.estimate.hash_source", record)
+    events = []
+    sources = unique_sources(inventory(root, credentials), events.append)
+    assert set(hashed) == set(paths)
+    assert {path for path, _ in sources} == {*paths, other}
+    assert events[-1].finished and events[-1].bytes_done == 22
+
+
+@pytest.mark.parametrize("cap,expected_bounds", [(0, 5), (2400, 4), (600, 2), (100, 1)])
+def test_sample_matches_actual_distinct_cached_objects(library, tmp_path, cap, expected_bounds):
+    root, _, credentials = library
+    # Include transparency, and a source smaller than most bounds.
+    Image.new("RGBA", (700, 300), (20, 180, 10, 128)).save(root / "trips/norway/lake.png")
+    tree = inventory(root, credentials)
+    events = []
+    sources = unique_sources(tree, events.append)
+    bounds = sorted({variant_bound(size, cap) for size in SIZES})
+    assert len(bounds) == expected_bounds
+    estimates = cache_estimate(sources, bounds, 16, events.append)
+    assert events[-1].finished and events[-1].completed == len(sources)
+    store = FilesystemStorage(tmp_path / "objects")
+    for path, _ in sources:
+        digest = hashlib.sha256(path.read_bytes()).hexdigest()
+        with path.open("rb") as stream:
+            store.put(source_key(digest), stream)
+        for size in SIZES:
+            for fmt in ("webp", "jpeg"):
+                variant(store, digest, size=size, fmt=fmt, cap=cap)
+    for fmt in ("webp", "jpeg"):
+        objects = list(store.root.rglob(f"*.{fmt}"))
+        assert len(objects) == len(sources) * expected_bounds
+        assert estimates[fmt] == sum(obj.stat().st_size for obj in objects)
+
+
+def test_sample_limit_and_weighted_estimate(library, monkeypatch, capsys):
+    root, _, _ = library
+    album = root / "trips/norway"
+    for i in range(3):
+        (album / f"{i}.jpg").write_bytes((album / "fjord.jpg").read_bytes() + bytes(i + 1))
+    path = root / "manifest.json"
+    write_json(path, {**read_json(path), "max_size": 128})
+    encoded = []
+
+    def record(image, fmt):
+        assert max(image.size) == 128
+        output = encode_variant(image, fmt)
+        encoded.append((fmt, output.getbuffer().nbytes))
+        return output
+
+    monkeypatch.setattr("lbx.estimate.encode_variant", record)
+    assert main(["estimate", str(root), "--sample", "2"]) == 0
+    assert [fmt for fmt, _ in encoded] == ["webp", "jpeg"] * 2
+    report = capsys.readouterr().out
+    for fmt, label in [("webp", "WebP"), ("jpeg", "JPEG")]:
+        first, second = [size for name, size in encoded if name == fmt]
+        assert f"All sizes in {label}: ~{byte_size(2 * first + 3 * second)}" in report
+    assert "sampled 2 of 5" in report and "Image bounds in pixels: 128" in report
+    assert "Suggested capacity" in report
+    assert not (root / ".lbx/hash-cache.json").exists()
+
+
+def test_empty_library_scratch_and_bad_sample(library, capsys):
+    root, _, _ = library
+    shutil.rmtree(root / "trips")
+    shutil.rmtree(root / "private")
+    args = ["estimate", str(root)]
+    assert main(args) == 0
+    assert "0 unique originals" in capsys.readouterr().out
+    album = root / "album"
+    album.mkdir()
+    bad = album / "bad.jpg"
+    with bad.open("wb") as stream:
+        stream.truncate(UPLOAD_SPOOL_BYTES + 1024 * 1024)
+    assert main(args) == 1
+    result = capsys.readouterr()
+    assert "Temporary upload space: 9.0 MiB" in result.out
+    assert str(bad) in result.err
+    assert main([*args, "--sample", "-1"]) == 1
+    assert "--sample" in capsys.readouterr().err

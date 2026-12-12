@@ -4,6 +4,11 @@ The simplest deployment is one Python/Gunicorn process with persistent local
 SQLite and object storage, behind Caddy. The included Compose example adds no
 database service. Start with the demo locally before using your own library.
 
+After `lbx init`, run `lbx estimate /path/to/photos` locally to
+[plan storage](../README.md#estimate-server-storage) before sizing the server
+volume or bucket. Allow separate space for backups, growth and any old
+originals retained after pruning.
+
 1. Point a DNS name at a server with ports 80 and 443 reachable.
 2. Install Docker/Compose, clone this repository, and create the library/owner
    credentials on your own computer using `lbx init`.

@@ -31,6 +31,9 @@ abstracts portable object keys; `images.py` inspects and renders photographs;
 `web.py` serves pages and the owner API; `cli.py` implements the owner workflow.
 `album.py` uses prompt_toolkit for interactive completion and plain prompts
 for redirected input. The editor and scanner share filename filter matching.
+`estimate.py` shares the scanner's inventory and the server's image encoders
+to estimate storage locally. Tests compare the estimates for a complete
+sample against the actual sizes of distinct objects in the filesystem store.
 Templates and static assets ship in the Python package.
 
 The pytest suite uses isolated temporary libraries and SQLite databases. It
