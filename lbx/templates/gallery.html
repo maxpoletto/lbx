@@ -57,9 +57,24 @@
     <section class="collection-section photo-section">
       <div class="section-heading photo-toolbar"><h2>Photographs <span>{{ total }}</span></h2><div class="view-controls">{% if view == 'album' %}<form method="get" class="sort-form"><label for="sort">Sort by</label><select name="sort" id="sort">{% for value, label in [('taken','Date taken'),('taken:rev','Newest first'),('name','Filename'),('name:rev','Filename, reverse'),('mtime','File date'),('mtime:rev','File date, newest')] %}<option value="{{ value }}" {% if sort == value %}selected{% endif %}>{{ label }}</option>{% endfor %}</select><button class="sort-submit" type="submit">Apply</button></form>{% endif %}<button class="icon-button density-toggle" id="density-toggle" title="Toggle smaller photographs" aria-label="Toggle smaller photographs" aria-pressed="false">{{ icon('grid') }}</button></div></div>
       {% if photos %}
-      <div class="photo-grid{% if view == 'album' and node.grid.thumbnail_shape == 'square' %} square{% endif %}" id="photo-grid">{% for photo in photos %}
-        <a class="photo-tile" href="{{ photo.url }}" data-photo="{{ loop.index0 }}"><div class="photo-frame"><img src="{{ photo.image }}?size=small" srcset="{{ photo.image }}?size=thumb 480w, {{ photo.image }}?size=small 800w, {{ photo.image }}?size=medium 1600w" sizes="(max-width: 600px) 95vw, (max-width: 1100px) 45vw, 28vw" alt="{{ photo.title }}" width="{{ photo.metadata.width }}" height="{{ photo.metadata.height }}" loading="{{ 'eager' if loop.index <= 3 else 'lazy' }}" decoding="async"><span class="photo-hover">{{ icon('image') }}</span></div><div class="photo-caption"><span>{{ photo.title }}</span><span>{{ '%02d'|format((page-1)*48 + loop.index) }}</span></div></a>
-      {% endfor %}</div>
+      {% set show_numbers = view == 'search' or node.grid.show_photo_numbers %}
+      <div class="photo-grid{% if view == 'album' and node.grid.thumbnail_shape == 'square' %} square{% endif %}" id="photo-grid">
+        {% for photo in photos %}
+        {% set label = photo.title if view == 'search' else (photo.caption if node.grid.show_captions else '') %}
+        <a class="photo-tile" href="{{ photo.url }}" data-photo="{{ loop.index0 }}">
+          <div class="photo-frame">
+            <img src="{{ photo.image }}?size=small" srcset="{{ photo.image }}?size=thumb 480w, {{ photo.image }}?size=small 800w, {{ photo.image }}?size=medium 1600w" sizes="(max-width: 600px) 95vw, (max-width: 1100px) 45vw, 28vw" alt="{{ photo.title }}" width="{{ photo.metadata.width }}" height="{{ photo.metadata.height }}" loading="{{ 'eager' if loop.index <= 3 else 'lazy' }}" decoding="async">
+            <span class="photo-hover">{{ icon('image') }}</span>
+          </div>
+          {% if label or show_numbers %}
+          <div class="photo-caption">
+            {% if label %}<span class="photo-text">{{ label }}</span>{% endif %}
+            {% if show_numbers %}<span class="photo-index">{{ '%02d'|format(photo.number) }}</span>{% endif %}
+          </div>
+          {% endif %}
+        </a>
+        {% endfor %}
+      </div>
       {% else %}<div class="empty-state">{{ icon('image') }}<h3>{% if view == 'search' %}No photographs found{% else %}No photographs yet{% endif %}</h3><p>{% if view == 'search' %}Try a different search or tag.{% else %}Photographs appear here after the next sync.{% endif %}</p></div>{% endif %}
       {% if pages > 1 %}<nav class="pagination" aria-label="Photograph pages">{% if page > 1 %}<a href="?{{ {'page': page-1, 'sort': sort, 'q': query, 'tag': tag}|urlencode }}">← Previous</a>{% endif %}<span>Page {{ page }} of {{ pages }}</span>{% if page < pages %}<a href="?{{ {'page': page+1, 'sort': sort, 'q': query, 'tag': tag}|urlencode }}">Next →</a>{% endif %}</nav>{% endif %}
     </section>

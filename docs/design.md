@@ -95,7 +95,13 @@ owner credential files and lists those paths in its error message.
 | `tags` | Sorted, deduplicated union with parent. |
 | `sort_order` | Child wins; root defaults to `taken`. |
 | `thumbnail_shape` | `"original"` keeps photo proportions (default). `"square"` center-crops album thumbnails in the browser. The closest setting wins. |
+| `show_captions` | Boolean, default `true`. Show the resolved caption under each album thumbnail, shortened to one line with an ellipsis as needed. |
+| `show_photo_numbers` | Boolean, default `true`. Show each photo's position in the current sort order, continuing across pages. |
 | `filter` | Child rules precede effective parent rules; final implicit `include:*`. |
+
+Each album grid option inherits independently from the closest manifest that
+sets it. They apply at both grid densities. The lightbox always has the full
+caption and counter. Search results keep their own titles and numbering.
 
 Album-only fields: `aliases` (unique relative paths), `title_photo` (an included
 filename), `highlight_photo` (fallback cover if title_photo is absent), and

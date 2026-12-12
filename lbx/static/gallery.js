@@ -84,7 +84,7 @@ if (dataElement && typeof HTMLDialogElement !== "undefined") {
     image.onerror = () => { image.classList.remove("loading"); toast("The photograph couldn’t load. Try opening it again."); };
     $("lightbox-title").textContent = photo.title;
     $("lightbox-caption").textContent = photo.caption === photo.title ? "" : photo.caption;
-    $("lightbox-counter").textContent = String((data.page - 1) * 48 + index + 1).padStart(2, "0") + " / " + String(data.total).padStart(2, "0");
+    $("lightbox-counter").textContent = String(photo.number).padStart(2, "0") + " / " + String(data.total).padStart(2, "0");
     $("download-photo").href = photo.image + "?size=original&download=1";
     $("previous-photo").disabled = index === 0 && data.page === 1;
     $("next-photo").disabled = index === photos.length - 1 && data.page === data.pages;

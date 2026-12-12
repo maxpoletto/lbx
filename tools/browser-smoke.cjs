@@ -42,8 +42,11 @@ async function checkPhotoOrder(page, columns) {
     await page.screenshot({path: "/tmp/lbx-desktop.png", fullPage: true});
     await page.locator(".album-card").filter({hasText: "Mountains and rivers"}).click();
     await checkPhotoOrder(page, 3);
+    const firstCaption = await page.locator(".photo-text").first().textContent();
     await page.locator("[data-photo]").first().click();
     assert.equal(await page.locator("#lightbox").evaluate(element => element.open), true);
+    assert.equal(await page.locator("#lightbox-caption").textContent(), firstCaption);
+    assert.equal(await page.locator("#lightbox-counter").innerText(), "01 / 03");
     await page.waitForFunction(() => document.querySelector("#lightbox-image").complete && document.querySelector("#lightbox-image").naturalWidth > 0 && !document.querySelector("#lightbox-image").classList.contains("loading"));
     const title = await page.locator("#lightbox-title").innerText();
     await page.keyboard.press("ArrowRight");
@@ -91,6 +94,9 @@ async function checkPhotoOrder(page, columns) {
     await checkPhotoOrder(mobile, 2);
     await mobile.locator("#density-toggle").click();
     await checkPhotoOrder(mobile, 3);
+    const label = mobile.locator(".photo-text").first();
+    assert.ok(await label.evaluate(el => el.scrollWidth > el.clientWidth && getComputedStyle(el).textOverflow === "ellipsis"));
+    assert.ok(await mobile.locator(".photo-index").first().isVisible());
     await mobile.locator("#density-toggle").click();
     await mobile.screenshot({path: "/tmp/lbx-mobile.png", fullPage: true});
     await mobile.locator("[data-photo]").first().click();

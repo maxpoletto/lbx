@@ -188,8 +188,9 @@ def create_app(data_dir=None, api_key=None, storage=None):
         node["url"] = content_url(node["path"])
         return node
 
-    def media_dict(row):
+    def media_dict(row, number):
         item = dict(row)
+        item["number"] = number
         for field in ("title", "caption"):
             item[field] = text_value(json.loads(item[field]), g.lang)
         item["tags"] = json.loads(item["tags"])
@@ -197,6 +198,10 @@ def create_app(data_dir=None, api_key=None, storage=None):
         item["url"] = content_url(item["album"] + "/" + item["filename"])
         item["image"] = "/_/m/" + item["public_id"]
         return item
+
+    def photo_page(rows, page):
+        first = (page - 1) * PAGE_SIZE + 1
+        return [media_dict(row, number) for number, row in enumerate(rows, start=first)]
 
     def common(db):
         state = repository.state()
@@ -251,7 +256,7 @@ def create_app(data_dir=None, api_key=None, storage=None):
                                     "AND ?<>'' AND instr(lower(n.title),lower(?))>0 ORDER BY n.path LIMIT 24",
                                     (canonical(g.labels), q, q)).fetchall()
             return render_template("gallery.html", **context, view="search", node=None, breadcrumbs=[],
-                                   albums=cards(db, album_rows), folders=[], photos=[media_dict(r) for r in rows],
+                                   albums=cards(db, album_rows), folders=[], photos=photo_page(rows, page),
                                    total=total, page=page, pages=max(1, (total + PAGE_SIZE - 1) // PAGE_SIZE),
                                    query=q, tag=tag, selected="", base_url="/_/search", sort="name")
 
@@ -317,7 +322,7 @@ def create_app(data_dir=None, api_key=None, storage=None):
                     page = (position - 1) // PAGE_SIZE + 1
                 rows = db.execute(f"SELECT m.*,s.public_id,s.metadata FROM media m JOIN sources s ON s.hash=m.source_hash "
                                   f"WHERE m.album=? ORDER BY {order} LIMIT ? OFFSET ?", (node["path"], PAGE_SIZE, (page - 1) * PAGE_SIZE)).fetchall()
-                photos = [media_dict(r) for r in rows]
+                photos = photo_page(rows, page)
                 view = "album"
             else:
                 total = db.execute(f"SELECT count(*) FROM nodes n WHERE n.parent=? AND {allowed_sql()}",

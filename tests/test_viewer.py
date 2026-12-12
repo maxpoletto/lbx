@@ -158,6 +158,8 @@ def test_album_pagination_and_photo_deep_link(deployed, library):
     assert response.status_code == 200
     assert b'"page": 2' in response.data
     assert b'"selected": "extra-51.jpg"' in response.data
+    assert b'class="photo-index">49</span>' in response.data
+    assert b'class="photo-index">53</span>' in response.data
 
 
 def test_markdown_is_safe(deployed):

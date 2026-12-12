@@ -66,3 +66,55 @@ def test_invalid_thumbnail_shape_rejected_locally_and_by_server(library, deploye
     with pytest.raises(LBXError, match="thumbnail_shape"):
         repo.commit(snapshot, 1)
     assert repo.state()["revision"] == 1
+
+
+def test_caption_and_number_visibility_inherit_independently(library, deployed):
+    root, _, _ = library
+    app, repo, _ = deployed
+    client = app.test_client()
+    album = root / "trips/norway"
+    url = "/trips/norway?lang=it"
+    caption = b'<span class="photo-text">Sopra il fiordo</span>'
+    number = b'<span class="photo-index">01</span>'
+    page = client.get(url).data
+    assert caption in page and number in page
+
+    set_options(root, thumbnail_shape="square", show_captions=False, show_photo_numbers=False)
+    publish_settings(library, repo)
+    page = client.get(url).data
+    assert b'class="photo-caption"' not in page
+    assert b'"caption": "Sopra il fiordo"' in page
+    assert b'alt="A mountain morning"' in page
+    assert b"fjord.jpg" in client.get("/_/search?q=fiordo").data
+
+    set_options(album.parent, show_photo_numbers=True)
+    publish_settings(library, repo)
+    page = client.get(url).data
+    assert number in page and caption not in page
+
+    set_options(album, show_captions=True, show_photo_numbers=False)
+    publish_settings(library, repo)
+    page = client.get(url).data
+    assert caption in page and number not in page
+    assert b'class="photo-grid square"' in page
+
+
+def test_empty_caption_never_reverts_to_title(library, deployed):
+    app, repo, _ = deployed
+    set_options(library[0] / "trips/norway", media={"fjord.jpg": {"caption": ""}})
+    publish_settings(library, repo)
+    page = app.test_client().get("/trips/norway").data
+    assert b'class="photo-text"' not in page
+    assert b'class="photo-index">01' in page
+
+
+@pytest.mark.parametrize("key,value", [("show_captions", "false"), ("show_photo_numbers", 0)])
+def test_label_settings_require_booleans(library, deployed, key, value):
+    root, _, credentials = library
+    _, repo, snapshot = deployed
+    set_options(root / "trips", **{key: value})
+    with pytest.raises(LBXError, match=key):
+        scan(root, credentials)
+    snapshot["nodes"][0]["grid"][key] = value
+    with pytest.raises(LBXError, match=key):
+        repo.plan(snapshot)

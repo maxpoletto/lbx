@@ -11,7 +11,7 @@ from .util import LBXError, clean_path, digest, read_json, write_json
 
 EXTENSIONS = {".jpg", ".jpeg", ".png", ".webp", ".tif", ".tiff"}
 SORTS = {"name", "name:rev", "taken", "taken:rev", "mtime", "mtime:rev"}
-GRID_DEFAULTS = {"thumbnail_shape": "original"}
+GRID_DEFAULTS = {"thumbnail_shape": "original", "show_captions": True, "show_photo_numbers": True}
 FIELDS = {"version", "name", "author", "url", "max_size", "title", "description", "enabled",
           "visibility", "access", "tags", "sort_order", "filter", "aliases", "title_photo",
           "highlight_photo", "media", *GRID_DEFAULTS}
@@ -65,6 +65,9 @@ def included_by_filters(filename, rules):
 def validate_grid(settings):
     if settings.get("thumbnail_shape", "original") not in ("original", "square"):
         raise LBXError("thumbnail_shape must be original or square")
+    for key in ("show_captions", "show_photo_numbers"):
+        if key in settings and type(settings[key]) is not bool:
+            raise LBXError(f"{key} must be true or false")
 
 
 def validate_manifest(manifest, *, root, album):

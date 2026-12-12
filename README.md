@@ -139,13 +139,25 @@ album manifest.
 ### Album layout
 
 Album photos run left to right, then top to bottom, in the same order as the
-lightbox. To use square thumbnails throughout the library, add
-`"thumbnail_shape": "square"` to the root manifest. A folder or album can
-restore the default with `"thumbnail_shape": "original"`.
+lightbox. To show square thumbnails with captions and no numbers throughout
+the library, add these fields to the existing root `manifest.json`.
 
-Square thumbnails show a centered crop of each photo. The
-lightbox and downloads keep the full composition. Restart the server after
-upgrading LBX, then run a normal `sync` to publish manifest changes.
+```json
+{
+  "thumbnail_shape": "square",
+  "show_captions": true,
+  "show_photo_numbers": false
+}
+```
+
+Each setting inherits independently. For example, a folder or album with
+`{"show_captions": false}` under that root gets a grid of squares with no
+labels. The defaults are `"original"` proportions and both labels visible.
+
+Square thumbnails show a centered crop. Captions fit on one line with an
+ellipsis when needed. The lightbox keeps the full image, caption and counter
+regardless of grid settings. Restart the server after upgrading LBX, then run
+a normal `sync` to publish manifest changes.
 
 ### Validate and sync
 
