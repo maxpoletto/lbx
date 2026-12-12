@@ -4,8 +4,8 @@ A self-hosted photo library. Your directories are the source
 of truth; LBX turns them into a responsive gallery with stable paths, private
 sharing, full-text search, and a keyboard/touch lightbox.
 
-This is a working Python prototype built from the original project goals and
-the design review. It uses Flask, SQLite, and Pillow, with plain HTML, CSS, and
+This is a working Python prototype built from the original project goals.
+It uses Flask, SQLite, and Pillow, with plain HTML, CSS, and
 JavaScript. There is no frontend build, external font, database service, or
 runtime image service.
 
@@ -280,8 +280,7 @@ S3 has contract tests; it has not been tested against a live provider here.
 ```
 
 [Documentation guide](docs/README.md) lists the current guides.
-[Resolved design](docs/design.md) explains the choices and protocol. The
-[original review](docs/review.md) records the inconsistencies that prompted them.
+[Resolved design](docs/design.md) explains the choices and protocol.
 [Development notes](docs/development.md) cover the package and browser checks.
 
 LBX retains the original goals: a durable forever home, easy migration, a

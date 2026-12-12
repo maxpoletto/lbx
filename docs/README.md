@@ -10,7 +10,3 @@ These guides describe the current Python prototype:
   recovery.
 - [Development](development.md): host-specific Python environments, package
   layout, tests, and browser checks.
-
-[The original design review](review.md) is historical. Its criticisms and Go
-recommendation refer to the abandoned proposal; the design guide records the
-decisions implemented in this prototype.

@@ -1,8 +1,7 @@
 # LBX prototype design
 
 This document describes the executable Python prototype and supersedes the
-earlier proposed Go schema/protocol. The goals in the README still apply. The
-existing [review](review.md) is retained as historical input, not a second spec.
+earlier proposed Go schema/protocol. The goals in the README still apply.
 
 ## Architecture
 
@@ -19,7 +18,7 @@ the HTTP client use Python's standard library. Go's single-binary advantage is
 real, but was not needed to make a useful, maintainable prototype. A lockfile
 and a Docker image definition record the Python environment.
 
-## Decisions resolving the review
+## Design decisions
 
 | Question | Implemented decision |
 | --- | --- |
