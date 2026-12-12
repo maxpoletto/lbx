@@ -20,7 +20,7 @@ from werkzeug.exceptions import HTTPException
 from werkzeug.middleware.proxy_fix import ProxyFix
 
 from .db import Conflict, Repository, allowed_sql, can_view
-from .images import SIZES, variant
+from .images import MAX_UPLOAD_BYTES, SIZES, UPLOAD_SPOOL_BYTES, variant
 from .library import GRID_DEFAULTS, SORTS
 from .storage import storage_from_environment
 from .util import LBXError, canonical, text_value
@@ -42,7 +42,7 @@ def create_app(data_dir=None, api_key=None, storage=None):
     api_key = api_key if api_key is not None else os.getenv("LBX_API_KEY", "")
     repository = Repository(data_dir, storage or storage_from_environment(data_dir))
     app = Flask(__name__, static_url_path="/_/static")
-    app.config.update(SECRET_KEY=repository.state()["session_secret"], MAX_CONTENT_LENGTH=128 * 1024 * 1024,
+    app.config.update(SECRET_KEY=repository.state()["session_secret"], MAX_CONTENT_LENGTH=MAX_UPLOAD_BYTES,
                       SESSION_COOKIE_NAME="lbx_viewer", SESSION_COOKIE_HTTPONLY=True,
                       SESSION_COOKIE_SAMESITE="Lax", PERMANENT_SESSION_LIFETIME=timedelta(days=30))
     app.extensions["lbx"] = repository
@@ -120,7 +120,7 @@ def create_app(data_dir=None, api_key=None, storage=None):
     @app.put("/_/api/v1/sources/<source_hash>")
     @owner
     def upload(source_hash):
-        with tempfile.SpooledTemporaryFile(max_size=8 * 1024 * 1024) as stream:
+        with tempfile.SpooledTemporaryFile(max_size=UPLOAD_SPOOL_BYTES) as stream:
             total = 0
             while chunk := request.stream.read(1024 * 1024):
                 total += len(chunk)

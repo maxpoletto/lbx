@@ -10,6 +10,7 @@ from urllib.parse import urlencode, urlparse
 from urllib.request import Request, urlopen
 
 from .db import Repository
+from .images import MAX_UPLOAD_BYTES
 from .library import LibraryValidationError, scan, validate_manifest
 from .progress import ProgressDisplay, ProgressEvent, byte_size
 from .storage import storage_from_environment
@@ -134,7 +135,7 @@ def _sync_library(args, progress):
     if plan["unchanged"]:
         return f"Already up to date (revision {plan['revision']})."
     for _, photo, size in uploads:
-        if size > 128 * 1024 * 1024:
+        if size > MAX_UPLOAD_BYTES:
             raise LBXError(f"{photo} exceeds the 128 MiB upload limit")
     sent_bytes = 0
     for index, (source_hash, photo, size) in enumerate(uploads):
