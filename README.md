@@ -101,7 +101,7 @@ photographs, never both. An optional local `readme.md` supplies the description
 when the manifest omits it or sets it to empty text, including when there is no
 album manifest.
 
-Validate the entire archive before starting an upload:
+For an optional offline check of the entire archive, run
 
 ```sh
 ./dev lbx doctor ./photos
@@ -131,7 +131,9 @@ If you previously used the photo directory for `--data`, check for the generated
 of the master tree.
 
 The server defaults to port **8001**. Pass `--port 9000` to choose another
-port; point the CLI at it with `--server http://127.0.0.1:9000`.
+port and point the CLI at it with `--server http://127.0.0.1:9000`.
+The development server skips successful sync requests in its logs. Start
+`serve` or `demo` with `-v` (`--verbose`) to see those requests too.
 
 Keep that server running, then sync in another terminal:
 
@@ -158,17 +160,25 @@ The terminal shows live file/byte totals while discovering the tree, then a
 byte-weighted hashing bar with a phase-specific ETA. Uploads have a separate
 file/byte bar, including the server's image validation time; `--verify-images`
 also shows a verification bar. Cached files are excluded from the hashing
-workload, and uploads count only missing unique sources. Server negotiation and
-metadata publication have explicit status messages. An upload advances only
-after the server accepts the file. Redirected output contains only phase summaries;
-`--no-progress` disables them. Progress goes to stderr.
+workload, and uploads count only missing unique sources. An upload advances only
+after the server accepts the file. Progress goes to stderr. Use `--no-progress`
+to disable it.
+
+By default, `sync` reuses one terminal line and shows the current filename.
+Redirecting stderr hides the live display. Use `sync -v` (`--verbose`) for
+phase summaries, individual warnings, the change counts and each upload path.
+Dry runs always show the plan and warnings. Deletion counts and blocking
+errors are always shown. `doctor` lists all warnings and keeps phase summaries
+when redirected.
 
 | Command | Local work | Server work |
 | --- | --- | --- |
 | `doctor` | Validate the whole tree and rehash every supported photo; `--verify-images` also decodes each unique source. Refreshes the local hash cache. | None. |
 | `sync` | Validate the tree and hash files whose stat cache changed; `--rehash` forces all hashes. | Negotiate missing sources, upload originals, validate/decode uploads, and publish metadata. |
 
-After `doctor`, a subsequent sync can reuse those hashes. `sync --dry-run`
+You can go straight to `sync`. Running `doctor` reads every included file even
+on a cache hit, checks readability and counts unique sources. A subsequent
+`sync` can reuse those hashes. `sync --dry-run`
 still scans/hashes and negotiates with the server, but does not upload, publish,
 or update the local hash cache. Smaller image variants are generated on demand
 when viewers request them; sync does not pre-generate them.

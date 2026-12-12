@@ -297,14 +297,14 @@ def scan(root, credentials, *, rehash=False, cache=True, progress=None):
                 if photo in cached_paths:
                     source_hash = previous["hash"]
                 else:
+                    report(ProgressEvent("Hashing", hashed_files, hash_total, hashed_bytes, hash_bytes,
+                                         detail=photo.name))
                     with photo.open("rb") as stream:
                         source_hash = hashlib.file_digest(stream, "sha256").hexdigest()
                     if stamp(photo.stat()) != expected_stamp:
                         raise LBXError("file changed while scanning; retry sync")
                     hashed_files += 1
                     hashed_bytes += stat.st_size
-                    report(ProgressEvent("Hashing", hashed_files, hash_total, hashed_bytes, hash_bytes,
-                                         detail=source_path))
             except (OSError, LBXError) as exc:
                 errors.append(f"{photo}: cannot read media: {exc}")
                 continue

@@ -4,6 +4,7 @@ import os
 import shutil
 
 import pytest
+from wcwidth import wcswidth
 
 from lbx.progress import ProgressDisplay, ProgressEvent
 from lbx.library import LibraryValidationError, scan
@@ -312,3 +313,56 @@ def test_sync_can_disable_all_progress_including_server_status(library, deployed
     output = capsys.readouterr()
     assert "Already up to date" in output.out
     assert output.err == ""
+
+
+def test_sync_reuses_one_terminal_line_and_shows_active_file(library, deployed, monkeypatch, capsys):
+    root, _, _ = library
+    app, _, _ = deployed
+    name = "山" * 40 + "-IMG_0123.jpg"
+    photo(root / "trips/norway" / name, "orange")
+    terminal = Terminal()
+    monkeypatch.setattr("sys.stderr", terminal)
+    monkeypatch.setattr("shutil.get_terminal_size", lambda: os.terminal_size((80, 24)))
+
+    def before_upload():
+        last = terminal.getvalue().split("\033[2K")[-1]
+        assert "Uploading" in last and "0.0%" in last
+        assert last.endswith("IMG_0123.jpg")
+
+    connect_to_test_server(monkeypatch, app, before_upload)
+    assert main(["sync", str(root)]) == 0
+    output = terminal.getvalue()
+    assert "\n" not in output
+    assert all(wcswidth(line) < 80 for line in output.split("\r\033[2K"))
+    assert output.endswith("\r\033[2K")
+    assert "Publishing metadata" in output
+    assert capsys.readouterr().out.splitlines() == ["Synced. Server revision 2."]
+
+
+def test_sync_redirected_output_and_verbose_details(library, deployed, monkeypatch, capsys):
+    root, _, _ = library
+    app, _, _ = deployed
+    connect_to_test_server(monkeypatch, app)
+    (root / "notes.txt").touch()
+    (root / "more.txt").touch()
+    assert main(["sync", str(root)]) == 0
+    output = capsys.readouterr()
+    assert "Already up to date" in output.out
+    assert "2 warnings" in output.err and "--verbose" in output.err
+    assert len(output.err.splitlines()) == 1
+    new = root / "trips/norway/orange.jpg"
+    photo(new, "orange")
+    assert main(["sync", str(root), "-v"]) == 0
+    output = capsys.readouterr()
+    assert "source uploads" in output.out
+    assert "notes.txt" in output.err and "more.txt" in output.err
+    assert str(new) in output.err and "Publishing metadata" in output.err
+    assert "\r" not in output.err
+
+    new.unlink()
+    assert main(["sync", str(root), "--dry-run"]) == 0
+    output = capsys.readouterr()
+    assert "-1 photographs" in output.out and "notes.txt" in output.err
+    assert main(["sync", str(root)]) == 1
+    output = capsys.readouterr()
+    assert "-1 photographs" in output.out and "--prune" in output.err

@@ -64,7 +64,9 @@ photos, AWS credentials, or externally hosted demo images.
 Progress events are separate from terminal rendering. Scanning inventories
 supported, included files with their stat data before hashing, reports cached
 files separately, and rejects changes between inventory and hash reuse. TTYs
-show live byte-weighted bars/ETAs; redirected stderr gets phase summaries.
+show live byte-weighted bars and ETAs. The default sync display shares one
+line across phases and disappears on redirected stderr. `doctor` and
+`sync --verbose` keep phase summaries when redirected.
 Uploads count unique missing sources and advance after server acknowledgement,
 including decoding/storage time. Image verification has a separate phase, and
 negotiation/publication have explicit status messages. Failed phases stay
@@ -73,8 +75,8 @@ too narrow to show it. Pseudo-terminal checks also cover live HTTP upload ETA,
 cached retries, and offline image verification.
 `--no-progress` disables progress without hiding validation errors.
 
-The completed prototype was checked with Python 3.14: all 93 pytest cases pass,
-including simulated macOS/Linux launcher paths. The gallery/database checks also
+The prototype was checked with Python 3.14, including simulated macOS/Linux
+launcher paths. The gallery/database checks also
 pass with both rollback and WAL journals. Desktop/mobile browser interactions, actual
 HTTP upload/commit/retry, and an installed wheel with the offline demo also pass.
 Docker/Compose could not be run in this environment (missing Compose plugin and

@@ -96,29 +96,37 @@ def client_for(args, credentials):
 
 
 def sync_library(args):
-    with ProgressDisplay(enabled=not args.no_progress) as progress:
-        _sync_library(args, progress)
+    with ProgressDisplay(enabled=not args.no_progress, compact=not args.verbose) as progress:
+        result = _sync_library(args, progress)
+    print(result)
 
 
 def _sync_library(args, progress):
     credentials = owner_credentials(args)
     snapshot, files, warnings = scan(args.root, credentials, rehash=args.rehash, cache=not args.dry_run,
                                      progress=progress)
-    for warning in warnings:
-        print(f"Warning: {warning}")
+    if warnings:
+        progress.clear()
+        if args.verbose or args.dry_run:
+            for warning in warnings:
+                print(f"Warning: {warning}", file=sys.stderr)
+        else:
+            count = len(warnings)
+            print(f"{count} warning{'s' if count != 1 else ''}. Use sync --verbose or doctor for details.", file=sys.stderr)
     client = client_for(args, credentials)
     progress.message("Checking server inventory...")
     plan = client.request("POST", "sync/negotiate", snapshot)
-    print(f"{plan['albums']} albums · {plan['photos']} photographs · {len(plan['missing'])} source uploads")
-    print(f"+{plan['add']} new · {plan['update']} changed files · -{plan['remove']} photographs / -{plan['remove_nodes']} directories")
+    removals = plan["remove"] or plan["remove_nodes"]
+    if args.verbose or args.dry_run or removals:
+        progress.clear()
+        print(f"{plan['albums']} albums · {plan['photos']} photographs · {len(plan['missing'])} source uploads")
+        print(f"+{plan['add']} new · {plan['update']} changed files · -{plan['remove']} photographs / -{plan['remove_nodes']} directories")
     if args.dry_run:
-        print("Dry run: the server was not changed.")
-        return
-    if (plan["remove"] or plan["remove_nodes"]) and not args.prune:
+        return "Dry run: the server was not changed."
+    if removals and not args.prune:
         raise LBXError("Content would be removed. Review --dry-run, then use --prune to apply deletions")
     if plan["unchanged"]:
-        print(f"Already up to date (revision {plan['revision']}).")
-        return
+        return f"Already up to date (revision {plan['revision']})."
     uploads = []
     for source_hash in plan["missing"]:
         photo = files[source_hash]
@@ -128,24 +136,23 @@ def _sync_library(args, progress):
         uploads.append((source_hash, photo, size))
     total_bytes = sum(size for _, _, size in uploads)
     sent_bytes = 0
-    if uploads:
-        progress(ProgressEvent("Uploading", total=len(uploads), bytes_total=total_bytes))
     for index, (source_hash, photo, size) in enumerate(uploads):
+        if args.verbose:
+            progress.clear()
+            print(f"Uploading {photo}", file=sys.stderr)
         progress(ProgressEvent("Uploading", index, len(uploads), sent_bytes, total_bytes,
-                               detail=photo.name))
+                               detail="" if args.verbose else photo.name))
         try:
             client.request("PUT", "sources/" + source_hash, raw=photo.read_bytes())
         except (LBXError, OSError) as exc:
             raise LBXError(f"{photo}: upload failed: {exc}") from exc
         sent_bytes += size
-        progress(ProgressEvent("Uploading", index + 1, len(uploads), sent_bytes, total_bytes,
-                               detail=photo.name))
     if uploads:
         progress(ProgressEvent("Uploading", len(uploads), len(uploads), sent_bytes, total_bytes,
                                finished=True))
     progress.message("Publishing metadata...")
     result = client.request("POST", "sync/commit", {"snapshot": snapshot, "revision": plan["revision"], "prune": args.prune})
-    print(f"Synced. Server revision {result['revision']}.")
+    return f"Synced. Server revision {result['revision']}."
 
 
 def doctor_library(args):
@@ -187,7 +194,16 @@ def doctor_library(args):
 
 
 def serve(args):
+    from werkzeug.serving import WSGIRequestHandler
+
     from .web import create_app
+
+    class QuietSyncHandler(WSGIRequestHandler):
+        def log_request(self, code="-", size="-"):
+            # A first sync can issue tens of thousands of successful PUTs.
+            if str(code).startswith("2") and self.path.startswith(("/_/api/v1/sync/", "/_/api/v1/sources/")):
+                return
+            super().log_request(code, size)
 
     token = os.getenv("LBX_API_KEY", "")
     if args.credentials:
@@ -206,7 +222,8 @@ def serve(args):
     if app.extensions["lbx"].state()["synced_at"] is None:
         print("No library has been synced to this server yet. Keep it running, then run "
               "lbx sync <master-library> in another terminal.", flush=True)
-    app.run(host=args.host, port=args.port, threaded=True, use_reloader=False, debug=False)
+    app.run(host=args.host, port=args.port, threaded=True, use_reloader=False, debug=False,
+            request_handler=WSGIRequestHandler if args.verbose else QuietSyncHandler)
 
 
 def parser():
@@ -233,6 +250,7 @@ def parser():
     sync.add_argument("--prune", action="store_true", help="Apply deletions detected in the master tree")
     sync.add_argument("--rehash", action="store_true", help="Hash every file rather than trusting the local stat cache")
     sync.add_argument("--no-progress", action="store_true", help="Hide progress output on stderr")
+    sync.add_argument("-v", "--verbose", action="store_true", help="Show phase summaries, warnings, plan and upload paths")
 
     doctor = commands.add_parser("doctor", help="Validate local metadata and rehash all photos; no server requests")
     library_arguments(doctor)
@@ -255,6 +273,8 @@ def parser():
     demo.add_argument("--port", type=int, default=DEFAULT_PORT, help="Listen on this port (default: %(default)s)")
     demo.add_argument("--host", default="127.0.0.1")
     demo.add_argument("--no-serve", action="store_true", help="Prepare the demo without starting the server")
+    for command in (server, demo):
+        command.add_argument("-v", "--verbose", action="store_true", help="Also log successful sync requests")
 
     access = commands.add_parser("access", help="Manage labeled sharing keys in the owner's credential file")
     actions = access.add_subparsers(dest="action", required=True)
