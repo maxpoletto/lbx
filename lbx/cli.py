@@ -10,7 +10,7 @@ from urllib.parse import urlencode, urlparse
 from urllib.request import Request, urlopen
 
 from .db import Repository
-from .library import scan
+from .library import scan, validate_manifest
 from .storage import storage_from_environment
 from .util import LBXError, canonical, new_identity, read_json, write_json
 
@@ -27,14 +27,27 @@ def initialize(root, *, name="My photographs", author="", credentials=None):
     path = credential_path(root, credentials).resolve()
     if path.is_relative_to(root):
         raise LBXError("Keep owner credentials outside the master library")
-    if (root / "manifest.json").exists() or (root / ".lbx/identity.json").exists() or path.exists():
-        raise LBXError("Library or credentials already exist; no files were overwritten")
+    identity_path = root / ".lbx/identity.json"
+    existing = [(label, location) for label, location in
+                (("Library identity", identity_path), ("Owner credentials", path)) if location.exists()]
+    if existing:
+        details = "\n".join(f"  {label}: {location}" for label, location in existing)
+        raise LBXError(f"Cannot initialize; these files already exist:\n{details}\nNo files were overwritten.")
+    manifest_path = root / "manifest.json"
+    has_manifest = manifest_path.exists()
+    if has_manifest:
+        manifest = read_json(manifest_path)
+        try:
+            validate_manifest(manifest, root=True, album=False)
+        except LBXError as exc:
+            raise LBXError(f"{manifest_path}: {exc}") from exc
     identity = new_identity()
     write_json(path, {"site_id": identity["site_id"], "api_key": secrets.token_urlsafe(32),
                       "server": f"http://127.0.0.1:{DEFAULT_PORT}", "access": {}}, private=True)
-    write_json(root / ".lbx/identity.json", identity, private=True)
-    write_json(root / "manifest.json", {"version": "1", "name": name, "author": author,
-               "title": name, "max_size": 2400, "sort_order": "taken", "filter": ["include:*"]})
+    write_json(identity_path, identity, private=True)
+    if not has_manifest:
+        write_json(manifest_path, {"version": "1", "name": name, "author": author,
+                   "title": name, "max_size": 2400, "sort_order": "taken", "filter": ["include:*"]})
     return path
 
 
@@ -193,7 +206,7 @@ def main(argv=None):
     try:
         if args.command == "init":
             path = initialize(args.root, name=args.name, author=args.author, credentials=args.credentials)
-            print(f"Library created: {args.root}\nOwner credentials: {path}\nAdd album directories with photographs, then run lbx sync.")
+            print(f"Library initialized: {args.root}\nOwner credentials: {path}\nAdd album directories with photographs, then run lbx sync.")
         elif args.command == "sync":
             sync_library(args)
         elif args.command == "doctor":

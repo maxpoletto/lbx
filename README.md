@@ -61,6 +61,12 @@ to search. Photographs also have ordinary links that work without JavaScript.
 mkdir -p photos/trips/norway
 ```
 
+If the root `manifest.json` already exists, `init` validates and reuses it
+without changing its contents. `--name` and `--author` only set defaults when
+creating a new manifest. Existing identity or owner credential files are
+protected; an error lists their exact paths. The server's `lbx.sqlite3` is
+separate from these master-library files.
+
 Copy JPEG, PNG, WebP, or TIFF photographs into `photos/trips/norway/`. That's
 enough to create an album: its title is `norway`, and each photograph's caption
 defaults to its filename without the final extension (`DSC_0001.JPG` becomes

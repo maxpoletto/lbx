@@ -1,0 +1,91 @@
+import pytest
+
+from lbx.cli import initialize, main
+from lbx.library import scan
+from lbx.util import LBXError, read_json, write_json
+from conftest import photo
+
+
+def test_init_reuses_existing_root_manifest_and_photographs(tmp_path):
+    root = tmp_path / "archive"
+    photo(root / "holiday/IMG_0001.jpg")
+    manifest = root / "manifest.json"
+    original = b'{ "version": "1", "name": "Archive", "author": "Owner", "max_size": 1024 }\n'
+    manifest.write_bytes(original)
+    image = (root / "holiday/IMG_0001.jpg").read_bytes()
+
+    credentials_path = initialize(root, name="Ignored new name", author="Ignored new author")
+
+    assert manifest.read_bytes() == original
+    assert (root / "holiday/IMG_0001.jpg").read_bytes() == image
+    credentials = read_json(credentials_path)
+    assert read_json(root / ".lbx/identity.json")["site_id"] == credentials["site_id"]
+    snapshot, _, _ = scan(root, credentials)
+    assert snapshot["site"]["name"] == "Archive"
+    assert snapshot["site"]["author"] == "Owner"
+    assert snapshot["site"]["max_size"] == 1024
+    assert snapshot["media"][0]["caption"] == "IMG_0001"
+
+
+@pytest.mark.parametrize("contents", [
+    '{"version":"1","name":"Archive","max_size":-1}',
+    '{invalid JSON',
+])
+def test_invalid_existing_manifest_does_not_create_identity_or_credentials(tmp_path, contents):
+    root = tmp_path / "archive"
+    root.mkdir()
+    manifest = root / "manifest.json"
+    manifest.write_text(contents, encoding="utf-8")
+
+    with pytest.raises(LBXError) as error:
+        initialize(root)
+
+    assert str(manifest) in str(error.value)
+    assert manifest.read_text(encoding="utf-8") == contents
+    assert not (root / ".lbx").exists()
+    assert not (tmp_path / "archive.owner.json").exists()
+
+
+@pytest.mark.parametrize("blocker", ["identity", "credentials", "both"])
+def test_init_lists_existing_identity_and_credentials_without_overwriting(tmp_path, capsys, blocker):
+    root = tmp_path / "archive"
+    manifest = root / "manifest.json"
+    write_json(manifest, {"version": "1", "name": "Archive"})
+    identity = root / ".lbx/identity.json"
+    credentials = tmp_path / "archive.owner.json"
+    existing = [manifest]
+    if blocker in ("identity", "both"):
+        write_json(identity, {"site_id": "existing identity"})
+        existing.append(identity)
+    if blocker in ("credentials", "both"):
+        write_json(credentials, {"api_key": "existing owner key"})
+        existing.append(credentials)
+    before = {path: path.read_bytes() for path in existing}
+
+    assert main(["init", str(root)]) == 1
+
+    message = capsys.readouterr().err
+    assert "these files already exist" in message
+    assert str(manifest) not in message
+    if blocker in ("identity", "both"):
+        assert f"Library identity: {identity}" in message
+    else:
+        assert not identity.exists()
+    if blocker in ("credentials", "both"):
+        assert f"Owner credentials: {credentials}" in message
+    else:
+        assert not credentials.exists()
+    assert {path: path.read_bytes() for path in existing} == before
+
+
+def test_init_honors_alternate_credentials_path_without_replacing_default(tmp_path):
+    root = tmp_path / "archive"
+    write_json(root / "manifest.json", {"version": "1", "name": "Archive"})
+    default_credentials = tmp_path / "archive.owner.json"
+    default_credentials.write_text("Keep the old credentials", encoding="utf-8")
+    alternate = tmp_path / "owner/new-archive.json"
+
+    assert initialize(root, credentials=alternate) == alternate
+
+    assert default_credentials.read_text(encoding="utf-8") == "Keep the old credentials"
+    assert read_json(alternate)["site_id"] == read_json(root / ".lbx/identity.json")["site_id"]

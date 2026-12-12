@@ -73,6 +73,9 @@ validation so a misspelled privacy field cannot quietly become public.
 Root-only fields: `version` (must be `"1"`), `name` (required), `author`, `url`,
 `max_size`. The `url` field is informational; use CLI/server configuration to
 choose where to sync. The root may use the ordinary folder fields too.
+`init` validates and preserves an existing root manifest, creating a default
+only when it is absent. It refuses to replace existing library identity or
+owner credential files and lists those paths in its error message.
 
 | Folder/album field | Default and behavior |
 | --- | --- |
