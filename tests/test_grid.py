@@ -18,6 +18,33 @@ def publish_settings(library, repo):
     repo.commit(snapshot, plan["revision"])
 
 
+def test_thumbnail_size_follows_closest_manifest(library, deployed):
+    root, _, _ = library
+    app, repo, _ = deployed
+    client = app.test_client()
+    album = root / "trips/norway"
+    assert b'data-thumbnail-size="320"' in client.get("/trips/norway").data
+    for directory, size in [(root, 240), (album.parent, 400), (album, 180)]:
+        set_options(directory, thumbnail_size=size)
+        publish_settings(library, repo)
+        page = client.get("/trips/norway").data
+        assert f'data-thumbnail-size="{size}"'.encode() in page
+        assert f'sizes="min(50vw, {size}px)"'.encode() in page
+    assert b'data-thumbnail-size="320"' in client.get("/_/search?q=mountain").data
+
+
+@pytest.mark.parametrize("size", [True, "320", 128.5, None, 0, 63, 1601])
+def test_invalid_thumbnail_size_rejected_locally_and_by_server(library, deployed, size):
+    root, _, credentials = library
+    _, repo, snapshot = deployed
+    set_options(root, thumbnail_size=size)
+    with pytest.raises(LBXError, match="thumbnail_size"):
+        scan(root, credentials)
+    snapshot["nodes"][0]["grid"]["thumbnail_size"] = size
+    with pytest.raises(LBXError, match="thumbnail_size"):
+        repo.plan(snapshot)
+
+
 def test_thumbnail_shape_cascades_and_can_be_reset(library, deployed):
     root, _, _ = library
     app, repo, _ = deployed

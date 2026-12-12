@@ -145,6 +145,7 @@ the library, add these fields to the existing root `manifest.json`.
 ```json
 {
   "thumbnail_shape": "square",
+  "thumbnail_size": 320,
   "show_captions": true,
   "show_photo_numbers": false
 }
@@ -153,6 +154,11 @@ the library, add these fields to the existing root `manifest.json`.
 Each setting inherits independently. For example, a folder or album with
 `{"show_captions": false}` under that root gets a grid of squares with no
 labels. The defaults are `"original"` proportions and both labels visible.
+
+`thumbnail_size` sets the maximum displayed width in CSS pixels (64–1600,
+default 320). LBX fits equal columns across the page, with at least two on
+phones. The compact view adds one column. Changing this setting leaves the
+image files and download resolution alone.
 
 Square thumbnails show a centered crop. Captions fit on one line with an
 ellipsis when needed. The lightbox keeps the full image, caption and counter

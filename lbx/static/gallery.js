@@ -33,13 +33,24 @@ document.addEventListener("keydown", (event) => {
 });
 $("sort")?.addEventListener("change", (event) => event.target.form.requestSubmit());
 const density = $("density-toggle");
+const grid = $("photo-grid");
+function sizeGrid() {
+  // Use the fewest equal columns that fit the width limit, plus one in compact mode.
+  const gap = parseFloat(getComputedStyle(grid).columnGap);
+  const columns = Math.max(2, Math.ceil((grid.clientWidth + gap) / (Number(grid.dataset.thumbnailSize) + gap)));
+  const count = columns + Number(grid.classList.contains("compact"));
+  grid.style.gridTemplateColumns = `repeat(${count}, minmax(0, 1fr))`;
+}
+if (grid && "ResizeObserver" in window) new ResizeObserver(sizeGrid).observe(grid);
 function setDensity(compact) {
-  $("photo-grid")?.classList.toggle("compact", compact);
+  if (!grid) return;
+  grid.classList.toggle("compact", compact);
+  sizeGrid();
   density?.setAttribute("aria-pressed", String(compact));
 }
 try { setDensity(localStorage.getItem("lbx-compact") === "true"); } catch { /* Storage is optional. */ }
-density?.addEventListener("click", () => {
-  const compact = !$("photo-grid").classList.contains("compact");
+if (grid) density.addEventListener("click", () => {
+  const compact = !grid.classList.contains("compact");
   setDensity(compact);
   try { localStorage.setItem("lbx-compact", String(compact)); } catch { /* Private browsing. */ }
 });

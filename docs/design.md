@@ -95,6 +95,7 @@ owner credential files and lists those paths in its error message.
 | `tags` | Sorted, deduplicated union with parent. |
 | `sort_order` | Child wins; root defaults to `taken`. |
 | `thumbnail_shape` | `"original"` keeps photo proportions (default). `"square"` center-crops album thumbnails in the browser. The closest setting wins. |
+| `thumbnail_size` | Maximum displayed width in CSS pixels, an integer from 64 to 1600 (default 320). The grid fits at least two columns and adds one in compact view. Independent of `max_size` and image generation. |
 | `show_captions` | Boolean, default `true`. Show the resolved caption under each album thumbnail, shortened to one line with an ellipsis as needed. |
 | `show_photo_numbers` | Boolean, default `true`. Show each photo's position in the current sort order, continuing across pages. |
 | `filter` | Child rules precede effective parent rules; final implicit `include:*`. |

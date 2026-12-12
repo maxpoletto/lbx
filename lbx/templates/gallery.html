@@ -57,19 +57,18 @@
     <section class="collection-section photo-section">
       <div class="section-heading photo-toolbar"><h2>Photographs <span>{{ total }}</span></h2><div class="view-controls">{% if view == 'album' %}<form method="get" class="sort-form"><label for="sort">Sort by</label><select name="sort" id="sort">{% for value, label in [('taken','Date taken'),('taken:rev','Newest first'),('name','Filename'),('name:rev','Filename, reverse'),('mtime','File date'),('mtime:rev','File date, newest')] %}<option value="{{ value }}" {% if sort == value %}selected{% endif %}>{{ label }}</option>{% endfor %}</select><button class="sort-submit" type="submit">Apply</button></form>{% endif %}<button class="icon-button density-toggle" id="density-toggle" title="Toggle smaller photographs" aria-label="Toggle smaller photographs" aria-pressed="false">{{ icon('grid') }}</button></div></div>
       {% if photos %}
-      {% set show_numbers = view == 'search' or node.grid.show_photo_numbers %}
-      <div class="photo-grid{% if view == 'album' and node.grid.thumbnail_shape == 'square' %} square{% endif %}" id="photo-grid">
+      <div class="photo-grid{% if grid.thumbnail_shape == 'square' %} square{% endif %}" id="photo-grid" data-thumbnail-size="{{ grid.thumbnail_size }}">
         {% for photo in photos %}
-        {% set label = photo.title if view == 'search' else (photo.caption if node.grid.show_captions else '') %}
+        {% set label = photo.title if view == 'search' else (photo.caption if grid.show_captions else '') %}
         <a class="photo-tile" href="{{ photo.url }}" data-photo="{{ loop.index0 }}">
           <div class="photo-frame">
-            <img src="{{ photo.image }}?size=small" srcset="{{ photo.image }}?size=thumb 480w, {{ photo.image }}?size=small 800w, {{ photo.image }}?size=medium 1600w" sizes="(max-width: 600px) 95vw, (max-width: 1100px) 45vw, 28vw" alt="{{ photo.title }}" width="{{ photo.metadata.width }}" height="{{ photo.metadata.height }}" loading="{{ 'eager' if loop.index <= 3 else 'lazy' }}" decoding="async">
+            <img src="{{ photo.image }}?size=small" srcset="{{ photo.image }}?size=thumb 480w, {{ photo.image }}?size=small 800w, {{ photo.image }}?size=medium 1600w" sizes="min(50vw, {{ grid.thumbnail_size }}px)" alt="{{ photo.title }}" width="{{ photo.metadata.width }}" height="{{ photo.metadata.height }}" loading="{{ 'eager' if loop.index <= 3 else 'lazy' }}" decoding="async">
             <span class="photo-hover">{{ icon('image') }}</span>
           </div>
-          {% if label or show_numbers %}
+          {% if label or grid.show_photo_numbers %}
           <div class="photo-caption">
             {% if label %}<span class="photo-text">{{ label }}</span>{% endif %}
-            {% if show_numbers %}<span class="photo-index">{{ '%02d'|format(photo.number) }}</span>{% endif %}
+            {% if grid.show_photo_numbers %}<span class="photo-index">{{ '%02d'|format(photo.number) }}</span>{% endif %}
           </div>
           {% endif %}
         </a>

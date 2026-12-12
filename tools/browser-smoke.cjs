@@ -5,12 +5,15 @@ const path = require("node:path");
 const {chromium} = require(process.env.LBX_PLAYWRIGHT_MODULE || "playwright");
 
 async function checkPhotoOrder(page, columns) {
+  assert.equal(await page.locator("#photo-grid").evaluate(grid =>
+    getComputedStyle(grid).gridTemplateColumns.split(" ").length), columns);
   const positions = await page.locator("[data-photo]").evaluateAll(tiles =>
     tiles.map(tile => {
-      const {x, y} = tile.getBoundingClientRect();
-      return {x, y};
+      const {x, y, width} = tile.getBoundingClientRect();
+      return {x, y, width};
     }));
   assert.ok(positions.length >= 3);
+  assert.ok(positions.every(tile => tile.width > 0 && tile.width <= 320));
   positions.slice(1).forEach(({x, y}, i) => {
     if ((i + 1) % columns) {
       assert.equal(y, positions[i].y);
@@ -41,7 +44,12 @@ async function checkPhotoOrder(page, columns) {
     await page.locator(".folder-image img").first().waitFor();
     await page.screenshot({path: "/tmp/lbx-desktop.png", fullPage: true});
     await page.locator(".album-card").filter({hasText: "Mountains and rivers"}).click();
-    await checkPhotoOrder(page, 3);
+    await checkPhotoOrder(page, 4);
+    const firstTile = page.locator("[data-photo]").first();
+    const normalWidth = (await firstTile.boundingBox()).width;
+    await page.locator("#density-toggle").click();
+    assert.ok((await firstTile.boundingBox()).width < normalWidth);
+    await page.locator("#density-toggle").click();
     const firstCaption = await page.locator(".photo-text").first().textContent();
     await page.locator("[data-photo]").first().click();
     assert.equal(await page.locator("#lightbox").evaluate(element => element.open), true);

@@ -255,7 +255,7 @@ def create_app(data_dir=None, api_key=None, storage=None):
             album_rows = db.execute(f"SELECT n.* FROM nodes n WHERE n.kind='album' AND {allowed_sql()} "
                                     "AND ?<>'' AND instr(lower(n.title),lower(?))>0 ORDER BY n.path LIMIT 24",
                                     (canonical(g.labels), q, q)).fetchall()
-            return render_template("gallery.html", **context, view="search", node=None, breadcrumbs=[],
+            return render_template("gallery.html", **context, view="search", node=None, grid=GRID_DEFAULTS, breadcrumbs=[],
                                    albums=cards(db, album_rows), folders=[], photos=photo_page(rows, page),
                                    total=total, page=page, pages=max(1, (total + PAGE_SIZE - 1) // PAGE_SIZE),
                                    query=q, tag=tag, selected="", base_url="/_/search", sort="name")
@@ -340,7 +340,7 @@ def create_app(data_dir=None, api_key=None, storage=None):
                                         "ORDER BY coalesce((SELECT max(m.mtime) FROM media m WHERE m.album=n.path),0) DESC,n.path LIMIT 24 OFFSET ?",
                                         (canonical(g.labels), (page - 1) * 24)).fetchall()
                     albums = cards(db, recent)
-            return render_template("gallery.html", **context, view=view, node=current,
+            return render_template("gallery.html", **context, view=view, node=current, grid=current["grid"],
                                    breadcrumbs=list(reversed(crumbs)), folders=folders, albums=albums, photos=photos,
                                    total=total, page=page, pages=max(1, (total + (PAGE_SIZE if view == 'album' else 24) - 1) // (PAGE_SIZE if view == 'album' else 24)),
                                    query="", tag="", selected=selected, base_url=current["url"], sort=sort)
