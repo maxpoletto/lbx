@@ -136,6 +136,17 @@ local `readme.md` supplies the description
 when the manifest omits it or sets it to empty text, including when there is no
 album manifest.
 
+### Album layout
+
+Album photos run left to right, then top to bottom, in the same order as the
+lightbox. To use square thumbnails throughout the library, add
+`"thumbnail_shape": "square"` to the root manifest. A folder or album can
+restore the default with `"thumbnail_shape": "original"`.
+
+Square thumbnails show a centered crop of each photo. The
+lightbox and downloads keep the full composition. Restart the server after
+upgrading LBX, then run a normal `sync` to publish manifest changes.
+
 ### Validate and sync
 
 For an optional offline check of the entire archive, run

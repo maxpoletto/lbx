@@ -21,7 +21,7 @@ from werkzeug.middleware.proxy_fix import ProxyFix
 
 from .db import Conflict, Repository, allowed_sql, can_view
 from .images import SIZES, variant
-from .library import SORTS
+from .library import GRID_DEFAULTS, SORTS
 from .storage import storage_from_environment
 from .util import LBXError, canonical, text_value
 
@@ -183,6 +183,7 @@ def create_app(data_dir=None, api_key=None, storage=None):
         for field in ("title", "description"):
             node[field] = text_value(json.loads(node[field]), g.lang)
         node["tags"] = json.loads(node["tags"])
+        node["grid"] = GRID_DEFAULTS | json.loads(node["grid"])
         node["private"] = bool(json.loads(node["acl"]))
         node["url"] = content_url(node["path"])
         return node

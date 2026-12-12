@@ -11,9 +11,10 @@ from .util import LBXError, clean_path, digest, read_json, write_json
 
 EXTENSIONS = {".jpg", ".jpeg", ".png", ".webp", ".tif", ".tiff"}
 SORTS = {"name", "name:rev", "taken", "taken:rev", "mtime", "mtime:rev"}
+GRID_DEFAULTS = {"thumbnail_shape": "original"}
 FIELDS = {"version", "name", "author", "url", "max_size", "title", "description", "enabled",
           "visibility", "access", "tags", "sort_order", "filter", "aliases", "title_photo",
-          "highlight_photo", "media"}
+          "highlight_photo", "media", *GRID_DEFAULTS}
 ROOT_FIELDS = {"version", "name", "author", "url", "max_size"}
 ALBUM_FIELDS = {"aliases", "title_photo", "highlight_photo", "media"}
 
@@ -61,6 +62,11 @@ def included_by_filters(filename, rules):
     return True
 
 
+def validate_grid(settings):
+    if settings.get("thumbnail_shape", "original") not in ("original", "square"):
+        raise LBXError("thumbnail_shape must be original or square")
+
+
 def validate_manifest(manifest, *, root, album):
     if not isinstance(manifest, dict):
         raise LBXError("Manifest must be a JSON object")
@@ -84,6 +90,7 @@ def validate_manifest(manifest, *, root, album):
             raise LBXError(f"{key} must be text")
     if "enabled" in manifest and type(manifest["enabled"]) is not bool:
         raise LBXError("enabled must be true or false")
+    validate_grid(manifest)
     if manifest.get("visibility", "public") not in ("public", "private"):
         raise LBXError("visibility must be public or private")
     if "sort_order" in manifest and (not isinstance(manifest["sort_order"], str) or manifest["sort_order"] not in SORTS):
@@ -211,6 +218,7 @@ def scan(root, credentials, *, rehash=False, cache=True, progress=None):
                 description = readme.read_text(encoding="utf-8")
             except (OSError, UnicodeError, LBXError) as exc:
                 errors.append(f"{readme}: cannot read description: {exc}")
+        parent_grid = parent["grid"] if parent else GRID_DEFAULTS
         node = {
             "path": relative, "parent": parent["path"] if parent else None,
             "kind": "album" if album else "folder",
@@ -218,6 +226,7 @@ def scan(root, credentials, *, rehash=False, cache=True, progress=None):
             "description": description, "tags": tags, "acl": acl,
             "enabled": manifest.get("enabled", True) and (parent["enabled"] if parent else True),
             "sort_order": manifest.get("sort_order", parent["sort_order"] if parent else "taken"),
+            "grid": {key: manifest.get(key, default) for key, default in parent_grid.items()},
             "aliases": manifest.get("aliases", []),
             "title_photo": manifest.get("title_photo", manifest.get("highlight_photo")),
             "manifest_hash": digest(manifest),

@@ -11,7 +11,7 @@ from contextlib import contextmanager
 from pathlib import Path
 
 from .images import inspect_image, source_key
-from .library import SORTS
+from .library import SORTS, validate_grid
 from .util import LBXError, all_text, canonical, clean_path, digest
 
 SCHEMA = """
@@ -24,7 +24,8 @@ CREATE TABLE IF NOT EXISTS state (
 CREATE TABLE IF NOT EXISTS nodes (
  path TEXT PRIMARY KEY, parent TEXT, kind TEXT NOT NULL CHECK(kind IN ('folder','album')),
  title TEXT NOT NULL, description TEXT NOT NULL, tags TEXT NOT NULL, acl TEXT NOT NULL,
- enabled INTEGER NOT NULL, sort_order TEXT NOT NULL, cover TEXT, manifest_hash TEXT NOT NULL
+ enabled INTEGER NOT NULL, sort_order TEXT NOT NULL, cover TEXT, manifest_hash TEXT NOT NULL,
+ grid TEXT NOT NULL DEFAULT '{}'
 );
 CREATE INDEX IF NOT EXISTS nodes_parent ON nodes(parent);
 CREATE TABLE IF NOT EXISTS aliases (
@@ -101,6 +102,7 @@ def validate_snapshot(snapshot):
             path = clean_path(node["path"], empty=True)
             if node["kind"] not in ("album", "folder") or node["sort_order"] not in SORTS:
                 raise LBXError("Invalid node type or sort order")
+            validate_grid(node.get("grid", {}))
             if path:
                 parent_path = path.rpartition("/")[0]
                 if node["parent"] != parent_path or paths[parent_path]["kind"] != "folder":
@@ -153,6 +155,9 @@ class Repository:
             db.execute(f"PRAGMA journal_mode={journal}")
             db.executescript(SCHEMA)
             db.execute("INSERT OR IGNORE INTO state(id,session_secret) VALUES(1,?)", (secrets.token_hex(32),))
+            # Existing galleries can render with the defaults before their next sync.
+            if "grid" not in {row["name"] for row in db.execute("PRAGMA table_info(nodes)")}:
+                db.execute("ALTER TABLE nodes ADD COLUMN grid TEXT NOT NULL DEFAULT '{}'")
 
     @contextmanager
     def connect(self):
@@ -237,13 +242,15 @@ class Repository:
             db.executemany("INSERT INTO access_keys VALUES(?,?,?)", [(k["label"], k["token_hash"], k.get("expires_at")) for k in snapshot["access"]])
             node_map = {n["path"]: n for n in snapshot["nodes"]}
             for node in snapshot["nodes"]:
-                db.execute("""INSERT INTO nodes VALUES(?,?,?,?,?,?,?,?,?,?,?)
+                db.execute("""INSERT INTO nodes(path,parent,kind,title,description,tags,acl,enabled,sort_order,
+                                                cover,manifest_hash,grid) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)
                     ON CONFLICT(path) DO UPDATE SET parent=excluded.parent,kind=excluded.kind,title=excluded.title,
                     description=excluded.description,tags=excluded.tags,acl=excluded.acl,enabled=excluded.enabled,
-                    sort_order=excluded.sort_order,cover=excluded.cover,manifest_hash=excluded.manifest_hash""",
+                    sort_order=excluded.sort_order,cover=excluded.cover,manifest_hash=excluded.manifest_hash,
+                    grid=excluded.grid""",
                            (node["path"], node["parent"], node["kind"], canonical(node["title"]), canonical(node["description"]),
                             canonical(node["tags"]), canonical(node["acl"]), node["enabled"], node["sort_order"],
-                            node["title_photo"], node["manifest_hash"]))
+                            node["title_photo"], node["manifest_hash"], canonical(node.get("grid", {}))))
                 db.executemany("INSERT INTO aliases VALUES(?,?)", [(a, node["path"]) for a in node["aliases"]])
             metadata = {r[0]: json.loads(r[1]) for r in db.execute("SELECT hash,metadata FROM sources")}
             for item in snapshot["media"]:

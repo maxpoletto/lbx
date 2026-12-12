@@ -64,7 +64,7 @@ ones). Only the root manifest is required; folder and album manifests are
 optional, and album manifests can omit the title. Without local metadata,
 an album has its exact directory name as the title, no description, and no
 additional tags. Parent tags, visibility/access requirements, enabled state,
-filtering, and sorting still apply. Dotfiles/directories are ignored; visible
+filtering, sorting and album layout still apply. Dotfiles/directories are ignored; visible
 symlinks are rejected. Validation still visits safe children of mixed directories
 and siblings of invalid manifests, collecting independent errors and warnings
 into one report. A failed preflight returns no partial projection and does not
@@ -94,6 +94,7 @@ owner credential files and lists those paths in its error message.
 | `access` | List of known key labels. Required and nonempty when private. |
 | `tags` | Sorted, deduplicated union with parent. |
 | `sort_order` | Child wins; root defaults to `taken`. |
+| `thumbnail_shape` | `"original"` keeps photo proportions (default). `"square"` center-crops album thumbnails in the browser. The closest setting wins. |
 | `filter` | Child rules precede effective parent rules; final implicit `include:*`. |
 
 Album-only fields: `aliases` (unique relative paths), `title_photo` (an included
@@ -258,6 +259,10 @@ Schema lives beside its implementation in `lbx/db.py`:
 `state`, `nodes`, `aliases`, `media`, `sources`, `access_keys`, and `media_fts`.
 There are no irreplaceable server-generated media IDs, duplicate blob ownership,
 or FTS columns drawn from unrelated tables.
+
+The server adds the `nodes.grid` JSON column on startup for existing databases.
+Until the next sync, previously published albums use the default layout.
+Changing the grid only updates metadata. All layouts use the same image files.
 
 ```
 sources/<first-two-hash-characters>/<source-hash>
