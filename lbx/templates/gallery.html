@@ -1,0 +1,81 @@
+{% extends "base.html" %}
+{% block title %}{% if view == 'search' %}Search{% elif node %}{{ node.title }}{% else %}{{ site.name }}{% endif %}{% endblock %}
+{% block body %}
+<aside class="sidebar" id="sidebar" aria-label="Collection navigation">
+  <a class="brand" href="/" aria-label="LBX home"><span class="brand-mark">lbx<span></span></span><span class="brand-caption">Photo library</span></a>
+  <div class="sidebar-body">
+    <a class="nav-link all-photos {% if view == 'home' %}active{% endif %}" href="/">{{ icon('grid') }}<span>Library</span><span class="nav-dot"></span></a>
+    <p class="nav-label">COLLECTIONS</p>
+    <nav>
+    {% for item in navigation %}
+      <a class="nav-link {% if node and (node.path == item.path or node.path.startswith(item.path + '/')) %}active{% endif %}" href="{{ item.url }}">{{ icon('folder' if item.kind == 'folder' else 'image') }}<span>{{ item.title }}</span>{% if item.private %}{{ icon('lock', 'tiny') }}{% endif %}</a>
+    {% endfor %}
+    </nav>
+    <div class="sidebar-note"><span class="little-line"></span><span>{{ '{:,}'.format(photo_count) }} photographs</span></div>
+  </div>
+  <div class="sidebar-footer"><span class="status-dot"></span><span>{{ 'Shared access' if has_keys else 'Public access' }}</span>{% if has_keys %}<form action="/_/logout" method="post"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="sign-out" title="Forget sharing keys" aria-label="Forget sharing keys">{{ icon('lock') }}</button></form>{% endif %}</div>
+</aside>
+<main class="main-content">
+  <header class="topbar">
+    <button class="icon-button mobile-menu" id="menu-toggle" aria-controls="sidebar" aria-expanded="false" aria-label="Open navigation">{{ icon('menu') }}</button>
+    <nav class="breadcrumbs" aria-label="Breadcrumb">
+      <a href="/">{{ site.name }}</a>
+      {% for crumb in breadcrumbs if crumb.path %}{{ icon('chevron') }}<a href="{{ crumb.url }}">{{ crumb.title }}</a>{% endfor %}
+      {% if node and node.path %}{{ icon('chevron') }}<span aria-current="page">{{ node.title }}</span>{% endif %}
+      {% if view == 'search' %}{{ icon('chevron') }}<span>Search</span>{% endif %}
+    </nav>
+    <form class="search-form" action="/_/search" role="search">{{ icon('search') }}<input type="search" name="q" value="{{ query }}" placeholder="Search photographs" aria-label="Search photographs"><kbd>/</kbd></form>
+  </header>
+  <div class="page-content">
+    <section class="page-intro {% if view == 'home' %}home-intro{% endif %}">
+      <div class="eyebrow"><span class="little-line"></span>{% if view == 'home' %}PHOTO LIBRARY{% elif view == 'search' %}SEARCH{% elif node.private %}{{ icon('lock') }} PRIVATE COLLECTION{% elif view == 'album' %}ALBUM{% else %}COLLECTION{% endif %}</div>
+      <h1>{% if view == 'search' %}{% if tag %}Tagged “{{ tag }}”{% elif query %}Results for “{{ query }}”{% else %}Search{% endif %}{% else %}{{ node.title }}{% endif %}</h1>
+      {% if node and node.description %}<div class="description prose">{{ node.description|markdown }}</div>{% elif view == 'home' %}<p class="description">Browse albums and collections.</p>{% elif view == 'search' %}<p class="description">{% if query or tag %}{{ total }} photograph{{ '' if total == 1 else 's' }}{% if albums %} and {{ albums|length }} album{{ '' if albums|length == 1 else 's' }}{% endif %} found in your collection.{% else %}Search titles, captions, tags, and cameras.{% endif %}</p>{% endif %}
+      {% if view == 'home' %}<div class="intro-meta">{% if site.author %}<span class="author-avatar">{{ site.author[:1] }}</span><span>By {{ site.author }}</span><span class="meta-divider">/</span>{% endif %}<span>{{ '{:,}'.format(photo_count) }} photographs</span></div>{% endif %}
+      {% if node and node.tags %}<div class="tags">{% for tag in node.tags %}<a href="{{ url_for('search', tag=tag) }}">{{ tag }}</a>{% endfor %}</div>{% endif %}
+    </section>
+
+    {% if folders %}
+    <section class="collection-section">
+      <div class="section-heading"><h2>Collections <span>{{ folders|length }}</span></h2></div>
+      <div class="folder-grid">{% for album in folders %}
+        <a class="folder-card" href="{{ album.url }}"><div class="folder-image">{% if album.cover_url %}<img src="{{ album.cover_url }}" alt="" loading="{{ 'eager' if loop.index <= 3 else 'lazy' }}" width="800" height="600">{% else %}<div class="image-placeholder">{{ icon('folder') }}</div>{% endif %}<span class="folder-badge">{{ icon('folder') }} Collection</span></div><div class="card-heading"><h3>{{ album.title }}</h3>{{ icon('arrow') }}</div><p>{{ album.count }} photograph{{ '' if album.count == 1 else 's' }}{% if album.private %} · Shared privately{% endif %}</p></a>
+      {% endfor %}</div>
+    </section>
+    {% endif %}
+
+    {% if albums %}
+    <section class="collection-section">
+      <div class="section-heading"><h2>{% if view == 'home' %}Recent albums{% else %}Albums{% endif %} <span>{{ albums|length }}</span></h2></div>
+      <div class="album-grid">{% for album in albums %}
+        <a class="album-card" href="{{ album.url }}"><div class="album-image">{% if album.cover_url %}<img src="{{ album.cover_url }}" alt="" loading="lazy" width="800" height="600">{% else %}<div class="image-placeholder">{{ icon('image') }}</div>{% endif %}<span class="album-open">Open album {{ icon('arrow') }}</span>{% if album.private %}<span class="private-badge">{{ icon('lock') }} Shared</span>{% endif %}</div><div class="card-heading"><h3>{{ album.title }}</h3><span class="photo-number">{{ '%02d'|format(album.count) }}</span></div><p>{{ album.tags[:2]|join(' · ') }}</p></a>
+      {% endfor %}</div>
+    </section>
+    {% endif %}
+
+    {% if view == 'album' or photos or view == 'search' %}
+    <section class="collection-section photo-section">
+      <div class="section-heading photo-toolbar"><h2>Photographs <span>{{ total }}</span></h2><div class="view-controls">{% if view == 'album' %}<form method="get" class="sort-form"><label for="sort">Sort by</label><select name="sort" id="sort">{% for value, label in [('taken','Date taken'),('taken:rev','Newest first'),('name','Filename'),('name:rev','Filename, reverse'),('mtime','File date'),('mtime:rev','File date, newest')] %}<option value="{{ value }}" {% if sort == value %}selected{% endif %}>{{ label }}</option>{% endfor %}</select><button class="sort-submit" type="submit">Apply</button></form>{% endif %}<button class="icon-button density-toggle" id="density-toggle" title="Toggle smaller photographs" aria-label="Toggle smaller photographs" aria-pressed="false">{{ icon('grid') }}</button></div></div>
+      {% if photos %}
+      <div class="photo-grid" id="photo-grid">{% for photo in photos %}
+        <a class="photo-tile" href="{{ photo.url }}" data-photo="{{ loop.index0 }}"><div class="photo-frame"><img src="{{ photo.image }}?size=small" srcset="{{ photo.image }}?size=thumb 480w, {{ photo.image }}?size=small 800w, {{ photo.image }}?size=medium 1600w" sizes="(max-width: 600px) 95vw, (max-width: 1100px) 45vw, 28vw" alt="{{ photo.title }}" width="{{ photo.metadata.width }}" height="{{ photo.metadata.height }}" loading="{{ 'eager' if loop.index <= 3 else 'lazy' }}" decoding="async"><span class="photo-hover">{{ icon('image') }}</span></div><div class="photo-caption"><span>{{ photo.title }}</span><span>{{ '%02d'|format((page-1)*48 + loop.index) }}</span></div></a>
+      {% endfor %}</div>
+      {% else %}<div class="empty-state">{{ icon('image') }}<h3>{% if view == 'search' %}No photographs found{% else %}No photographs yet{% endif %}</h3><p>{% if view == 'search' %}Try a different search or tag.{% else %}Photographs appear here after the next sync.{% endif %}</p></div>{% endif %}
+      {% if pages > 1 %}<nav class="pagination" aria-label="Photograph pages">{% if page > 1 %}<a href="?{{ {'page': page-1, 'sort': sort, 'q': query, 'tag': tag}|urlencode }}">← Previous</a>{% endif %}<span>Page {{ page }} of {{ pages }}</span>{% if page < pages %}<a href="?{{ {'page': page+1, 'sort': sort, 'q': query, 'tag': tag}|urlencode }}">Next →</a>{% endif %}</nav>{% endif %}
+    </section>
+    {% endif %}
+    {% if view in ['home', 'folder'] and pages > 1 %}<nav class="pagination" aria-label="Album pages">{% if page > 1 %}<a href="?page={{ page - 1 }}">← Previous</a>{% endif %}<span>Page {{ page }} of {{ pages }}</span>{% if page < pages %}<a href="?page={{ page + 1 }}">Next →</a>{% endif %}</nav>{% endif %}
+    {% if not folders and not albums and view not in ['album', 'search'] %}<div class="empty-state">{{ icon('folder') }}<h3>No albums yet</h3><p>There are no albums in this collection.</p></div>{% endif %}
+    <footer class="page-footer"><span class="footer-wordmark">lbx</span><span>{{ site.name }}</span><a href="#top" class="back-top">Back to top ↑</a></footer>
+  </div>
+</main>
+{% if photos %}
+<script type="application/json" id="photo-data">{{ {'photos': photos, 'selected': selected, 'base': base_url, 'page': page, 'pages': pages, 'total': total, 'sort': sort, 'lang': language}|tojson }}</script>
+<dialog class="lightbox" id="lightbox" aria-label="Photograph viewer">
+  <div class="lightbox-top"><div class="lightbox-location"><span class="lightbox-brand">lbx</span><span id="lightbox-counter"></span></div><div class="lightbox-actions"><button class="icon-button" id="info-toggle" aria-label="Show photograph details" aria-pressed="false">{{ icon('info') }}</button><button class="icon-button" id="share-photo" aria-label="Copy photograph link">{{ icon('share') }}</button><a class="icon-button" id="download-photo" href="#" aria-label="Download photograph">{{ icon('download') }}</a><span class="action-divider"></span><button class="icon-button" id="close-lightbox" aria-label="Close photograph">{{ icon('close') }}</button></div></div>
+  <div class="lightbox-stage"><button class="lightbox-prev icon-button" id="previous-photo" aria-label="Previous photograph">{{ icon('chevron') }}</button><figure><img id="lightbox-image" alt=""><figcaption><h2 id="lightbox-title"></h2><p id="lightbox-caption"></p></figcaption></figure><button class="lightbox-next icon-button" id="next-photo" aria-label="Next photograph">{{ icon('chevron') }}</button><aside class="photo-details" id="photo-details" hidden><p class="eyebrow">DETAILS</p><h3 id="details-name"></h3><dl id="details-list"></dl><div id="details-tags" class="tags"></div></aside></div>
+  <div class="lightbox-bottom"><span>Photo viewer</span><span>← → to explore <span class="keyboard-separator">/</span> esc to return</span></div>
+</dialog>
+{% if selected %}<noscript>{% for photo in photos if photo.filename == selected %}<div class="noscript-photo"><a href="{{ base_url }}">← Back to album</a><h2>{{ photo.title }}</h2><img src="{{ photo.image }}?size=large" alt="{{ photo.title }}"><p>{{ photo.caption }}</p></div>{% endfor %}</noscript>{% endif %}
+{% endif %}
+{% endblock %}

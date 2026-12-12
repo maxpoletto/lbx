@@ -1,0 +1,6 @@
+{$LBX_DOMAIN} {
+    request_body {
+        max_size 134217728
+    }
+    reverse_proxy lbx:8001
+}

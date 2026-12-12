@@ -1,0 +1,270 @@
+import argparse
+import json
+import os
+import secrets
+import sys
+import time
+from pathlib import Path
+from urllib.error import HTTPError, URLError
+from urllib.parse import urlencode, urlparse
+from urllib.request import Request, urlopen
+
+from .db import Repository
+from .library import scan
+from .storage import storage_from_environment
+from .util import LBXError, canonical, new_identity, read_json, write_json
+
+DEFAULT_PORT = 8001
+
+
+def credential_path(root, explicit=None):
+    root = Path(root).resolve()
+    return Path(explicit or os.getenv("LBX_CREDENTIALS") or root.with_name(root.name + ".owner.json"))
+
+
+def initialize(root, *, name="My photographs", author="", credentials=None):
+    root = Path(root).resolve()
+    path = credential_path(root, credentials).resolve()
+    if path.is_relative_to(root):
+        raise LBXError("Keep owner credentials outside the master library")
+    if (root / "manifest.json").exists() or (root / ".lbx/identity.json").exists() or path.exists():
+        raise LBXError("Library or credentials already exist; no files were overwritten")
+    identity = new_identity()
+    write_json(path, {"site_id": identity["site_id"], "api_key": secrets.token_urlsafe(32),
+                      "server": f"http://127.0.0.1:{DEFAULT_PORT}", "access": {}}, private=True)
+    write_json(root / ".lbx/identity.json", identity, private=True)
+    write_json(root / "manifest.json", {"version": "1", "name": name, "author": author,
+               "title": name, "max_size": 2400, "sort_order": "taken", "filter": ["include:*"]})
+    return path
+
+
+def owner_credentials(args):
+    value = read_json(credential_path(args.root, args.credentials))
+    if os.getenv("LBX_API_KEY"):
+        value["api_key"] = os.environ["LBX_API_KEY"]
+    identity = read_json(Path(args.root) / ".lbx/identity.json")
+    if value.get("site_id") != identity.get("site_id"):
+        raise LBXError("These owner credentials belong to another collection")
+    return value
+
+
+class Client:
+    def __init__(self, server, api_key, *, allow_http=False):
+        parsed = urlparse(server)
+        if parsed.scheme not in ("http", "https") or not parsed.netloc or parsed.query or parsed.fragment or parsed.username:
+            raise LBXError("Server must be an http(s) URL without credentials, query, or fragment")
+        if parsed.scheme == "http" and parsed.hostname not in ("localhost", "127.0.0.1", "::1") and not allow_http:
+            raise LBXError("Remote sync requires HTTPS. For a trusted development network, use --allow-insecure-http")
+        self.server = server.rstrip("/")
+        self.api_key = api_key
+
+    def request(self, method, endpoint, value=None, *, raw=None):
+        body = raw if raw is not None else canonical(value).encode() if value is not None else None
+        request = Request(self.server + "/_/api/v1/" + endpoint, data=body, method=method,
+                          headers={"Authorization": "Bearer " + self.api_key,
+                                   "Content-Type": "application/octet-stream" if raw is not None else "application/json"})
+        try:
+            with urlopen(request, timeout=180) as response:
+                return json.load(response)
+        except HTTPError as exc:
+            try:
+                message = json.load(exc).get("error", str(exc))
+            except (ValueError, AttributeError):
+                message = f"HTTP {exc.code}"
+            raise LBXError(message) from exc
+        except (URLError, TimeoutError, OSError) as exc:
+            raise LBXError(f"Cannot reach {self.server}: {exc}") from exc
+
+
+def client_for(args, credentials):
+    return Client(args.server or os.getenv("LBX_SERVER") or credentials["server"], credentials["api_key"],
+                  allow_http=getattr(args, "allow_insecure_http", False))
+
+
+def sync_library(args):
+    credentials = owner_credentials(args)
+    snapshot, files, warnings = scan(args.root, credentials, rehash=args.rehash, cache=not args.dry_run)
+    for warning in warnings:
+        print(f"Note: {warning}")
+    client = client_for(args, credentials)
+    plan = client.request("POST", "sync/negotiate", snapshot)
+    print(f"{plan['albums']} albums · {plan['photos']} photographs · {len(plan['missing'])} source uploads")
+    print(f"+{plan['add']} new · {plan['update']} changed files · -{plan['remove']} photographs / -{plan['remove_nodes']} directories")
+    if args.dry_run:
+        print("Dry run: the server was not changed.")
+        return
+    if (plan["remove"] or plan["remove_nodes"]) and not args.prune:
+        raise LBXError("Content would be removed. Review --dry-run, then use --prune to apply deletions")
+    if plan["unchanged"]:
+        print(f"Already up to date (revision {plan['revision']}).")
+        return
+    for index, source_hash in enumerate(plan["missing"], 1):
+        photo = files[source_hash]
+        if photo.stat().st_size > 128 * 1024 * 1024:
+            raise LBXError(f"{photo} exceeds the 128 MiB upload limit")
+        print(f"Uploading {index}/{len(plan['missing'])}: {photo.name}", flush=True)
+        client.request("PUT", "sources/" + source_hash, raw=photo.read_bytes())
+    result = client.request("POST", "sync/commit", {"snapshot": snapshot, "revision": plan["revision"], "prune": args.prune})
+    print(f"Synced. Server revision {result['revision']}.")
+
+
+def serve(args):
+    from .web import create_app
+
+    token = os.getenv("LBX_API_KEY", "")
+    if args.credentials:
+        token = read_json(args.credentials)["api_key"]
+    if not token:
+        raise LBXError("Set LBX_API_KEY or pass --credentials to enable owner sync")
+    if len(token) < 32:
+        raise LBXError("Use an owner API key of at least 32 characters")
+    app = create_app(args.data, api_key=token)
+    app.run(host=args.host, port=args.port, threaded=True, use_reloader=False, debug=False)
+
+
+def parser():
+    result = argparse.ArgumentParser(prog="lbx", description="A self-hosted photo library.")
+    commands = result.add_subparsers(dest="command", required=True)
+
+    def library_arguments(command):
+        command.add_argument("root", type=Path, help="Master library directory")
+        command.add_argument("--credentials", type=Path, help="Owner JSON (default: <root>.owner.json, outside the library)")
+
+    def remote_arguments(command):
+        command.add_argument("--server", help="Server URL (or LBX_SERVER / owner credentials)")
+        command.add_argument("--allow-insecure-http", action="store_true", help="Allow HTTP to a remote development server")
+
+    init = commands.add_parser("init", help="Create a master library and separate owner credentials")
+    library_arguments(init)
+    init.add_argument("--name", default="My photographs")
+    init.add_argument("--author", default="")
+
+    sync = commands.add_parser("sync", help="Validate, negotiate, upload missing sources, then publish atomically")
+    library_arguments(sync)
+    remote_arguments(sync)
+    sync.add_argument("--dry-run", action="store_true")
+    sync.add_argument("--prune", action="store_true", help="Apply deletions detected in the master tree")
+    sync.add_argument("--rehash", action="store_true", help="Hash every file rather than trusting the local stat cache")
+
+    doctor = commands.add_parser("doctor", help="Validate the entire library and effective metadata")
+    library_arguments(doctor)
+    doctor.add_argument("--verify-images", action="store_true", help="Decode every unique image, as the server does on upload")
+
+    status = commands.add_parser("status", help="Read authenticated server statistics")
+    library_arguments(status)
+    remote_arguments(status)
+
+    server = commands.add_parser("serve", help="Run the local development server")
+    server.add_argument("--data", type=Path, default=Path("data"))
+    server.add_argument("--credentials", type=Path, default=os.getenv("LBX_CREDENTIALS"))
+    server.add_argument("--host", default="127.0.0.1")
+    server.add_argument("--port", default=DEFAULT_PORT, type=int, help="Listen on this port (default: %(default)s)")
+
+    demo = commands.add_parser("demo", help="Create an offline demo collection and start its server")
+    demo.add_argument("--directory", type=Path, default=Path(".demo"))
+    demo.add_argument("--port", type=int, default=DEFAULT_PORT, help="Listen on this port (default: %(default)s)")
+    demo.add_argument("--host", default="127.0.0.1")
+    demo.add_argument("--no-serve", action="store_true", help="Prepare the demo without starting the server")
+
+    access = commands.add_parser("access", help="Manage labeled sharing keys in the owner's credential file")
+    actions = access.add_subparsers(dest="action", required=True)
+    for action in ("create", "list", "revoke"):
+        command = actions.add_parser(action)
+        library_arguments(command)
+        if action != "list":
+            command.add_argument("label")
+        if action == "create":
+            command.add_argument("--expires", type=int, metavar="DAYS", help="Expire after this many days")
+
+    share = commands.add_parser("share", help="Print an invitation link; no messages are sent")
+    library_arguments(share)
+    share.add_argument("path", help="Folder, album, or photograph path")
+    share.add_argument("--label", action="append", required=True, help="Repeat for each private ancestor requiring a different key")
+    share.add_argument("--server")
+
+    backup = commands.add_parser("backup", help="Make a consistent SQLite backup (copy object storage separately)")
+    backup.add_argument("--data", type=Path, default=Path("data"))
+    backup.add_argument("--output", type=Path, required=True)
+    return result
+
+
+def main(argv=None):
+    args = parser().parse_args(argv)
+    try:
+        if args.command == "init":
+            path = initialize(args.root, name=args.name, author=args.author, credentials=args.credentials)
+            print(f"Library created: {args.root}\nOwner credentials: {path}\nAdd album directories with manifest.json files, then run lbx sync.")
+        elif args.command == "sync":
+            sync_library(args)
+        elif args.command == "doctor":
+            snapshot, files, warnings = scan(args.root, owner_credentials(args), rehash=True)
+            if args.verify_images:
+                from .images import inspect_image
+                for photo in files.values():
+                    with photo.open("rb") as stream:
+                        inspect_image(stream)
+            for warning in warnings:
+                print(f"Note: {warning}")
+            print(f"Library valid: {len(snapshot['nodes'])} directories, {len(snapshot['media'])} photographs, {len(files)} unique sources.")
+        elif args.command == "status":
+            print(json.dumps(client_for(args, owner_credentials(args)).request("GET", "status"), indent=2))
+        elif args.command == "serve":
+            serve(args)
+        elif args.command == "demo":
+            from .demo import prepare_demo
+            host = "127.0.0.1" if args.host in ("0.0.0.0", "::") else args.host
+            server = f"http://{'[' + host + ']' if ':' in host else host}:{args.port}"
+            credentials = prepare_demo(args.directory, server=server)
+            print(f"Demo ready: {args.directory.resolve()}\nExplore {server}")
+            if not args.no_serve:
+                args.data = args.directory / "server"
+                args.credentials = credentials
+                serve(args)
+        elif args.command == "access":
+            credentials = owner_credentials(args)
+            keys = credentials.setdefault("access", {})
+            if args.action == "list":
+                for label, key in sorted(keys.items()):
+                    expires = key.get("expires_at")
+                    print(f"{label}: {'revoked / expired' if expires is not None and expires < time.time() else 'active'}")
+            elif args.action == "create":
+                if args.label in keys:
+                    raise LBXError("That label already exists; use a new label to rotate a key")
+                if args.expires is not None and args.expires <= 0:
+                    raise LBXError("--expires must be a positive number of days")
+                token = secrets.token_urlsafe(32)
+                keys[args.label] = {"token": token, "expires_at": time.time() + args.expires * 86400 if args.expires else None}
+                write_json(credential_path(args.root, args.credentials), credentials, private=True)
+                print(f"Created {args.label}. Token: {token}\nUse the label in manifest access arrays, then run lbx sync.")
+            else:
+                if args.label not in keys:
+                    raise LBXError("Unknown access label")
+                keys[args.label]["expires_at"] = 0
+                write_json(credential_path(args.root, args.credentials), credentials, private=True)
+                print("Key revoked locally. Run lbx sync to revoke it on the server.")
+        elif args.command == "share":
+            from .util import clean_path
+            from .web import content_url
+            credentials = owner_credentials(args)
+            clean_path(args.path, empty=True)
+            tokens = []
+            for label in args.label:
+                if label not in credentials["access"]:
+                    raise LBXError(f"Unknown access label: {label}")
+                key = credentials["access"][label]
+                if key.get("expires_at") is not None and key["expires_at"] <= time.time():
+                    raise LBXError(f"Access label {label} is revoked or expired")
+                tokens.append(("key", key["token"]))
+            server = args.server or os.getenv("LBX_SERVER") or credentials["server"]
+            print(server.rstrip("/") + content_url(args.path) + "?" + urlencode(tokens))
+        elif args.command == "backup":
+            Repository(args.data, storage_from_environment(args.data)).backup(args.output)
+            print(f"Consistent metadata backup: {args.output}\nAlso copy the object store, master identity, and owner credentials.")
+    except (LBXError, OSError, KeyError) as exc:
+        print(f"lbx: {exc}", file=sys.stderr)
+        return 1
+    return 0
+
+
+def serve_main():
+    sys.exit(main(["serve", *sys.argv[1:]]))

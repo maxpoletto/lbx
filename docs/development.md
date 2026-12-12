@@ -1,0 +1,68 @@
+# Working on the prototype
+
+```sh
+./dev pytest -q
+./dev lbx demo
+```
+
+The demo and `lbx serve` default to port 8001; both accept `--port 9000` for
+testing. Set `LBX_BASE_URL=http://127.0.0.1:9000` when running the browser smoke
+test against that port. Demo credentials record the chosen URL so generated
+invitation links point to the same server.
+
+`dev` is a POSIX shell launcher for macOS and Linux. It runs `uv` with locked
+dependencies and all development extras. Its `UV_PROJECT_ENVIRONMENT` is in
+the host's cache, separated by OS, architecture, and checkout path. The default
+is `~/Library/Caches/lbx/venvs/` on macOS and `~/.cache/lbx/venvs/` on Linux;
+`XDG_CACHE_HOME` and an explicit `UV_PROJECT_ENVIRONMENT` override are honored.
+Run `./dev python -c 'import sys; print(sys.executable)'` to see the interpreter.
+No shared `.venv` is required. Direct `uv run`/`uv sync` commands use `.venv`
+unless you set `UV_PROJECT_ENVIRONMENT` yourself.
+
+The source directory is mounted from macOS into the Linux VM. A virtual
+environment created there contains host-specific interpreter paths and native
+packages, so copying it or repointing its Python symlink does not make it
+portable. Recreate environments on each host; share `pyproject.toml` and
+`uv.lock`. The README also provides a pip setup outside the shared tree.
+
+The runtime is entirely Python plus browser-native JavaScript. `lbx/library.py`
+validates and projects manifests; `db.py` owns schema/transactions; `storage.py`
+abstracts portable object keys; `images.py` inspects and renders photographs;
+`web.py` serves pages and the owner API; `cli.py` implements the owner workflow.
+Templates and static assets ship in the Python package.
+
+The pytest suite uses isolated temporary libraries and SQLite databases. It
+exercises manifest inheritance/validation, upload failures, deduplication,
+stable identity after rebuilding, transaction/revision checks, deletion previews,
+the sync CLI, safe Markdown, nested privacy and revocation, variants/EXIF,
+FTS updates, aliases, pagination, backups, and storage contracts. The optional
+S3 test uses a fake SDK client, with no cloud credentials or network calls.
+
+An optional browser smoke test uses Playwright against the running demo:
+
+```sh
+npm install --no-save playwright
+npx playwright install chromium
+node tools/browser-smoke.cjs
+```
+
+Set `LBX_BASE_URL` for another local port and `LBX_DEMO_DIR` for another demo
+directory. If necessary, `LBX_BROWSER_PATH` chooses an installed Chromium and
+`LBX_PLAYWRIGHT_MODULE` chooses a Playwright module path. It covers desktop and
+390-pixel mobile navigation, the lightbox, keyboard shortcuts, details, sorting,
+search, private invitations, and logout. It rejects JavaScript errors and remote
+asset requests, and writes screenshots under `/tmp/lbx-*.png`.
+
+`LBX_SQLITE_JOURNAL=DELETE` (default) works on filesystems without SQLite shared
+memory support, including this sandbox's mounted workspace. `WAL` is available
+for a server with a supported local disk; the Docker image selects it. Test
+databases under `/tmp` can exercise either mode. No tests need private user
+photos, AWS credentials, or externally hosted demo images.
+
+The completed prototype was checked with Python 3.14: all 43 pytest cases pass,
+including simulated macOS/Linux launcher paths. The gallery/database checks also
+pass with both rollback and WAL journals. Desktop/mobile browser interactions, actual
+HTTP upload/commit/retry, and an installed wheel with the offline demo also pass.
+Docker/Compose could not be run in this environment (missing Compose plugin and
+no Docker engine access). S3 was verified through the adapter contract, without
+a live provider. The original large-library throughput target is unverified.

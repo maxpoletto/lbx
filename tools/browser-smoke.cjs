@@ -1,0 +1,84 @@
+/* Optional browser check. Install Playwright separately; no Node build is needed. */
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
+const {chromium} = require(process.env.LBX_PLAYWRIGHT_MODULE || "playwright");
+
+(async () => {
+  const base = process.env.LBX_BASE_URL || "http://127.0.0.1:8001";
+  const browser = await chromium.launch({headless: true,
+    ...(process.env.LBX_BROWSER_PATH ? {executablePath: process.env.LBX_BROWSER_PATH} : {}),
+    args: ["--no-sandbox"]});
+  const errors = [];
+  const external = [];
+  try {
+    const page = await browser.newPage({viewport: {width: 1440, height: 1100}});
+    page.on("pageerror", error => errors.push(error.message));
+    page.on("request", request => {
+      if (!request.url().startsWith(base) && !request.url().startsWith("data:")) external.push(request.url());
+    });
+    await page.goto(base);
+    await page.waitForLoadState("networkidle");
+    assert.match(await page.title(), /Photo library/);
+    await page.locator(".folder-image img").first().waitFor();
+    await page.screenshot({path: "/tmp/lbx-desktop.png", fullPage: true});
+    await page.locator(".album-card").filter({hasText: "Mountains and rivers"}).click();
+    await page.locator("[data-photo]").first().click();
+    assert.equal(await page.locator("#lightbox").evaluate(element => element.open), true);
+    await page.waitForFunction(() => document.querySelector("#lightbox-image").complete && document.querySelector("#lightbox-image").naturalWidth > 0 && !document.querySelector("#lightbox-image").classList.contains("loading"));
+    const title = await page.locator("#lightbox-title").innerText();
+    await page.keyboard.press("ArrowRight");
+    await page.waitForFunction(() => document.querySelector("#lightbox-image").complete && !document.querySelector("#lightbox-image").classList.contains("loading"));
+    assert.notEqual(await page.locator("#lightbox-title").innerText(), title);
+    await page.getByRole("button", {name: "Show photograph details"}).click();
+    assert.equal(await page.locator("#photo-details").isVisible(), true);
+    assert.match(await page.locator("#details-list").innerText(), /1400 × 1000/);
+    await page.screenshot({path: "/tmp/lbx-lightbox.png"});
+    await page.keyboard.press("Escape");
+    assert.equal(await page.locator("#lightbox").evaluate(element => element.open), false);
+    await page.selectOption("#sort", "name:rev");
+    await page.waitForURL(/sort=name%3Arev/);
+    await page.keyboard.press("/");
+    await page.locator(".search-form input").fill("mountain");
+    await page.keyboard.press("Enter");
+    await page.waitForURL(/search\?q=mountain/);
+    assert.ok(await page.locator("[data-photo]").count() > 0);
+    const locked = await page.goto(base + "/keepsakes");
+    assert.equal(locked.status(), 403);
+    assert.equal(await page.getByRole("heading", {name: "Sharing key required"}).count(), 1);
+    const directory = process.env.LBX_DEMO_DIR || ".demo";
+    const credentials = JSON.parse(fs.readFileSync(path.join(directory, "owner.json"), "utf8"));
+    await page.goto(base + "/keepsakes?key=" + encodeURIComponent(credentials.access.family.token));
+    assert.equal(new URL(page.url()).searchParams.has("key"), false);
+    await page.locator(".album-card").click();
+    await page.locator("[data-photo]").click();
+    await page.waitForFunction(() => document.querySelector("#lightbox-image").naturalWidth > 0);
+    await page.keyboard.press("Escape");
+    await page.getByRole("button", {name: "Forget sharing keys"}).click();
+    await page.waitForURL(base + "/");
+
+    const mobile = await browser.newPage({viewport: {width: 390, height: 844}, isMobile: true, hasTouch: true});
+    mobile.on("pageerror", error => errors.push(error.message));
+    await mobile.goto(base);
+    await mobile.waitForLoadState("networkidle");
+    assert.equal(await mobile.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
+    await mobile.getByRole("button", {name: "Open navigation"}).click();
+    assert.equal(await mobile.locator("#menu-toggle").getAttribute("aria-expanded"), "true");
+    await mobile.locator("#sidebar .nav-link").filter({hasText: "Travel"}).click();
+    await mobile.locator(".album-card").filter({hasText: "Mountains and rivers"}).click();
+    await mobile.waitForLoadState("networkidle");
+    assert.equal(await mobile.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
+    await mobile.waitForFunction(() => [...document.querySelectorAll(".photo-tile img")].every(image => image.complete && image.naturalWidth > 0));
+    await mobile.screenshot({path: "/tmp/lbx-mobile.png", fullPage: true});
+    await mobile.locator("[data-photo]").first().click();
+    await mobile.waitForFunction(() => document.querySelector("#lightbox-image").naturalWidth > 0);
+    await mobile.getByRole("button", {name: "Next photograph"}).click();
+    await mobile.getByRole("button", {name: "Close photograph"}).click();
+    assert.equal(await mobile.locator("#lightbox").evaluate(element => element.open), false);
+    assert.deepEqual(errors, []);
+    assert.deepEqual(external, []);
+    console.log("Desktop/mobile navigation, lightbox, search, sort, private sharing, logout, and local-only assets passed.");
+  } finally {
+    await browser.close();
+  }
+})().catch(error => { console.error(error); process.exit(1); });

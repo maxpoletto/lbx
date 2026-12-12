@@ -1,44 +1,216 @@
-# Overview
+# LBX
 
-LBX is software for displaying photos online. It is intended to be a self-hosted alternative to services such as Smugmug and Photobucket, and to serve as a “forever home” for an individual or family’s photo (and video) collection.
+A self-hosted photo library. Your directories are the source
+of truth; LBX turns them into a responsive gallery with stable paths, private
+sharing, full-text search, and a keyboard/touch lightbox.
 
-# Design goals
+This is a working Python prototype built from the original project goals and
+the design review. It uses Flask, SQLite, and Pillow, with plain HTML, CSS, and
+JavaScript. There is no frontend build, external font, database service, or
+runtime image service.
 
-## Durability
+## Try it
 
-* It must be easy to set up and to migrate.
-* It must require minimal maintenance as technologies evolve.
-* It must have low ongoing costs (the cost of required storage + epsilon).
-* It must support stable, user-defined paths for albums and media.
-* Code should be publicly available (as source code and a Docker image) so that people with sufficient knowledge can run and deploy it on a system with a public IP address.
+With [uv](https://docs.astral.sh/uv/getting-started/installation/) installed on
+the machine where you will run LBX:
 
-## Efficient file-based workflow
-LBX must make it trivial to manage and display media stored on a local (henceforth “master”) filesystem, such as exports from Adobe Lightroom. It must be easy to upload or update entire directory trees of media.
+```sh
+./dev lbx demo
+```
 
-## Beauty
+The launcher installs locked dependencies and selects Python 3.11+ for that
+host. It keeps a separate environment per checkout and platform in the host's
+cache directory (`~/Library/Caches/lbx/venvs/` on macOS, `~/.cache/lbx/venvs/`
+on Linux; `XDG_CACHE_HOME` is honored). This lets a Mac and a Linux VM share
+the source tree without sharing interpreters, generated script paths, or native
+packages. Use `./dev` for the commands below; bare `uv run` or `uv sync` would
+default to creating a `.venv` inside the shared checkout again.
 
-LBX should provide a clutter-free and responsive interface.
+Alternatively, with an installed Python 3.11+, create an environment outside
+the shared source tree on each host:
 
-# Primary design requirements
-The design goals dictate the following requirements.
+```sh
+python3 -m venv "$HOME/.cache/lbx/manual-venv"
+. "$HOME/.cache/lbx/manual-venv/bin/activate"
+python -m pip install -e '.[dev]'
+python -m lbx demo
+```
 
-## Simplicity
-LBX must have minimal technology dependencies and moving parts. To the extent that it uses frameworks or depends on external systems (e.g., databases), those should be mainstream and well-supported.
+With that manual environment active, use `lbx` in place of `./dev lbx` below.
 
-## Storage flexibility
-LBX must support both Unix-like filesystems and S3-like bucket storage for media.
+Open **http://127.0.0.1:8001**. To test on another port, run
+`./dev lbx demo --port 9000`. Demo invitation links use the chosen port.
+The demo is bundled and works offline after
+installation. It creates `.demo/library`, `.demo/owner.json`, and `.demo/server`;
+subsequent runs reuse them. The photographs have attribution in their captions
+and [credits](lbx/demo_assets/README.md); the albums are examples.
 
-## Storage scalability
-LBX should provide consistently low-latency responses for large photo collections (1000s albums, 100Ks photos, ~1TB+ storage) and large single albums (1000s of photos).
+Explore the private demo collection with an invitation:
 
-However, since it is intended for private media collections, peak throughput need not be very high. We expect <100 concurrent users and <1000 concurrent image loads.
+```sh
+./dev lbx share .demo/library keepsakes --label family --credentials .demo/owner.json
+```
 
-(Concretely, LBX should run on a single VM or serverless instance with a lot of storage.)
+Use arrow keys or swipe to move between photographs, **Esc** to close, and **/**
+to search. Photographs also have ordinary links that work without JavaScript.
 
-## Easy migration
-It should be possible to package and move an LBX instance from one cloud vendor to another or to switch between file system storage and bucket storage easily and in a manner that preserves media paths.
+## Use your own photographs
 
-## Backup
-LBX metadata must be easily backed up via common mechanisms such as rsync or arq.
+```sh
+./dev lbx init ./photos --name 'Our photographs' --author 'Your name'
+mkdir -p photos/trips/norway
+```
 
-LBX is not responsible for media backup. An LBX installation is already a backup of media on the master filesystem.
+Copy JPEG, PNG, WebP, or TIFF photographs into `photos/trips/norway/` and add
+`photos/trips/norway/manifest.json`:
+
+```json
+{
+  "title": "Norway",
+  "description": "Photos from a summer trip.",
+  "tags": ["travel", "summer"],
+  "aliases": ["norway"],
+  "title_photo": "fjord.jpg",
+  "media": {
+    "fjord.jpg": {
+      "title": "Fjord",
+      "caption": {"en": "Above the fjord", "it": "Sopra il fiordo"}
+    }
+  }
+}
+```
+
+Replace `fjord.jpg` with an actual filename, or omit `title_photo` and `media`.
+The root and every leaf album require a manifest. Intermediate folder manifests
+are optional. A directory holds subdirectories or photographs, never both.
+An optional `readme.md` supplies the description when the manifest omits it.
+
+Start the server in one terminal:
+
+```sh
+./dev lbx serve --data ./data --credentials ./photos.owner.json
+```
+
+The server defaults to port **8001**. Pass `--port 9000` to choose another
+port; point the CLI at it with `--server http://127.0.0.1:9000`.
+
+Then validate and sync in another:
+
+```sh
+./dev lbx doctor ./photos --verify-images
+./dev lbx sync ./photos --dry-run
+./dev lbx sync ./photos
+```
+
+The default credential file is a sibling of the library: `photos.owner.json`.
+It is created with mode `0600`, outside the master tree. Pass `--credentials`
+to choose another location. Server URLs can be set with `--server`,
+`LBX_SERVER`, or the credential file's `server` field. Remote sync requires
+HTTPS; local loopback HTTP works for development.
+
+Sync scans the **whole library**, uses a local stat/hash cache, uploads only
+missing content, and publishes metadata in one SQLite transaction. Editing an
+image is detected even if its manifest stays unchanged. `--rehash` bypasses the
+cache. Removing or moving content requires an explicit `--prune`; review it
+with `--dry-run` first. Interrupted uploads can be retried, and a failed commit
+leaves the previous gallery visible.
+
+## Private sharing
+
+Create a key, then reference its **label** in a folder or album manifest:
+
+```sh
+./dev lbx access create ./photos family --expires 90
+```
+
+```json
+{
+  "title": "Family",
+  "visibility": "private",
+  "access": ["family"]
+}
+```
+
+```sh
+./dev lbx sync ./photos
+./dev lbx share ./photos family --label family
+```
+
+Every private ancestor must be unlocked. For two levels using different keys,
+repeat `--label` when creating the link. Keys accumulate in a signed, HttpOnly
+cookie; the token is removed from the URL after redemption. All media routes
+enforce the same access checks. Knowing an image ID or its SHA-256 hash does
+not bypass privacy. Private content is omitted from search, listings, covers,
+and counts until authorized. Responses ask crawlers not to index the site.
+
+`lbx access revoke ./photos family` followed by `lbx sync ./photos` revokes
+existing sessions as well as links. Key management changes remain local until
+sync. Nothing sends invitations or messages automatically.
+
+## Durability and deployment
+
+Back up three things:
+
+1. The **master tree**, including `.lbx/identity.json`. Its site secret makes
+   media IDs stable across renames, moves, and database rebuilds. Changing a
+   photograph's bytes creates a new identity; moving the same bytes does not.
+2. The separate **owner credential file**, which contains the admin token and
+   original viewer tokens. Do not commit it or publish it.
+3. For a fast server restore, a consistent **SQLite snapshot and object store**:
+   `lbx backup --data ./data --output /backup/lbx.sqlite3`, then copy
+   `data/objects/`. Keep sync paused during this pair of operations.
+
+A fresh server can be rebuilt from the first two. Human paths stay stable if
+you retain their directories, and album aliases preserve paths after moves.
+Unreferenced objects are retained after deletion; garbage collection is deferred.
+
+For development, the launcher also includes Gunicorn. On a deployed server,
+install `.[server]` in a virtual environment local to that server and invoke
+its `gunicorn` executable instead:
+
+```sh
+export LBX_DATA_DIR=/srv/lbx
+export LBX_API_KEY='the api_key from your owner credential file'
+./dev gunicorn --bind 127.0.0.1:8001 --workers 1 --threads 4 --timeout 180 'lbx.web:create_app()'
+```
+
+Put a TLS reverse proxy in front. Set `LBX_PROXY_HOPS=1` only when exactly one
+trusted proxy fronts the application and the application port is inaccessible
+to clients. The [Docker/Caddy example](docs/deployment.md) includes HTTPS setup.
+SQLite uses the portable rollback journal by default; set
+`LBX_SQLITE_JOURNAL=WAL` on a local disk that supports SQLite shared memory.
+
+S3-compatible storage is supported through `.[s3]` and `LBX_S3_BUCKET`, optional
+`LBX_S3_ENDPOINT`, `LBX_S3_PREFIX`, and the standard AWS credential/region
+environment variables. Keep the bucket private: images are served through LBX.
+SQLite remains on local disk. Relative object keys are identical across both
+backends, so migrating requires copying objects, not rewriting the database.
+
+## Scope and verification
+
+Implemented: nested folders, localized titles/captions (`?lang=it`), inherited
+tags/filtering/sorting, aliases, incremental source uploads, deletion previews,
+atomic metadata publication, deduplication, access-checked media, EXIF metadata
+and rotation, bounded JPEG/WebP variants, search, pagination, downloads, and
+consistent database backups.
+
+Deferred: video/HEIC/RAW/animated media, AVIF output, background image workers,
+subtree sync, garbage collection, statistics, and browser-based administration.
+The upload limit is 128 MiB and the decode limit is 60 megapixels. Full-library
+metadata negotiation is O(collection size); this prototype is not yet validated
+at the original 100,000-photo target. Image derivatives are generated on first
+request. All delivered images, including downloads, respect `max_size` and
+omit source EXIF; raw source files are retained but never served directly.
+S3 has contract tests; it has not been tested against a live provider here.
+
+```sh
+./dev pytest -q
+```
+
+[Resolved design](docs/design.md) explains the choices and protocol. The
+[original review](docs/review.md) records the inconsistencies that prompted them.
+[Development notes](docs/development.md) cover the package and browser checks.
+
+LBX retains the original goals: a durable forever home, easy migration, a
+filesystem-first workflow, low ongoing costs, and an interface that makes room
+for the photographs.

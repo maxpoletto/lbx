@@ -1,0 +1,25 @@
+#!/bin/sh
+# Keep interpreters and native dependencies off the Mac/VM shared source mount.
+set -eu
+
+if ! command -v uv >/dev/null 2>&1; then
+    printf '%s\n' 'LBX development commands require uv. See README.md for uv or pip setup.' >&2
+    exit 127
+fi
+
+lbx_project_root=$(CDPATH= cd -P "$(dirname "$0")" && pwd)
+lbx_platform=$(uname -s)
+lbx_machine=$(uname -m)
+case "$lbx_platform" in
+    Darwin) lbx_cache_root=${XDG_CACHE_HOME:-"$HOME/Library/Caches"} ;;
+    *) lbx_cache_root=${XDG_CACHE_HOME:-"$HOME/.cache"} ;;
+esac
+lbx_checkout_id=$(printf '%s\n' "$lbx_project_root" | cksum | cut -d ' ' -f 1)
+UV_PROJECT_ENVIRONMENT=${UV_PROJECT_ENVIRONMENT:-"$lbx_cache_root/lbx/venvs/$lbx_platform-$lbx_machine-$lbx_checkout_id"}
+export UV_PROJECT_ENVIRONMENT
+
+cd "$lbx_project_root"
+if [ "$#" -eq 0 ]; then
+    set -- lbx demo
+fi
+exec uv run --locked --all-extras -- "$@"

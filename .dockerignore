@@ -1,0 +1,11 @@
+.git
+.venv
+.demo
+.pytest_cache
+**/__pycache__
+data
+*.owner.json
+.env
+*.sqlite3*
+*.egg-info
+node_modules

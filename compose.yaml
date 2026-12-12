@@ -1,0 +1,29 @@
+services:
+  lbx:
+    build: .
+    restart: unless-stopped
+    environment:
+      LBX_API_KEY: ${LBX_API_KEY:?Set LBX_API_KEY in .env}
+      LBX_PROXY_HOPS: "1"
+    volumes:
+      - lbx_data:/data
+    expose:
+      - "8001"
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    environment:
+      LBX_DOMAIN: ${LBX_DOMAIN:?Set LBX_DOMAIN in .env}
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      - lbx
+volumes:
+  lbx_data:
+  caddy_data:
+  caddy_config:

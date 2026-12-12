@@ -1,0 +1,77 @@
+# Running LBX behind HTTPS
+
+The simplest deployment is one Python/Gunicorn process with persistent local
+SQLite and object storage, behind Caddy. The included Compose example adds no
+database service. Start with the demo locally before using your own library.
+
+1. Point a DNS name at a server with ports 80 and 443 reachable.
+2. Install Docker/Compose, clone this repository, and create the library/owner
+   credentials on your own computer using `lbx init`.
+3. Copy `.env.example` to `.env` on the server. Set `LBX_DOMAIN` to your DNS name
+   and `LBX_API_KEY` to the `api_key` from your owner credential file. Only this
+   API token needs to be configured on the server; do not copy the credential
+   file into the image or library. Keep `.env` private and outside version control.
+4. Run `docker compose up --build -d`.
+5. On the owner computer, run `lbx sync /path/to/photos --server https://your.domain`.
+
+Caddy handles certificates. The application port is only exposed on the private
+Compose network; `LBX_PROXY_HOPS=1` trusts that one proxy. Do not separately
+publish the application port to the internet with this setting. The image uses
+an unprivileged user, one Gunicorn worker and four threads. SQLite and media
+persist in the `lbx_data` volume. Caddy has separate certificate state volumes.
+
+Source uploads and image decoding can take time. The server timeout is 180
+seconds, and Caddy is configured to allow the prototype's 128 MiB request limit.
+Only upload static media that fits the prototype's documented limits.
+
+## S3-compatible objects
+
+The Docker image includes the optional S3 dependency. Set `LBX_S3_BUCKET` and
+provide AWS SDK credentials (for example `AWS_ACCESS_KEY_ID`,
+`AWS_SECRET_ACCESS_KEY`, and `AWS_DEFAULT_REGION`) in the application environment.
+For another provider set `LBX_S3_ENDPOINT` to its HTTPS endpoint and optionally
+`LBX_S3_PREFIX` (default `lbx`). Keep the bucket private. LBX needs object
+read/write/head permission within that prefix; it does not need public bucket
+access or object deletion for this prototype. SQLite still uses the local volume.
+
+To migrate existing filesystem objects, pause sync, copy the **contents** of
+`/data/objects/` to the chosen S3 prefix, then switch the environment and restart.
+Copy the SQLite backup when moving servers. The reverse operation copies the
+prefix contents into the new filesystem object root. Derivatives are disposable;
+source objects and the identity/credentials backups are essential.
+
+## Backups and recovery
+
+Keep the master tree (including `.lbx/identity.json`) and owner credentials
+backed up separately. They can recreate the content projection on a fresh server
+with the same media URLs. New server sessions will require sharing links again.
+
+For a fast server backup, stop owner syncs, then:
+
+```sh
+docker compose exec lbx lbx backup --data /data --output /data/backup.sqlite3
+```
+
+Copy `backup.sqlite3` and the `objects/` tree out of the volume, or copy the
+private bucket prefix when using S3. Use a temporary container/mount or your
+normal volume backup tools. Resume sync only after the pair is captured.
+Never back up a live WAL database by copying only `lbx.sqlite3`.
+
+For recovery, stop the application, put the snapshot at `/data/lbx.sqlite3`,
+restore the object keys, ensure the files are owned by UID 10001, and restart.
+Do not leave old `-wal` or `-shm` companions beside a restored snapshot. Retain
+the same API key, site identity, and viewer credentials. Or use an empty data
+volume and sync the master again. Rebuilding never requires the hash cache.
+
+Public content is anyone's to view; private content requires every private
+ancestor's access. All delivered image responses are private/no-store so changes
+to sharing rules are checked each time. The reverse proxy must preserve this
+behavior: do not put a public cache in front of private images. The Caddy
+example does not enable request access logging, which also keeps invitation
+tokens out of query-string access logs. Application requests from the CLI use
+the owner token in a header, never the URL.
+
+Use `docker compose logs` for startup errors and `/_/health` for a minimal
+liveness check. Authenticated `lbx status` reports the revision, counts, and
+last sync time. Garbage collection and schema upgrade tooling are not yet
+implemented; retain backups when changing prototype versions.

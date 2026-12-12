@@ -1,0 +1,29 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "lbx"
+version = "0.1.0"
+description = "A self-hosted photo library"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = ["Flask>=3.1,<4", "Pillow>=11,<14", "markdown-it-py>=3,<5"]
+
+[project.optional-dependencies]
+server = ["gunicorn>=23,<27"]
+s3 = ["boto3>=1.35,<2"]
+dev = ["pytest>=8,<10"]
+
+[project.scripts]
+lbx = "lbx.cli:main"
+lbxd = "lbx.cli:serve_main"
+
+[tool.setuptools.packages.find]
+include = ["lbx*"]
+
+[tool.setuptools.package-data]
+lbx = ["templates/*.html", "static/*", "demo_assets/*.jpg", "demo_assets/*.json", "demo_assets/*.md"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
