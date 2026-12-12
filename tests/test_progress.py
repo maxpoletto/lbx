@@ -1,13 +1,14 @@
 import io
 import hashlib
 import os
+import shutil
 
 import pytest
 
 from lbx.progress import ProgressDisplay, ProgressEvent
 from lbx.library import LibraryValidationError, scan
 from lbx.cli import main
-from lbx.util import read_json, write_json
+from lbx.util import LBXError, read_json, write_json
 from conftest import photo
 
 
@@ -85,16 +86,17 @@ def test_zero_work_finishes_and_does_not_divide_by_zero():
     assert "ETA" not in stream.getvalue()
 
 
-def test_eta_is_visible_on_an_80_column_terminal():
+@pytest.mark.parametrize("phase", ["Hashing", "Uploading", "Verifying"])
+def test_eta_is_visible_on_an_80_column_terminal(phase):
     stream = Terminal()
     now = [0.0]
     display = ProgressDisplay(stream=stream, columns=80, clock=lambda: now[0])
-    display(ProgressEvent("Hashing", total=30645, bytes_total=200 * 1024 ** 3))
-    now[0] = 600.0
-    display(ProgressEvent("Hashing", 15300, 30645, 100 * 1024 ** 3, 200 * 1024 ** 3,
+    display(ProgressEvent(phase, total=30645, bytes_total=200 * 1024 ** 3))
+    now[0] = 5400.0
+    display(ProgressEvent(phase, 15300, 30645, 100 * 1024 ** 3, 200 * 1024 ** 3,
                           detail="a very long filename" * 20))
     line = stream.getvalue().split("\033[2K")[-1]
-    assert "ETA 10:00" in line
+    assert "ETA 1:30:00" in line
     assert len(line) < 80
 
 
@@ -191,3 +193,122 @@ def test_doctor_progress_stays_on_stderr_and_can_be_disabled(library, capsys, di
         assert output.err == ""
     else:
         assert "Inventory" in output.err and "Hashing" in output.err
+
+
+def connect_to_test_server(monkeypatch, app, before_upload=None, after_upload=None):
+    from lbx.cli import Client
+
+    client = app.test_client()
+    calls = []
+
+    def request(self, method, endpoint, value=None, *, raw=None):
+        calls.append(endpoint)
+        if method == "PUT" and before_upload:
+            before_upload()
+        response = client.open("/_/api/v1/" + endpoint, method=method,
+                               json=value if raw is None else None, data=raw,
+                               headers={"Authorization": "Bearer owner-" + "x" * 40})
+        if response.status_code >= 400:
+            raise LBXError(response.json["error"])
+        if method == "PUT" and after_upload:
+            after_upload(raw)
+        return response.json
+
+    monkeypatch.setattr(Client, "request", request)
+    return calls
+
+
+def record_progress(monkeypatch):
+    events = []
+    stream = io.StringIO()
+
+    class Recorder(ProgressDisplay):
+        def __call__(self, event):
+            events.append(event)
+            super().__call__(event)
+
+    display = Recorder(stream=stream)
+    monkeypatch.setattr("lbx.cli.ProgressDisplay", lambda **kwargs: display)
+    return events, stream
+
+
+def test_upload_progress_counts_unique_missing_bytes_after_acknowledgement(library, deployed, monkeypatch):
+    root, _, _ = library
+    app, repo, _ = deployed
+    new_photo = root / "trips/norway/new.jpg"
+    photo(new_photo, "orange")
+    shutil.copyfile(new_photo, new_photo.with_name("duplicate.jpg"))
+    events, stream = record_progress(monkeypatch)
+    acknowledged = []
+
+    def before_upload():
+        assert not any(event.phase == "Uploading" and event.completed > 0 for event in events)
+
+    connect_to_test_server(monkeypatch, app, before_upload, acknowledged.append)
+    assert main(["sync", str(root)]) == 0
+    uploads = [event for event in events if event.phase == "Uploading"]
+    assert len(acknowledged) == 1
+    assert uploads[0].total == uploads[-1].completed == 1
+    assert uploads[0].bytes_total == uploads[-1].bytes_done == len(acknowledged[0]) == new_photo.stat().st_size
+    assert uploads[-1].finished
+    assert "Checking server inventory" in stream.getvalue()
+    assert "Publishing metadata" in stream.getvalue()
+    assert repo.state()["revision"] == 2
+
+
+def test_failed_upload_preserves_partial_progress_and_does_not_publish(library, deployed, monkeypatch, capsys):
+    root, _, _ = library
+    app, repo, _ = deployed
+    photo(root / "trips/norway/new-one.jpg", "orange")
+    photo(root / "trips/norway/new-two.jpg", "green")
+    events, stream = record_progress(monkeypatch)
+    accepted = []
+
+    def before_upload():
+        if accepted:
+            raise LBXError("Simulated upload disconnection")
+
+    calls = connect_to_test_server(monkeypatch, app, before_upload, accepted.append)
+    assert main(["sync", str(root)]) == 1
+    uploads = [event for event in events if event.phase == "Uploading"]
+    assert len(accepted) == 1
+    assert uploads[-1].completed == 1 and uploads[-1].total == 2
+    assert not any(event.finished for event in uploads)
+    assert "[stopped]" in stream.getvalue()
+    assert "Publishing metadata" not in stream.getvalue()
+    assert "sync/commit" not in calls
+    assert repo.state()["revision"] == 1
+    assert str(root / "trips/norway" / uploads[-1].detail) in capsys.readouterr().err
+
+
+def test_verification_progress_counts_unique_sources_after_decoding(library, monkeypatch):
+    from lbx import images
+
+    root, _, _ = library
+    source = root / "trips/norway/fjord.jpg"
+    shutil.copyfile(source, source.with_name("duplicate.jpg"))
+    events, _ = record_progress(monkeypatch)
+    decoded = []
+    inspect = images.inspect_image
+
+    def inspected(stream):
+        result = inspect(stream)
+        decoded.append(stream.name)
+        return result
+
+    monkeypatch.setattr(images, "inspect_image", inspected)
+    assert main(["doctor", str(root), "--verify-images"]) == 0
+    verification = [event for event in events if event.phase == "Verifying"]
+    assert len(decoded) == verification[-1].completed == verification[-1].total == 2
+    assert verification[-1].finished
+    assert verification[-1].bytes_done == source.stat().st_size + (root / "private/family/secret.jpg").stat().st_size
+
+
+def test_sync_can_disable_all_progress_including_server_status(library, deployed, monkeypatch, capsys):
+    root, _, _ = library
+    app, _, _ = deployed
+    connect_to_test_server(monkeypatch, app)
+    assert main(["sync", str(root), "--no-progress"]) == 0
+    output = capsys.readouterr()
+    assert "Already up to date" in output.out
+    assert output.err == ""

@@ -11,7 +11,7 @@ from urllib.request import Request, urlopen
 
 from .db import Repository
 from .library import LibraryValidationError, scan, validate_manifest
-from .progress import ProgressDisplay
+from .progress import ProgressDisplay, ProgressEvent
 from .storage import storage_from_environment
 from .util import LBXError, canonical, new_identity, read_json, write_json
 
@@ -107,6 +107,7 @@ def _sync_library(args, progress):
     for warning in warnings:
         print(f"Warning: {warning}")
     client = client_for(args, credentials)
+    progress.message("Checking server inventory...")
     plan = client.request("POST", "sync/negotiate", snapshot)
     print(f"{plan['albums']} albums · {plan['photos']} photographs · {len(plan['missing'])} source uploads")
     print(f"+{plan['add']} new · {plan['update']} changed files · -{plan['remove']} photographs / -{plan['remove_nodes']} directories")
@@ -118,12 +119,31 @@ def _sync_library(args, progress):
     if plan["unchanged"]:
         print(f"Already up to date (revision {plan['revision']}).")
         return
-    for index, source_hash in enumerate(plan["missing"], 1):
+    uploads = []
+    for source_hash in plan["missing"]:
         photo = files[source_hash]
-        if photo.stat().st_size > 128 * 1024 * 1024:
+        size = photo.stat().st_size
+        if size > 128 * 1024 * 1024:
             raise LBXError(f"{photo} exceeds the 128 MiB upload limit")
-        print(f"Uploading {index}/{len(plan['missing'])}: {photo.name}", flush=True)
-        client.request("PUT", "sources/" + source_hash, raw=photo.read_bytes())
+        uploads.append((source_hash, photo, size))
+    total_bytes = sum(size for _, _, size in uploads)
+    sent_bytes = 0
+    if uploads:
+        progress(ProgressEvent("Uploading", total=len(uploads), bytes_total=total_bytes))
+    for index, (source_hash, photo, size) in enumerate(uploads):
+        progress(ProgressEvent("Uploading", index, len(uploads), sent_bytes, total_bytes,
+                               detail=photo.name))
+        try:
+            client.request("PUT", "sources/" + source_hash, raw=photo.read_bytes())
+        except (LBXError, OSError) as exc:
+            raise LBXError(f"{photo}: upload failed: {exc}") from exc
+        sent_bytes += size
+        progress(ProgressEvent("Uploading", index + 1, len(uploads), sent_bytes, total_bytes,
+                               detail=photo.name))
+    if uploads:
+        progress(ProgressEvent("Uploading", len(uploads), len(uploads), sent_bytes, total_bytes,
+                               finished=True))
+    progress.message("Publishing metadata...")
     result = client.request("POST", "sync/commit", {"snapshot": snapshot, "revision": plan["revision"], "prune": args.prune})
     print(f"Synced. Server revision {result['revision']}.")
 
@@ -133,15 +153,34 @@ def doctor_library(args):
         snapshot, files, warnings = scan(args.root, owner_credentials(args), rehash=True, progress=progress)
         if args.verify_images:
             from .images import inspect_image
-            errors = []
+            errors, images = [], []
             for photo in files.values():
+                try:
+                    images.append((photo, photo.stat().st_size))
+                except OSError as exc:
+                    errors.append(f"{photo}: {exc}")
+            if errors:
+                raise LibraryValidationError(errors, warnings)
+            total_bytes = sum(size for _, size in images)
+            verified_files = verified_bytes = 0
+            progress(ProgressEvent("Verifying", total=len(images), bytes_total=total_bytes))
+            for photo, size in images:
+                progress(ProgressEvent("Verifying", verified_files, len(images), verified_bytes, total_bytes,
+                                       detail=photo.name))
                 try:
                     with photo.open("rb") as stream:
                         inspect_image(stream)
                 except (LBXError, OSError) as exc:
                     errors.append(f"{photo}: {exc}")
+                else:
+                    verified_files += 1
+                    verified_bytes += size
+                    progress(ProgressEvent("Verifying", verified_files, len(images), verified_bytes, total_bytes,
+                                           detail=photo.name))
             if errors:
                 raise LibraryValidationError(errors, warnings)
+            progress(ProgressEvent("Verifying", verified_files, len(images), verified_bytes, total_bytes,
+                                   finished=True))
         for warning in warnings:
             print(f"Warning: {warning}")
         print(f"Library valid: {len(snapshot['nodes'])} directories, {len(snapshot['media'])} photographs, {len(files)} unique sources.")

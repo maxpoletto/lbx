@@ -154,8 +154,12 @@ leaves the previous gallery visible.
 
 `doctor` and `sync` both start with a recursive inventory and file-size check.
 The terminal shows live file/byte totals while discovering the tree, then a
-byte-weighted hashing bar with a phase-specific ETA. Cached files are excluded
-from the hashing workload. Redirected output contains only phase summaries;
+byte-weighted hashing bar with a phase-specific ETA. Uploads have a separate
+file/byte bar, including the server's image validation time; `--verify-images`
+also shows a verification bar. Cached files are excluded from the hashing
+workload, and uploads count only missing unique sources. Server negotiation and
+metadata publication have explicit status messages. An upload advances only
+after the server accepts the file. Redirected output contains only phase summaries;
 `--no-progress` disables them. Progress goes to stderr.
 
 | Command | Local work | Server work |

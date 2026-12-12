@@ -192,6 +192,12 @@ its percentage/ETA by bytes. Stat stamps are checked again before using a cached
 hash or reading source bytes, so a file changed after inventory triggers a retry
 rather than publishing stale metadata. Progress is emitted as optional events;
 non-CLI callers remain silent, and the CLI renders them on stderr.
+Upload totals count only distinct missing sources. A file is credited after the
+server has checked its hash, decoded it, and stored it, so the upload phase's
+rate/ETA includes that work. Image verification uses its own progress phase.
+There is no combined ETA that assumes disk reads, decoding, and server writes
+run at the same speed; each measured phase starts a fresh clock. Negotiation
+and metadata publication are identified but have no fabricated percentages.
 
 Uploads spool to temporary files, verify SHA-256 and decoding, and land as
 complete objects. Source rows may exist without media references after an
