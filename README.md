@@ -72,8 +72,9 @@ enough to create an album titled `norway`. LBX uses an embedded caption or
 description such as IPTC `Caption-Abstract` when available, then an embedded
 title. If neither exists, the caption defaults to the filename without the
 final extension (`DSC_0001.JPG` becomes `DSC_0001`). The photo title still
-defaults to `DSC_0001`. Names keep their original case, spaces, underscores,
-and punctuation.
+defaults to `DSC_0001`. The lightbox skips filename-only titles and captions.
+Open **Details** to see the filename. Names keep their original case, spaces,
+underscores, and punctuation.
 Albums add no tags or description by default; tags and other inherited settings
 from parent manifests still apply.
 

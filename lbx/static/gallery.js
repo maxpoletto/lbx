@@ -64,6 +64,7 @@ if (dataElement && typeof HTMLDialogElement !== "undefined") {
   let previousFocus;
   let touchStart;
   const image = $("lightbox-image");
+  const label = $("lightbox-label");
 
   function cleanBase() {
     const result = new URL(data.base, location.origin);
@@ -90,11 +91,13 @@ if (dataElement && typeof HTMLDialogElement !== "undefined") {
     const photo = photos[index];
     image.classList.add("loading");
     image.src = photo.image + "?size=large";
-    image.alt = photo.title;
+    image.alt = photo.has_title ? photo.title : "Photograph " + photo.number;
     image.onload = () => image.classList.remove("loading");
     image.onerror = () => { image.classList.remove("loading"); toast("The photograph couldn’t load. Try opening it again."); };
-    $("lightbox-title").textContent = photo.title;
-    $("lightbox-caption").textContent = photo.caption === photo.title ? "" : photo.caption;
+    $("lightbox-title").textContent = photo.has_title && photo.title !== photo.caption ? photo.title : "";
+    $("lightbox-caption").textContent = photo.has_caption ? photo.caption : "";
+    label.hidden = !photo.has_title && !photo.has_caption;
+    label.scrollTop = 0;
     $("lightbox-counter").textContent = String(photo.number).padStart(2, "0") + " / " + String(data.total).padStart(2, "0");
     $("download-photo").href = photo.image + "?size=original&download=1";
     $("previous-photo").disabled = index === 0 && data.page === 1;
@@ -102,7 +105,7 @@ if (dataElement && typeof HTMLDialogElement !== "undefined") {
     $("details-name").textContent = photo.filename;
     $("details-list").replaceChildren();
     const meta = photo.metadata;
-    detail("Photograph", photo.title);
+    if (photo.has_title) detail("Photograph", photo.title);
     detail("Date taken", meta.taken?.replace("T", " · "));
     detail("Camera", meta.camera);
     detail("Lens", meta.lens);

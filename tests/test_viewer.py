@@ -27,6 +27,32 @@ def test_gallery_search_alias_and_localization(deployed):
     assert client.get('/_/search?q="OR%20NEAR(*)').status_code == 200
 
 
+def test_viewer_omits_filename_fallbacks_and_keeps_authored_text(deployed):
+    app, repo, snapshot = deployed
+    client = app.test_client()
+    photo = next(item for item in snapshot["media"] if item["filename"] == "fjord.jpg")
+
+    def view(title, caption):
+        photo.update(title=title, caption=caption)
+        repo.commit(snapshot, repo.state()["revision"])
+        page = client.get("/trips/norway/fjord.jpg?lang=it").get_data(as_text=True)
+        return page, page.split("<noscript>")[1].split("</noscript>")[0]
+
+    page, fallback = view("fjord", "fjord")
+    assert 'class="photo-text">fjord</span>' in page
+    assert '"has_title": false' in page and '"has_caption": false' in page
+    assert "fjord" not in fallback
+
+    page, fallback = view("fjord", {"en": "Morning", "it": "Mattina"})
+    assert '"has_title": false' in page and '"has_caption": true' in page
+    assert "<h2>" not in fallback and "<p>Mattina</p>" in fallback
+
+    _, fallback = view("Morning", "Morning")
+    assert "<h2>" not in fallback and "<p>Morning</p>" in fallback
+    _, fallback = view("Morning", "fjord.jpg")
+    assert "<h2>Morning</h2>" in fallback and "<p>" not in fallback
+
+
 def test_nested_private_access_on_every_route(deployed, library):
     app, repo, _ = deployed
     _, _, credentials = library

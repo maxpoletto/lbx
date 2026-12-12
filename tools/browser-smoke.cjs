@@ -54,6 +54,7 @@ async function checkPhotoOrder(page, columns) {
     await page.locator("[data-photo]").first().click();
     assert.equal(await page.locator("#lightbox").evaluate(element => element.open), true);
     assert.equal(await page.locator("#lightbox-caption").textContent(), firstCaption);
+    assert.equal(await page.locator("#lightbox-caption").evaluate(el => getComputedStyle(el).fontSize), "16px");
     assert.equal(await page.locator("#lightbox-counter").innerText(), "01 / 03");
     await page.waitForFunction(() => document.querySelector("#lightbox-image").complete && document.querySelector("#lightbox-image").naturalWidth > 0 && !document.querySelector("#lightbox-image").classList.contains("loading"));
     const title = await page.locator("#lightbox-title").innerText();
@@ -62,6 +63,7 @@ async function checkPhotoOrder(page, columns) {
     assert.notEqual(await page.locator("#lightbox-title").innerText(), title);
     await page.getByRole("button", {name: "Show photograph details"}).click();
     assert.equal(await page.locator("#photo-details").isVisible(), true);
+    assert.equal(await page.locator("#details-name").innerText(), "02-mountain-ridge.jpg");
     assert.match(await page.locator("#details-list").innerText(), /1400 × 1000/);
     await page.screenshot({path: "/tmp/lbx-lightbox.png"});
     await page.keyboard.press("Escape");
@@ -109,6 +111,7 @@ async function checkPhotoOrder(page, columns) {
     await mobile.screenshot({path: "/tmp/lbx-mobile.png", fullPage: true});
     await mobile.locator("[data-photo]").first().click();
     await mobile.waitForFunction(() => document.querySelector("#lightbox-image").naturalWidth > 0);
+    assert.equal(await mobile.locator("#lightbox-caption").evaluate(el => getComputedStyle(el).fontSize), "16px");
     await mobile.getByRole("button", {name: "Next photograph"}).click();
     await mobile.getByRole("button", {name: "Close photograph"}).click();
     assert.equal(await mobile.locator("#lightbox").evaluate(element => element.open), false);

@@ -87,9 +87,24 @@
 <script type="application/json" id="photo-data">{{ {'photos': photos, 'selected': selected, 'base': base_url, 'page': page, 'pages': pages, 'total': total, 'sort': sort, 'lang': language}|tojson }}</script>
 <dialog class="lightbox" id="lightbox" aria-label="Photograph viewer">
   <div class="lightbox-top"><div class="lightbox-location"><span class="lightbox-brand">lbx</span><span id="lightbox-counter"></span></div><div class="lightbox-actions"><button class="icon-button" id="info-toggle" aria-label="Show photograph details" aria-pressed="false">{{ icon('info') }}</button><button class="icon-button" id="share-photo" aria-label="Copy photograph link">{{ icon('share') }}</button><a class="icon-button" id="download-photo" href="#" aria-label="Download photograph">{{ icon('download') }}</a><span class="action-divider"></span><button class="icon-button" id="close-lightbox" aria-label="Close photograph">{{ icon('close') }}</button></div></div>
-  <div class="lightbox-stage"><button class="lightbox-prev icon-button" id="previous-photo" aria-label="Previous photograph">{{ icon('chevron') }}</button><figure><img id="lightbox-image" alt=""><figcaption><h2 id="lightbox-title"></h2><p id="lightbox-caption"></p></figcaption></figure><button class="lightbox-next icon-button" id="next-photo" aria-label="Next photograph">{{ icon('chevron') }}</button><aside class="photo-details" id="photo-details" hidden><p class="eyebrow">DETAILS</p><h3 id="details-name"></h3><dl id="details-list"></dl><div id="details-tags" class="tags"></div></aside></div>
+  <div class="lightbox-stage">
+    <button class="lightbox-prev icon-button" id="previous-photo" aria-label="Previous photograph">{{ icon('chevron') }}</button>
+    <figure>
+      <img id="lightbox-image" alt="">
+      <figcaption id="lightbox-label"><h2 id="lightbox-title"></h2><p id="lightbox-caption"></p></figcaption>
+    </figure>
+    <button class="lightbox-next icon-button" id="next-photo" aria-label="Next photograph">{{ icon('chevron') }}</button>
+    <aside class="photo-details" id="photo-details" hidden><p class="eyebrow">DETAILS</p><h3 id="details-name"></h3><dl id="details-list"></dl><div id="details-tags" class="tags"></div></aside>
+  </div>
   <div class="lightbox-bottom"><span>Photo viewer</span><span>← → to explore <span class="keyboard-separator">/</span> esc to return</span></div>
 </dialog>
-{% if selected %}<noscript>{% for photo in photos if photo.filename == selected %}<div class="noscript-photo"><a href="{{ base_url }}">← Back to album</a><h2>{{ photo.title }}</h2><img src="{{ photo.image }}?size=large" alt="{{ photo.title }}">{% if photo.caption != photo.title %}<p>{{ photo.caption }}</p>{% endif %}</div>{% endfor %}</noscript>{% endif %}
+{% if selected %}<noscript>{% for photo in photos if photo.filename == selected %}
+  <div class="noscript-photo">
+    <a href="{{ base_url }}">← Back to album</a>
+    <img src="{{ photo.image }}?size=large" alt="{{ photo.title if photo.has_title else 'Photograph ' ~ photo.number }}">
+    {% if photo.has_title and photo.title != photo.caption %}<h2>{{ photo.title }}</h2>{% endif %}
+    {% if photo.has_caption %}<p>{{ photo.caption }}</p>{% endif %}
+  </div>
+{% endfor %}</noscript>{% endif %}
 {% endif %}
 {% endblock %}

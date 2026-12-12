@@ -101,8 +101,8 @@ owner credential files and lists those paths in its error message.
 | `filter` | Child rules precede effective parent rules; final implicit `include:*`. |
 
 Each album grid option inherits independently from the closest manifest that
-sets it. They apply at both grid densities. The lightbox always has the full
-caption and counter. Search results keep their own titles and numbering.
+sets it. They apply at both grid densities. The lightbox has its own caption
+and counter. Search results keep their own titles and numbering.
 
 Album-only fields: `aliases` (unique relative paths), `title_photo` (an included
 filename), `highlight_photo` (fallback cover if title_photo is absent), and
@@ -121,8 +121,10 @@ removed). For captions, LBX uses the first applicable value in this order.
 Blank embedded values are skipped. XMP language alternatives use `x-default`
 or the first nonempty alternative. Embedded text is limited to 4,096 characters.
 Only the selected caption enters the snapshot and search index. The lightbox
-shows identical title and caption text once. Metadata for absent or filtered
-files warns. A missing explicit cover fails validation.
+omits titles and captions equal to the filename or its stem. The full filename
+remains in Details. Identical title and caption text appears once as a 16px
+caption. Metadata for absent or filtered files warns. A missing explicit
+cover fails validation.
 
 `lbx album <directory>` edits one local manifest. At the root it guides the
 user through site details, tags, sorting, image limits, album layout,

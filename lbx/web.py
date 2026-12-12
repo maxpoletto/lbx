@@ -193,6 +193,10 @@ def create_app(data_dir=None, api_key=None, storage=None):
         item["number"] = number
         for field in ("title", "caption"):
             item[field] = text_value(json.loads(item[field]), g.lang)
+        # Keep filename fallbacks for the grid and search, but omit them in the viewer.
+        names = ("", item["filename"], Path(item["filename"]).stem)
+        item["has_title"] = item["title"] not in names
+        item["has_caption"] = item["caption"] not in names
         item["tags"] = json.loads(item["tags"])
         item["metadata"] = json.loads(item["metadata"])
         item["url"] = content_url(item["album"] + "/" + item["filename"])
