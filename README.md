@@ -152,6 +152,22 @@ cache. Removing or moving content requires an explicit `--prune`; review it
 with `--dry-run` first. Interrupted uploads can be retried, and a failed commit
 leaves the previous gallery visible.
 
+`doctor` and `sync` both start with a recursive inventory and file-size check.
+The terminal shows live file/byte totals while discovering the tree, then a
+byte-weighted hashing bar with a phase-specific ETA. Cached files are excluded
+from the hashing workload. Redirected output contains only phase summaries;
+`--no-progress` disables them. Progress goes to stderr.
+
+| Command | Local work | Server work |
+| --- | --- | --- |
+| `doctor` | Validate the whole tree and rehash every supported photo; `--verify-images` also decodes each unique source. Refreshes the local hash cache. | None. |
+| `sync` | Validate the tree and hash files whose stat cache changed; `--rehash` forces all hashes. | Negotiate missing sources, upload originals, validate/decode uploads, and publish metadata. |
+
+After `doctor`, a subsequent sync can reuse those hashes. `sync --dry-run`
+still scans/hashes and negotiates with the server, but does not upload, publish,
+or update the local hash cache. Smaller image variants are generated on demand
+when viewers request them; sync does not pre-generate them.
+
 ## Private sharing
 
 Create a key, then reference its **label** in a folder or album manifest:

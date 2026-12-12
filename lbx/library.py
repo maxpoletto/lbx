@@ -5,6 +5,7 @@ import hashlib
 import re
 from pathlib import Path
 
+from .progress import ProgressEvent
 from .util import LBXError, clean_path, digest, read_json, write_json
 
 EXTENSIONS = {".jpg", ".jpeg", ".png", ".webp", ".tif", ".tiff"}
@@ -107,7 +108,7 @@ def validate_manifest(manifest, *, root, album):
             string_list(fields["tags"], "tags")
 
 
-def scan(root, credentials, *, rehash=False, cache=True):
+def scan(root, credentials, *, rehash=False, cache=True, progress=None):
     root = Path(root).resolve()
     identity = read_json(root / ".lbx/identity.json")
     if (not isinstance(identity, dict) or not isinstance(identity.get("site_id"), str)
@@ -118,14 +119,27 @@ def scan(root, credentials, *, rehash=False, cache=True):
     new_cache, nodes, media, files, warnings = {}, [], [], {}, []
     errors, hints, albums = [], [], []
     site_manifest = {}
+    found_files = found_bytes = found_directories = 0
     aliases = {}
     keys = credentials.get("access", {})
     for label, value in keys.items():
         if not isinstance(value.get("token"), str) or len(value["token"]) < 24:
             raise LBXError(f"Invalid access token for {label}")
 
+    def report(event):
+        if progress is not None:
+            progress(event)
+
+    def stamp(stat):
+        return [stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns]
+
+    report(ProgressEvent("Inventory", detail="finding directories and file sizes"))
+
     def walk(directory, parent=None):
-        nonlocal site_manifest
+        nonlocal site_manifest, found_files, found_bytes, found_directories
+        found_directories += 1
+        report(ProgressEvent("Inventory", found_files, bytes_done=found_bytes,
+                             detail=f"{found_directories:,} directories"))
         relative = directory.relative_to(root).as_posix()
         relative = "" if relative == "." else relative
         try:
@@ -223,7 +237,16 @@ def scan(root, credentials, *, rehash=False, cache=True):
             if not include:
                 continue
             included.add(photo.name)
-            selected.append(photo)
+            try:
+                stat = photo.stat()
+            except OSError as exc:
+                errors.append(f"{photo}: cannot stat media: {exc}")
+                continue
+            selected.append((photo, stat))
+            found_files += 1
+            found_bytes += stat.st_size
+            report(ProgressEvent("Inventory", found_files, bytes_done=found_bytes,
+                                 detail=f"{found_directories:,} directories"))
         if node["title_photo"] and node["title_photo"] not in included:
             errors.append(f"{manifest_path}: title_photo must name an included photo")
         if set(manifest.get("media", {})) - included:
@@ -242,31 +265,50 @@ def scan(root, credentials, *, rehash=False, cache=True):
     paths = {n["path"] for n in nodes}
     for alias in sorted(aliases.keys() & paths):
         warnings.append(f"Alias {alias!r} is shadowed by a real path")
+    report(ProgressEvent("Inventory", found_files, found_files, found_bytes, found_bytes,
+                         detail=f"{found_directories:,} directories", finished=True))
     if errors:
         raise LibraryValidationError(errors, warnings, hints)
 
     # Hashing can be expensive for a large archive. Complete the full metadata
     # and hierarchy preflight first, then inspect source bytes only if it passed.
     old_cache = read_json(cache_path) if cache_path.exists() else {}
+    cached_paths = set()
+    hash_total = hash_bytes = 0
+    for _, photos, _ in albums:
+        for photo, stat in photos:
+            previous = old_cache.get(photo.relative_to(root).as_posix(), {})
+            if not rehash and previous.get("stamp") == stamp(stat):
+                cached_paths.add(photo)
+            else:
+                hash_total += 1
+                hash_bytes += stat.st_size
+    hashed_files = hashed_bytes = 0
+    report(ProgressEvent("Hashing", total=hash_total, bytes_total=hash_bytes,
+                         detail=f"{len(cached_paths):,} cached files"))
     for node, photos, fields_by_name in albums:
-        for photo in photos:
+        for photo, stat in photos:
             source_path = photo.relative_to(root).as_posix()
             try:
-                stat = photo.stat()
-                stamp = [stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns]
+                expected_stamp = stamp(stat)
+                if stamp(photo.stat()) != expected_stamp:
+                    raise LBXError("file changed after inventory; retry sync")
                 previous = old_cache.get(source_path, {})
-                if not rehash and previous.get("stamp") == stamp:
+                if photo in cached_paths:
                     source_hash = previous["hash"]
                 else:
                     with photo.open("rb") as stream:
                         source_hash = hashlib.file_digest(stream, "sha256").hexdigest()
-                    after = photo.stat()
-                    if stamp != [after.st_size, after.st_mtime_ns, after.st_ctime_ns]:
+                    if stamp(photo.stat()) != expected_stamp:
                         raise LBXError("file changed while scanning; retry sync")
+                    hashed_files += 1
+                    hashed_bytes += stat.st_size
+                    report(ProgressEvent("Hashing", hashed_files, hash_total, hashed_bytes, hash_bytes,
+                                         detail=source_path))
             except (OSError, LBXError) as exc:
                 errors.append(f"{photo}: cannot read media: {exc}")
                 continue
-            new_cache[source_path] = {"stamp": stamp, "hash": source_hash}
+            new_cache[source_path] = {"stamp": expected_stamp, "hash": source_hash}
             fields = fields_by_name.get(photo.name, {})
             media.append({
                 "album": node["path"], "filename": photo.name, "source_hash": source_hash,
@@ -277,6 +319,8 @@ def scan(root, credentials, *, rehash=False, cache=True):
             files[source_hash] = photo
     if errors:
         raise LibraryValidationError(errors, warnings)
+    report(ProgressEvent("Hashing", hashed_files, hash_total, hashed_bytes, hash_bytes,
+                         detail=f"{len(cached_paths):,} cached files", finished=True))
     snapshot = {
         "identity": identity,
         "site": {key: site_manifest.get(key, default) for key, default in

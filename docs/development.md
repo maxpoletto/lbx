@@ -61,7 +61,13 @@ for a server with a supported local disk; the Docker image selects it. Test
 databases under `/tmp` can exercise either mode. No tests need private user
 photos, AWS credentials, or externally hosted demo images.
 
-The completed prototype was checked with Python 3.14: all 73 pytest cases pass,
+Progress events are separate from terminal rendering. Scanning inventories
+supported, included files with their stat data before hashing, reports cached
+files separately, and rejects changes between inventory and hash reuse. TTYs
+show live byte-weighted bars/ETAs; redirected stderr gets phase summaries.
+`--no-progress` disables progress without hiding validation errors.
+
+The completed prototype was checked with Python 3.14: all 87 pytest cases pass,
 including simulated macOS/Linux launcher paths. The gallery/database checks also
 pass with both rollback and WAL journals. Desktop/mobile browser interactions, actual
 HTTP upload/commit/retry, and an installed wheel with the offline demo also pass.

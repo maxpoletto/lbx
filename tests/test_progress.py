@@ -1,8 +1,14 @@
 import io
+import hashlib
+import os
 
 import pytest
 
 from lbx.progress import ProgressDisplay, ProgressEvent
+from lbx.library import LibraryValidationError, scan
+from lbx.cli import main
+from lbx.util import read_json, write_json
+from conftest import photo
 
 
 class Terminal(io.StringIO):
@@ -90,3 +96,98 @@ def test_eta_is_visible_on_an_80_column_terminal():
     line = stream.getvalue().split("\033[2K")[-1]
     assert "ETA 10:00" in line
     assert len(line) < 80
+
+
+def test_inventory_finishes_before_hashing_and_excludes_filtered_files(library, monkeypatch):
+    root, _, credentials = library
+    path = root / "trips/norway/manifest.json"
+    write_json(path, dict(read_json(path), filter=["exclude:filtered*"]))
+    photo(root / "trips/norway/filtered.JPG")
+    (root / "notes.txt").write_text("Ignored", encoding="utf-8")
+    events = []
+    digest = hashlib.file_digest
+
+    def checked_digest(*args, **kwargs):
+        assert any(event.phase == "Inventory" and event.finished for event in events)
+        return digest(*args, **kwargs)
+
+    monkeypatch.setattr("lbx.library.hashlib.file_digest", checked_digest)
+    _, files, _ = scan(root, credentials, progress=events.append)
+    size = sum(path.stat().st_size for path in files.values())
+    inventory = next(event for event in events if event.phase == "Inventory" and event.finished)
+    hashing = events[-1]
+    assert inventory.completed == inventory.total == 2
+    assert inventory.bytes_done == inventory.bytes_total == size
+    assert hashing.phase == "Hashing" and hashing.finished
+    assert hashing.completed == hashing.total == 2
+    assert hashing.bytes_done == hashing.bytes_total == size
+
+
+def test_cached_files_do_not_count_toward_hash_work(library, monkeypatch):
+    root, _, credentials = library
+    original, _, _ = scan(root, credentials)
+
+    def no_hash(*args, **kwargs):
+        pytest.fail("Cached files were read again")
+
+    monkeypatch.setattr("lbx.library.hashlib.file_digest", no_hash)
+    events = []
+    snapshot, _, _ = scan(root, credentials, progress=events.append)
+    assert snapshot == original
+    assert events[-1].phase == "Hashing" and events[-1].finished
+    assert events[-1].total == events[-1].bytes_total == 0
+    assert "2 cached files" in events[-1].detail
+
+
+def test_rehash_counts_cached_sources_as_read_work(library):
+    root, _, credentials = library
+    _, files, _ = scan(root, credentials)
+    events = []
+    scan(root, credentials, rehash=True, progress=events.append)
+    assert events[-1].total == 2
+    assert events[-1].bytes_total == sum(path.stat().st_size for path in files.values())
+    assert "0 cached files" in events[-1].detail
+
+
+def test_change_after_inventory_cannot_reuse_a_stale_cached_hash(library):
+    root, _, credentials = library
+    scan(root, credentials)
+    cache = root / ".lbx/hash-cache.json"
+    before = cache.read_bytes()
+    target = root / "trips/norway/fjord.jpg"
+    events = []
+
+    def update_after_inventory(event):
+        events.append(event)
+        if event.phase == "Inventory" and event.finished:
+            stat = target.stat()
+            os.utime(target, ns=(stat.st_atime_ns, stat.st_mtime_ns + 1_000_000_000))
+
+    with pytest.raises(LibraryValidationError, match="changed after inventory"):
+        scan(root, credentials, progress=update_after_inventory)
+    assert cache.read_bytes() == before
+    assert not any(event.phase == "Hashing" and event.finished for event in events)
+
+
+def test_invalid_tree_has_no_hashing_progress(library):
+    root, _, credentials = library
+    photo(root / "trips/loose.jpg")
+    events = []
+    with pytest.raises(LibraryValidationError):
+        scan(root, credentials, progress=events.append)
+    assert events[-1].phase == "Inventory" and events[-1].finished
+    assert not any(event.phase == "Hashing" for event in events)
+
+
+@pytest.mark.parametrize("disabled", [False, True])
+def test_doctor_progress_stays_on_stderr_and_can_be_disabled(library, capsys, disabled):
+    root, _, _ = library
+    arguments = ["doctor", str(root)] + (["--no-progress"] if disabled else [])
+    assert main(arguments) == 0
+    output = capsys.readouterr()
+    assert "Library valid:" in output.out
+    assert "Inventory" not in output.out
+    if disabled:
+        assert output.err == ""
+    else:
+        assert "Inventory" in output.err and "Hashing" in output.err

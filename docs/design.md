@@ -186,6 +186,12 @@ included photo, not just changed manifests. Source bytes are separately
 negotiated and uploaded once per distinct hash. A local stat cache avoids
 rehashing unchanged photographs; include/exclude changes and ancestor metadata
 changes are still discovered by every scan.
+The discovery pass also records file sizes and stat stamps before source reads.
+Hash progress counts only uncached work (or all files with `--rehash`), weighting
+its percentage/ETA by bytes. Stat stamps are checked again before using a cached
+hash or reading source bytes, so a file changed after inventory triggers a retry
+rather than publishing stale metadata. Progress is emitted as optional events;
+non-CLI callers remain silent, and the CLI renders them on stderr.
 
 Uploads spool to temporary files, verify SHA-256 and decoding, and land as
 complete objects. Source rows may exist without media references after an

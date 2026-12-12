@@ -11,6 +11,7 @@ from urllib.request import Request, urlopen
 
 from .db import Repository
 from .library import LibraryValidationError, scan, validate_manifest
+from .progress import ProgressDisplay
 from .storage import storage_from_environment
 from .util import LBXError, canonical, new_identity, read_json, write_json
 
@@ -95,8 +96,14 @@ def client_for(args, credentials):
 
 
 def sync_library(args):
+    with ProgressDisplay(enabled=not args.no_progress) as progress:
+        _sync_library(args, progress)
+
+
+def _sync_library(args, progress):
     credentials = owner_credentials(args)
-    snapshot, files, warnings = scan(args.root, credentials, rehash=args.rehash, cache=not args.dry_run)
+    snapshot, files, warnings = scan(args.root, credentials, rehash=args.rehash, cache=not args.dry_run,
+                                     progress=progress)
     for warning in warnings:
         print(f"Warning: {warning}")
     client = client_for(args, credentials)
@@ -119,6 +126,25 @@ def sync_library(args):
         client.request("PUT", "sources/" + source_hash, raw=photo.read_bytes())
     result = client.request("POST", "sync/commit", {"snapshot": snapshot, "revision": plan["revision"], "prune": args.prune})
     print(f"Synced. Server revision {result['revision']}.")
+
+
+def doctor_library(args):
+    with ProgressDisplay(enabled=not args.no_progress) as progress:
+        snapshot, files, warnings = scan(args.root, owner_credentials(args), rehash=True, progress=progress)
+        if args.verify_images:
+            from .images import inspect_image
+            errors = []
+            for photo in files.values():
+                try:
+                    with photo.open("rb") as stream:
+                        inspect_image(stream)
+                except (LBXError, OSError) as exc:
+                    errors.append(f"{photo}: {exc}")
+            if errors:
+                raise LibraryValidationError(errors, warnings)
+        for warning in warnings:
+            print(f"Warning: {warning}")
+        print(f"Library valid: {len(snapshot['nodes'])} directories, {len(snapshot['media'])} photographs, {len(files)} unique sources.")
 
 
 def serve(args):
@@ -167,10 +193,12 @@ def parser():
     sync.add_argument("--dry-run", action="store_true")
     sync.add_argument("--prune", action="store_true", help="Apply deletions detected in the master tree")
     sync.add_argument("--rehash", action="store_true", help="Hash every file rather than trusting the local stat cache")
+    sync.add_argument("--no-progress", action="store_true", help="Hide progress output on stderr")
 
-    doctor = commands.add_parser("doctor", help="Validate the entire library and effective metadata")
+    doctor = commands.add_parser("doctor", help="Validate local metadata and rehash all photos; no server requests")
     library_arguments(doctor)
     doctor.add_argument("--verify-images", action="store_true", help="Decode every unique image, as the server does on upload")
+    doctor.add_argument("--no-progress", action="store_true", help="Hide progress output on stderr")
 
     status = commands.add_parser("status", help="Read authenticated server statistics")
     library_arguments(status)
@@ -223,21 +251,7 @@ def main(argv=None):
         elif args.command == "sync":
             sync_library(args)
         elif args.command == "doctor":
-            snapshot, files, warnings = scan(args.root, owner_credentials(args), rehash=True)
-            if args.verify_images:
-                from .images import inspect_image
-                errors = []
-                for photo in files.values():
-                    try:
-                        with photo.open("rb") as stream:
-                            inspect_image(stream)
-                    except (LBXError, OSError) as exc:
-                        errors.append(f"{photo}: {exc}")
-                if errors:
-                    raise LibraryValidationError(errors, warnings)
-            for warning in warnings:
-                print(f"Warning: {warning}")
-            print(f"Library valid: {len(snapshot['nodes'])} directories, {len(snapshot['media'])} photographs, {len(files)} unique sources.")
+            doctor_library(args)
         elif args.command == "status":
             print(json.dumps(client_for(args, owner_credentials(args)).request("GET", "status"), indent=2))
         elif args.command == "serve":
