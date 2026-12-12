@@ -1,0 +1,14 @@
+{% extends "base.html" %}
+{% block title %}Server ready{% endblock %}
+{% block body %}
+<main class="error-page">
+  <a class="error-brand" href="/">lbx</a>
+  <div class="error-content">
+    <span class="eyebrow">SERVER READY</span>
+    <h1>No library synced yet</h1>
+    <p>The server is running. A successful sync is needed before albums appear here.</p>
+    <p>If sync reported validation errors, fix them and run it again. Existing files in the master photo directory appear only after they have been synced.</p>
+  </div>
+  <footer>LBX</footer>
+</main>
+{% endblock %}

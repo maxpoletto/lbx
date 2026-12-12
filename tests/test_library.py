@@ -2,7 +2,7 @@ import shutil
 
 import pytest
 
-from lbx.library import scan
+from lbx.library import LibraryValidationError, scan
 from lbx.util import LBXError, read_json, write_json
 from conftest import photo
 
@@ -143,6 +143,66 @@ def test_mixed_directories_rejected(library):
     photo(root / "trips/loose.jpg")
     with pytest.raises(LBXError, match="leaf album"):
         scan(root, credentials)
+
+
+def test_preflight_collects_errors_and_warnings_before_hashing(library, monkeypatch):
+    root, _, credentials = library
+    for directory in ("1900/Lettere e documenti", "1900/Lettere e documenti/nested", "2000/Trip"):
+        photo(root / directory / "loose.jpg")
+        photo(root / directory / "child/photo.jpg")
+    photo(root / "2001/Broken/photo.jpg")
+    (root / "2001/Broken/manifest.json").write_text("{broken", encoding="utf-8")
+    write_json(root / "2002/Restricted/manifest.json", {"visibility": "private", "access": []})
+    write_json(root / "2002/Restricted/child/manifest.json", {"sort_order": "invalid"})
+    photo(root / "2002/Restricted/child/photo.jpg")
+    write_json(root / "2003/Alias/manifest.json", {"aliases": ["north"]})
+    photo(root / "2003/Alias/photo.jpg")
+    write_json(root / "2004/Notes/manifest.json", {"media": {"missing.jpg": {"caption": "Absent"}}})
+    write_json(root / "2005/Cover/manifest.json", {"title_photo": "missing.jpg"})
+    (root / "notes.txt").write_text("Non-media file", encoding="utf-8")
+    cache = root / ".lbx/hash-cache.json"
+    cache.write_text('{"previous":"untouched"}\n', encoding="utf-8")
+    before = cache.read_bytes()
+
+    def must_not_hash(*args, **kwargs):
+        pytest.fail("Photo hashing started before the preflight passed")
+
+    monkeypatch.setattr("lbx.library.hashlib.file_digest", must_not_hash)
+    with pytest.raises(LibraryValidationError) as result:
+        scan(root, credentials)
+
+    message = str(result.value)
+    assert len(result.value.errors) == 8
+    assert len(result.value.warnings) == 2
+    for path in ("1900/Lettere e documenti", "1900/Lettere e documenti/nested", "2000/Trip",
+                 "2001/Broken/manifest.json", "2002/Restricted/manifest.json",
+                 "2002/Restricted/child/manifest.json", "2003/Alias/manifest.json", "2005/Cover/manifest.json"):
+        assert str(root / path) in message
+    assert "Warnings (do not block sync)" in message
+    assert str(root / "notes.txt") in message
+    assert "metadata refers to absent or filtered photos" in message
+    assert "Move loose photos" in message
+    assert "Any existing server gallery is unchanged" in message
+    assert cache.read_bytes() == before
+
+
+def test_scan_collects_media_read_errors(library, monkeypatch):
+    root, _, credentials = library
+    open_file = type(root).open
+
+    def denied(path, *args, **kwargs):
+        if path.name in ("fjord.jpg", "secret.jpg"):
+            raise PermissionError("Simulated unreadable photo")
+        return open_file(path, *args, **kwargs)
+
+    monkeypatch.setattr(type(root), "open", denied)
+    with pytest.raises(LibraryValidationError) as result:
+        scan(root, credentials)
+
+    assert len(result.value.errors) == 2
+    assert str(root / "trips/norway/fjord.jpg") in str(result.value)
+    assert str(root / "private/family/secret.jpg") in str(result.value)
+    assert not (root / ".lbx/hash-cache.json").exists()
 
 
 def test_duplicate_alias_rejected(library):

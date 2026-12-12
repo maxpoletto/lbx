@@ -100,19 +100,41 @@ explicit empty caption stays empty. A directory holds subdirectories or
 photographs, never both. An optional local `readme.md` supplies the description
 when the manifest omits it, including when there is no album manifest.
 
+Validate the entire archive before starting an upload:
+
+```sh
+./dev lbx doctor ./photos
+```
+
+Validation visits the whole tree and reports discovered errors and warnings together, including
+mixed directories found inside other mixed directories. A directory containing
+both photos and subdirectories is an error: move its loose photos into an album
+subdirectory, or move the nested albums out alongside their parent album.
+Errors block the entire sync; warnings such as unsupported files do not. A
+failed validation makes no server requests and leaves the published gallery
+unchanged. Metadata and hierarchy checks finish before photo hashing begins.
+Use `--verify-images` to also decode images and report corrupt sources together.
+
 Start the server in one terminal:
 
 ```sh
 ./dev lbx serve --data ./data --credentials ./photos.owner.json
 ```
 
+`--data` is a separate server directory for SQLite and uploaded image copies,
+not the master photo directory. The CLI rejects a server data directory inside
+an initialized master library. Before the first successful sync, the homepage
+shows "No library synced yet" rather than a missing-page error.
+If you previously used the photo directory for `--data`, check for the generated
+`lbx.sqlite3*` files and `objects/` directory there and move that server data out
+of the master tree.
+
 The server defaults to port **8001**. Pass `--port 9000` to choose another
 port; point the CLI at it with `--server http://127.0.0.1:9000`.
 
-Then validate and sync in another:
+Keep that server running, then sync in another terminal:
 
 ```sh
-./dev lbx doctor ./photos --verify-images
 ./dev lbx sync ./photos --dry-run
 ./dev lbx sync ./photos
 ```

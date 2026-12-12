@@ -89,3 +89,23 @@ def test_init_honors_alternate_credentials_path_without_replacing_default(tmp_pa
 
     assert default_credentials.read_text(encoding="utf-8") == "Keep the old credentials"
     assert read_json(alternate)["site_id"] == read_json(root / ".lbx/identity.json")["site_id"]
+
+
+@pytest.mark.parametrize("nested", [False, True])
+def test_serve_rejects_server_storage_inside_master(library, monkeypatch, capsys, nested):
+    root, credentials_path, _ = library
+    data = root / "server-data" if nested else root
+
+    def must_not_create_app(*args, **kwargs):
+        pytest.fail("Server wrote data inside the master library")
+
+    monkeypatch.setattr("lbx.web.create_app", must_not_create_app)
+    assert main(["serve", "--data", str(data), "--credentials", str(credentials_path)]) == 1
+
+    message = capsys.readouterr().err
+    assert "--data points inside the master photo library" in message
+    assert str(root) in message
+    assert "separate directory" in message
+    assert not (data / "lbx.sqlite3").exists()
+    if nested:
+        assert not data.exists()

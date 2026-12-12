@@ -16,6 +16,25 @@ ROOT_FIELDS = {"version", "name", "author", "url", "max_size"}
 ALBUM_FIELDS = {"aliases", "title_photo", "highlight_photo", "media"}
 
 
+class LibraryValidationError(LBXError):
+    def __init__(self, errors, warnings=(), hints=()):
+        self.errors = list(errors)
+        self.warnings = list(warnings)
+        summary = (f"Library validation failed: {len(self.errors)} error{'s' if len(self.errors) != 1 else ''}, "
+                   f"{len(self.warnings)} warning{'s' if len(self.warnings) != 1 else ''}.")
+        lines = [summary, "", "Errors (must be fixed):"]
+        lines.extend(f"  {index}. {error}" for index, error in enumerate(self.errors, 1))
+        if self.warnings:
+            lines.extend(("", "Warnings (do not block sync):"))
+            lines.extend(f"  - {warning}" for warning in self.warnings)
+        if hints:
+            lines.append("")
+            lines.extend(dict.fromkeys(hints))
+        lines.extend(("", "Sync is blocked until these errors are fixed. No files were uploaded or published.",
+                      "Any existing server gallery is unchanged. Fix the errors, then rerun lbx doctor."))
+        super().__init__("\n".join(lines))
+
+
 def localized(value, field):
     if isinstance(value, str):
         return
@@ -96,8 +115,9 @@ def scan(root, credentials, *, rehash=False, cache=True):
             or not isinstance(identity.get("secret"), str) or not re.fullmatch(r"[0-9a-f]{64}", identity["secret"])):
         raise LBXError("Invalid .lbx/identity.json; restore the original collection identity")
     cache_path = root / ".lbx/hash-cache.json"
-    old_cache = read_json(cache_path) if cache_path.exists() else {}
     new_cache, nodes, media, files, warnings = {}, [], [], {}, []
+    errors, hints, albums = [], [], []
+    site_manifest = {}
     aliases = {}
     keys = credentials.get("access", {})
     for label, value in keys.items():
@@ -105,28 +125,55 @@ def scan(root, credentials, *, rehash=False, cache=True):
             raise LBXError(f"Invalid access token for {label}")
 
     def walk(directory, parent=None):
+        nonlocal site_manifest
         relative = directory.relative_to(root).as_posix()
-        relative = "" if relative == "." else clean_path(relative)
-        entries = sorted(directory.iterdir())
+        relative = "" if relative == "." else relative
+        try:
+            clean_path(relative, empty=True)
+        except LBXError as exc:
+            errors.append(f"{directory}: {exc}")
+        try:
+            entries = sorted(directory.iterdir())
+        except OSError as exc:
+            errors.append(f"{directory}: cannot read directory: {exc}")
+            return
         entries = [p for p in entries if not p.name.startswith(".")]
-        if any(p.is_symlink() for p in entries):
-            raise LBXError(f"{directory}: symlinks are not supported")
+        links = {p for p in entries if p.is_symlink()}
+        errors.extend(f"{link}: symlinks are not supported" for link in sorted(links))
+        entries = [p for p in entries if p not in links]
         directories = [p for p in entries if p.is_dir()]
         photos = [p for p in entries if p.is_file() and p.suffix.lower() in EXTENSIONS]
-        if directories and photos or not relative and photos:
-            raise LBXError(f"{directory}: put photos in leaf album directories")
+        if directories and photos:
+            errors.append(f"{directory}: contains both photos ({len(photos)}) and subdirectories "
+                          f"({len(directories)}); photos belong only in leaf album directories.")
+        elif not relative and photos:
+            errors.append(f"{directory}: the library root contains photos ({len(photos)}); "
+                          "photos belong only in leaf album directories below the root.")
+        if photos and (directories or not relative):
+            hints.append("LBX folders hold subdirectories; albums hold photos. Move loose photos into "
+                         "an album subdirectory, or move nested albums out alongside the photo album. "
+                         "Both arrangements preserve the clean hierarchy.")
         album = bool(relative) and not directories
         manifest_path = directory / "manifest.json"
-        if not manifest_path.is_file() and not relative:
-            raise LBXError(f"{manifest_path} is required")
-        manifest = read_json(manifest_path) if manifest_path.exists() else {}
-        try:
-            validate_manifest(manifest, root=not relative, album=album)
-        except LBXError as exc:
-            raise LBXError(f"{manifest_path}: {exc}") from exc
+        manifest = {}
+        if not relative and manifest_path not in links and not manifest_path.is_file():
+            errors.append(f"{manifest_path} is required")
+        elif manifest_path not in links and manifest_path.exists():
+            try:
+                manifest = read_json(manifest_path)
+            except LBXError as exc:
+                errors.append(str(exc))
+            else:
+                try:
+                    validate_manifest(manifest, root=not relative, album=album)
+                except LBXError as exc:
+                    errors.append(f"{manifest_path}: {exc}")
+                    manifest = {}
+        if not relative:
+            site_manifest = manifest
         unknown_labels = set(manifest.get("access", [])) - keys.keys()
         if unknown_labels:
-            raise LBXError(f"{manifest_path}: unknown access labels: {', '.join(sorted(unknown_labels))}")
+            errors.append(f"{manifest_path}: unknown access labels: {', '.join(sorted(unknown_labels))}")
         filters = manifest.get("filter", []) + (parent["filters"] if parent else ["include:*"])
         tags = sorted(set(manifest.get("tags", [])) | set(parent["tags"] if parent else []))
         acl = list(parent["acl"]) if parent else []
@@ -134,10 +181,13 @@ def scan(root, credentials, *, rehash=False, cache=True):
             acl.append(sorted(set(manifest["access"])))
         description = manifest.get("description", "")
         readme = directory / "readme.md"
-        if readme.is_file() and not description:
-            if readme.stat().st_size > 1024 * 1024:
-                raise LBXError(f"{readme} exceeds 1 MiB")
-            description = readme.read_text(encoding="utf-8")
+        if readme not in links and readme.is_file() and not description:
+            try:
+                if readme.stat().st_size > 1024 * 1024:
+                    raise LBXError(f"{readme} exceeds 1 MiB")
+                description = readme.read_text(encoding="utf-8")
+            except (OSError, UnicodeError, LBXError) as exc:
+                errors.append(f"{readme}: cannot read description: {exc}")
         node = {
             "path": relative, "parent": parent["path"] if parent else None,
             "kind": "album" if album else "folder",
@@ -153,11 +203,17 @@ def scan(root, credentials, *, rehash=False, cache=True):
         inherited = dict(node, filters=filters)
         for alias in node["aliases"]:
             if alias in aliases:
-                raise LBXError(f"Duplicate alias {alias!r} in {relative} and {aliases[alias]}")
-            aliases[alias] = relative
-        included = set()
+                errors.append(f"{manifest_path}: Duplicate alias {alias!r}; also declared in "
+                              f"{root / aliases[alias] / 'manifest.json'}")
+            else:
+                aliases[alias] = relative
+        included, selected = set(), []
         for photo in photos:
-            clean_path(photo.name)
+            try:
+                clean_path(photo.name)
+            except LBXError as exc:
+                errors.append(f"{photo}: {exc}")
+                continue
             include = False
             for rule in filters:
                 action, pattern = rule.split(":", 1)
@@ -167,45 +223,63 @@ def scan(root, credentials, *, rehash=False, cache=True):
             if not include:
                 continue
             included.add(photo.name)
-            source_path = photo.relative_to(root).as_posix()
-            stat = photo.stat()
-            stamp = [stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns]
-            previous = old_cache.get(source_path, {})
-            if not rehash and previous.get("stamp") == stamp:
-                source_hash = previous["hash"]
-            else:
-                with photo.open("rb") as stream:
-                    source_hash = hashlib.file_digest(stream, "sha256").hexdigest()
-                after = photo.stat()
-                if stamp != [after.st_size, after.st_mtime_ns, after.st_ctime_ns]:
-                    raise LBXError(f"{photo} changed while scanning; retry sync")
-            new_cache[source_path] = {"stamp": stamp, "hash": source_hash}
-            fields = manifest.get("media", {}).get(photo.name, {})
-            media.append({
-                "album": relative, "filename": photo.name, "source_hash": source_hash,
-                "mtime": stat.st_mtime, "title": fields.get("title", photo.stem),
-                "caption": fields.get("caption", photo.stem),
-                "tags": sorted(set(tags) | set(fields.get("tags", []))),
-            })
-            files[source_hash] = photo
+            selected.append(photo)
         if node["title_photo"] and node["title_photo"] not in included:
-            raise LBXError(f"{manifest_path}: title_photo must name an included photo")
+            errors.append(f"{manifest_path}: title_photo must name an included photo")
         if set(manifest.get("media", {})) - included:
-            warnings.append(f"{relative}: metadata refers to absent or filtered photos")
+            warnings.append(f"{directory}: metadata refers to absent or filtered photos")
         for entry in entries:
             if entry.is_file() and entry not in photos and entry.name not in ("manifest.json", "readme.md"):
-                warnings.append(f"Ignored unsupported file: {entry.relative_to(root)}")
+                warnings.append(f"Ignored unsupported file: {entry}")
+        if album:
+            albums.append((node, selected, manifest.get("media", {})))
+        # Continue into mixed directories and past invalid manifests to find
+        # independent problems. Nothing discovered here is published on errors.
         for child in directories:
             walk(child, inherited)
 
     walk(root)
     paths = {n["path"] for n in nodes}
-    for alias in aliases.keys() & paths:
+    for alias in sorted(aliases.keys() & paths):
         warnings.append(f"Alias {alias!r} is shadowed by a real path")
-    root_manifest = read_json(root / "manifest.json")
+    if errors:
+        raise LibraryValidationError(errors, warnings, hints)
+
+    # Hashing can be expensive for a large archive. Complete the full metadata
+    # and hierarchy preflight first, then inspect source bytes only if it passed.
+    old_cache = read_json(cache_path) if cache_path.exists() else {}
+    for node, photos, fields_by_name in albums:
+        for photo in photos:
+            source_path = photo.relative_to(root).as_posix()
+            try:
+                stat = photo.stat()
+                stamp = [stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns]
+                previous = old_cache.get(source_path, {})
+                if not rehash and previous.get("stamp") == stamp:
+                    source_hash = previous["hash"]
+                else:
+                    with photo.open("rb") as stream:
+                        source_hash = hashlib.file_digest(stream, "sha256").hexdigest()
+                    after = photo.stat()
+                    if stamp != [after.st_size, after.st_mtime_ns, after.st_ctime_ns]:
+                        raise LBXError("file changed while scanning; retry sync")
+            except (OSError, LBXError) as exc:
+                errors.append(f"{photo}: cannot read media: {exc}")
+                continue
+            new_cache[source_path] = {"stamp": stamp, "hash": source_hash}
+            fields = fields_by_name.get(photo.name, {})
+            media.append({
+                "album": node["path"], "filename": photo.name, "source_hash": source_hash,
+                "mtime": stat.st_mtime, "title": fields.get("title", photo.stem),
+                "caption": fields.get("caption", photo.stem),
+                "tags": sorted(set(node["tags"]) | set(fields.get("tags", []))),
+            })
+            files[source_hash] = photo
+    if errors:
+        raise LibraryValidationError(errors, warnings)
     snapshot = {
         "identity": identity,
-        "site": {key: root_manifest.get(key, default) for key, default in
+        "site": {key: site_manifest.get(key, default) for key, default in
                  (("name", "LBX"), ("author", ""), ("url", ""), ("max_size", 0))},
         "nodes": nodes, "media": media,
         "access": [{"label": label, "token_hash": hashlib.sha256(value["token"].encode()).hexdigest(),

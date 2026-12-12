@@ -166,3 +166,50 @@ def test_remote_http_requires_explicit_opt_in():
         Client("http://example.test", "secret")
     Client("https://example.test", "secret")
     Client("http://127.0.0.1:8001", "secret")
+
+
+@pytest.mark.parametrize("arguments", [("doctor",), ("sync",), ("sync", "--dry-run"), ("sync", "--prune")])
+def test_invalid_tree_reports_all_problems_without_server_calls(library, deployed, monkeypatch, capsys, arguments):
+    from lbx.cli import Client
+
+    root, _, _ = library
+    app, repo, _ = deployed
+    cache = root / ".lbx/hash-cache.json"
+    before = cache.read_bytes()
+    for name in ("mixed-one", "mixed-two"):
+        photo(root / name / "loose.jpg")
+        photo(root / name / "sub/photo.jpg")
+    (root / "ignored.raw").write_bytes(b"unsupported file")
+
+    def must_not_request(*args, **kwargs):
+        pytest.fail("Invalid library caused a server request")
+
+    monkeypatch.setattr(Client, "request", must_not_request)
+    assert main([arguments[0], str(root), *arguments[1:]]) == 1
+
+    error = capsys.readouterr().err
+    assert "2 errors, 1 warning" in error
+    assert str(root / "mixed-one") in error
+    assert str(root / "mixed-two") in error
+    assert str(root / "ignored.raw") in error
+    assert "No files were uploaded or published" in error
+    assert repo.state()["revision"] == 1
+    assert app.test_client().get("/trips/norway").status_code == 200
+    assert cache.read_bytes() == before
+
+
+def test_doctor_verify_images_collects_all_corrupt_sources(library, capsys):
+    root, _, _ = library
+    album = root / "corrupt"
+    album.mkdir()
+    (album / "bad-one.jpg").write_bytes(b"not an image")
+    (album / "bad-two.png").write_bytes(b"also not an image")
+    (album / "notes.txt").write_text("Not a photo", encoding="utf-8")
+
+    assert main(["doctor", str(root), "--verify-images"]) == 1
+
+    error = capsys.readouterr().err
+    assert "2 errors, 1 warning" in error
+    assert str(album / "bad-one.jpg") in error
+    assert str(album / "bad-two.png") in error
+    assert str(album / "notes.txt") in error

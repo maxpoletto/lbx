@@ -191,3 +191,44 @@ def test_manifestless_album_keeps_private_ancestor_access(deployed, library):
     client.get("/private/family?key=" + credentials["access"]["outer"]["token"])
     assert client.get("/private/family").status_code == 200
     assert client.get("/_/m/" + token).status_code == 200
+
+
+def test_unsynced_home_explains_setup_then_displays_synced_library(library, tmp_path):
+    from lbx.web import create_app
+
+    root, _, credentials = library
+    app = create_app(tmp_path / "fresh-server", api_key="owner-" + "x" * 40)
+    client = app.test_client()
+    home = client.get("/")
+    assert home.status_code == 200
+    assert b"No library synced yet" in home.data
+    assert b"successful sync" in home.data
+    assert str(tmp_path).encode() not in home.data
+    assert client.get("/missing").status_code == 404
+
+    repo = app.extensions["lbx"]
+    snapshot, files, _ = scan(root, credentials)
+    for source_hash, path in files.items():
+        repo.upload(source_hash, io.BytesIO(path.read_bytes()), path.stat().st_size)
+    repo.commit(snapshot, 0)
+    home = client.get("/")
+    assert home.status_code == 200
+    assert b"No library synced yet" not in home.data
+    assert b"Our photographs" in home.data
+
+
+def test_synced_empty_library_is_not_an_unsynced_server(tmp_path):
+    from lbx.cli import initialize
+    from lbx.util import read_json
+    from lbx.web import create_app
+
+    root = tmp_path / "empty-library"
+    credentials_path = initialize(root)
+    snapshot, _, _ = scan(root, read_json(credentials_path))
+    app = create_app(tmp_path / "server", api_key="owner-" + "x" * 40)
+    app.extensions["lbx"].commit(snapshot, 0)
+
+    home = app.test_client().get("/")
+    assert home.status_code == 200
+    assert b"No library synced yet" not in home.data
+    assert b"No albums yet" in home.data

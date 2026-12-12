@@ -264,6 +264,8 @@ def create_app(data_dir=None, api_key=None, storage=None):
         with repository.connect() as db:
             selected = ""
             node = db.execute("SELECT * FROM nodes WHERE path=?", (path,)).fetchone()
+            if not path and not node and repository.state()["synced_at"] is None:
+                return render_template("setup.html", site={"name": "LBX"})
             if not node:
                 alias = db.execute("SELECT path FROM aliases WHERE alias=?", (path,)).fetchone()
                 if alias:

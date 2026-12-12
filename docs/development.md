@@ -33,10 +33,10 @@ Templates and static assets ship in the Python package.
 
 The pytest suite uses isolated temporary libraries and SQLite databases. It
 exercises initialization with existing configuration, protected credentials,
-optional album manifests, filename defaults, inheritance/validation,
-upload failures, deduplication,
-stable identity after rebuilding, transaction/revision checks, deletion previews,
-the sync CLI, safe Markdown, nested privacy and revocation, variants/EXIF,
+optional album manifests, filename defaults, inheritance/validation, upload
+failures, deduplication, stable identity after rebuilding, transaction/revision
+checks, deletion previews, batched preflight diagnostics before hashing/upload,
+the sync CLI, empty-server setup, safe Markdown, nested privacy and revocation, variants/EXIF,
 FTS updates, aliases, pagination, backups, and storage contracts. The optional
 S3 test uses a fake SDK client, with no cloud credentials or network calls.
 
@@ -61,7 +61,7 @@ for a server with a supported local disk; the Docker image selects it. Test
 databases under `/tmp` can exercise either mode. No tests need private user
 photos, AWS credentials, or externally hosted demo images.
 
-The completed prototype was checked with Python 3.14: all 62 pytest cases pass,
+The completed prototype was checked with Python 3.14: all 73 pytest cases pass,
 including simulated macOS/Linux launcher paths. The gallery/database checks also
 pass with both rollback and WAL journals. Desktop/mobile browser interactions, actual
 HTTP upload/commit/retry, and an installed wheel with the offline demo also pass.

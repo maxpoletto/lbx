@@ -66,7 +66,14 @@ optional, and album manifests can omit the title. Without local metadata,
 an album has its exact directory name as the title, no description, and no
 additional tags. Parent tags, visibility/access requirements, enabled state,
 filtering, and sorting still apply. Dotfiles/directories are ignored; visible
-symlinks are rejected. The top
+symlinks are rejected. Validation still visits safe children of mixed directories
+and siblings of invalid manifests, collecting independent errors and warnings
+into one report. A failed preflight returns no partial projection and does not
+hash photos, write the hash cache, or contact the server. The report identifies
+each path, distinguishes blocking errors from warnings, and gives hierarchy
+repair guidance. Photo-read errors and optional image-decode errors are also
+collected together within their respective phases. Unsafe/unreadable branches
+are reported without being followed. The top
 `_` namespace and root `robots.txt` are reserved. Unknown manifest fields fail
 validation so a misspelled privacy field cannot quietly become public.
 
@@ -196,6 +203,14 @@ stale master, `--prune` really does remove server references absent locally;
 use the preview. No subtree-sync ambiguity exists because only full-library
 sync is supported. Key management edits credentials locally; its server effect
 begins at the next explicit sync.
+
+Start the server before running sync. `serve --data` selects the server's
+SQLite/object storage directory; it does not import a master tree and must stay
+outside that tree. A fresh server has no published root until its first commit,
+so its homepage shows an explicit setup state instead of 404. Failed validation
+leaves an existing server projection unchanged. The server and master directory
+need not be on the same machine; the CLI sends the complete validated snapshot
+and missing source bytes over the owner API.
 
 ## Storage, image pipeline, and operating limits
 

@@ -10,7 +10,7 @@ from urllib.parse import urlencode, urlparse
 from urllib.request import Request, urlopen
 
 from .db import Repository
-from .library import scan, validate_manifest
+from .library import LibraryValidationError, scan, validate_manifest
 from .storage import storage_from_environment
 from .util import LBXError, canonical, new_identity, read_json, write_json
 
@@ -98,7 +98,7 @@ def sync_library(args):
     credentials = owner_credentials(args)
     snapshot, files, warnings = scan(args.root, credentials, rehash=args.rehash, cache=not args.dry_run)
     for warning in warnings:
-        print(f"Note: {warning}")
+        print(f"Warning: {warning}")
     client = client_for(args, credentials)
     plan = client.request("POST", "sync/negotiate", snapshot)
     print(f"{plan['albums']} albums · {plan['photos']} photographs · {len(plan['missing'])} source uploads")
@@ -131,7 +131,16 @@ def serve(args):
         raise LBXError("Set LBX_API_KEY or pass --credentials to enable owner sync")
     if len(token) < 32:
         raise LBXError("Use an owner API key of at least 32 characters")
+    data_dir = args.data.resolve()
+    for parent in (data_dir, *data_dir.parents):
+        if (parent / ".lbx/identity.json").is_file() and (parent / "manifest.json").is_file():
+            raise LBXError(f"--data points inside the master photo library: {parent}\n"
+                           "It stores the server database and uploaded copies; it does not select photos to serve.\n"
+                           "Choose a separate directory outside the photo tree, then sync to the running server.")
     app = create_app(args.data, api_key=token)
+    if app.extensions["lbx"].state()["synced_at"] is None:
+        print("No library has been synced to this server yet. Keep it running, then run "
+              "lbx sync <master-library> in another terminal.", flush=True)
     app.run(host=args.host, port=args.port, threaded=True, use_reloader=False, debug=False)
 
 
@@ -168,7 +177,8 @@ def parser():
     remote_arguments(status)
 
     server = commands.add_parser("serve", help="Run the local development server")
-    server.add_argument("--data", type=Path, default=Path("data"))
+    server.add_argument("--data", type=Path, default=Path("data"),
+                        help="Server database and object directory, outside the master photo tree")
     server.add_argument("--credentials", type=Path, default=os.getenv("LBX_CREDENTIALS"))
     server.add_argument("--host", default="127.0.0.1")
     server.add_argument("--port", default=DEFAULT_PORT, type=int, help="Listen on this port (default: %(default)s)")
@@ -206,18 +216,27 @@ def main(argv=None):
     try:
         if args.command == "init":
             path = initialize(args.root, name=args.name, author=args.author, credentials=args.credentials)
-            print(f"Library initialized: {args.root}\nOwner credentials: {path}\nAdd album directories with photographs, then run lbx sync.")
+            print(f"Library initialized: {args.root}\nOwner credentials: {path}\n"
+                  "Run lbx doctor on the library to check its layout.\n"
+                  "Start lbx serve with a separate --data directory outside the photo tree, "
+                  "then run lbx sync in another terminal.")
         elif args.command == "sync":
             sync_library(args)
         elif args.command == "doctor":
             snapshot, files, warnings = scan(args.root, owner_credentials(args), rehash=True)
             if args.verify_images:
                 from .images import inspect_image
+                errors = []
                 for photo in files.values():
-                    with photo.open("rb") as stream:
-                        inspect_image(stream)
+                    try:
+                        with photo.open("rb") as stream:
+                            inspect_image(stream)
+                    except (LBXError, OSError) as exc:
+                        errors.append(f"{photo}: {exc}")
+                if errors:
+                    raise LibraryValidationError(errors, warnings)
             for warning in warnings:
-                print(f"Note: {warning}")
+                print(f"Warning: {warning}")
             print(f"Library valid: {len(snapshot['nodes'])} directories, {len(snapshot['media'])} photographs, {len(files)} unique sources.")
         elif args.command == "status":
             print(json.dumps(client_for(args, owner_credentials(args)).request("GET", "status"), indent=2))
