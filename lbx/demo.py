@@ -1,5 +1,6 @@
 """A self-contained demo; viewing and reseeding it never contacts an image service."""
 
+import io
 import os
 import secrets
 import shutil
@@ -7,6 +8,7 @@ from pathlib import Path
 
 from .cli import initialize
 from .db import Repository
+from .images import display_upload
 from .library import scan
 from .storage import FilesystemStorage
 from .util import read_json, write_json
@@ -71,7 +73,13 @@ def prepare_demo(directory, *, server=None):
     repository = Repository(directory / "server", FilesystemStorage(directory / "server/objects"))
     plan = repository.plan(snapshot)
     for source_hash in plan["missing"]:
-        with files[source_hash].open("rb") as stream:
-            repository.upload(source_hash, stream, files[source_hash].stat().st_size)
+        path = files[source_hash]
+        if plan["upload_mode"] == "display":
+            bound = snapshot["site"]["max_size"]
+            sha, data = display_upload(path, source_hash, bound)
+            repository.upload(sha, io.BytesIO(data), len(data), master_hash=source_hash, display_size=bound)
+        else:
+            with path.open("rb") as stream:
+                repository.upload(source_hash, stream, path.stat().st_size)
     repository.commit(snapshot, plan["revision"])
     return credentials_path

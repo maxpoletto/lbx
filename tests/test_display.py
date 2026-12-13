@@ -1,11 +1,16 @@
 import hashlib
 import io
+import json
+import shutil
 
 import pytest
 from PIL import Image
 
-from lbx.images import display_copy, inspect_image, source_key
-from lbx.util import LBXError
+from lbx.cli import Client, main
+from lbx.images import display_copy, display_upload, inspect_image, source_key
+from lbx.library import scan
+from lbx.util import LBXError, read_json, write_json
+from lbx.web import create_app
 
 
 def sample_master(path):
@@ -75,3 +80,108 @@ def test_server_rejects_invalid_upload_policy(deployed, mode, cap):
     snapshot["site"].update(upload_mode=mode, max_size=cap)
     with pytest.raises(LBXError, match="upload_mode|max_size"):
         repo.plan(snapshot)
+
+
+def set_mode(root, bound=300, mode="display"):
+    path = root / "manifest.json"
+    write_json(path, {**read_json(path), "upload_mode": mode, "max_size": bound})
+
+
+def test_client_display_sync_and_retry(library, tmp_path, monkeypatch, capsys):
+    root, _, credentials = library
+    set_mode(root)
+    album = root / "trips/norway"
+    path = album / "mountain.jpg"
+    sample_master(path)
+    before = path.read_bytes()
+    shutil.copyfile(path, album / "duplicate.jpg")
+    app = create_app(tmp_path / "server", api_key=credentials["api_key"])
+    repo = app.extensions["lbx"]
+    client = app.test_client()
+    uploads = []
+
+    def request(self, method, endpoint, value=None, *, raw=None):
+        if method == "PUT":
+            assert raw != before
+            with Image.open(io.BytesIO(raw)) as image:
+                assert image.format == "JPEG" and max(image.size) <= read_json(root / "manifest.json")["max_size"]
+            uploads.append(raw)
+        response = client.open("/_/api/v1/" + endpoint, method=method, json=value, data=raw,
+                               headers={"Authorization": "Bearer " + self.api_key})
+        assert response.status_code < 400, response.json
+        return response.json
+
+    monkeypatch.setattr(Client, "request", request)
+    sync = ["sync", str(root), "--no-progress"]
+    assert main([*sync, "--dry-run"]) == 0
+    preview = capsys.readouterr().out
+    assert "Display JPEGs to upload" in preview and uploads == []
+    assert not (root / ".lbx/hash-cache.json").exists()
+    assert repo.state()["revision"] == 0
+    assert main(sync) == 0
+    assert len(uploads) == 3
+    assert f"({sum(map(len, uploads)):,} bytes)" in preview
+    assert path.read_bytes() == before
+    with repo.connect() as db:
+        record = db.execute("SELECT m.caption,s.* FROM media m JOIN sources s ON s.hash=m.source_hash "
+                            "WHERE m.filename='mountain.jpg'").fetchone()
+    metadata = json.loads(record["metadata"])
+    assert metadata["width"] == 200 and metadata["height"] == 300
+    assert metadata["camera"] == "Mountain camera"
+    assert "Gross" in json.loads(record["caption"])
+    assert not repo.storage.exists(source_key(hashlib.sha256(before).hexdigest()))
+    assert b"mountain.jpg" in client.get("/_/search?q=mountain").data
+    response = client.get(f"/_/m/{record['public_id']}?size=original&download=1")
+    with Image.open(io.BytesIO(response.data)) as image:
+        assert image.size == (200, 300) and not image.getexif()
+    assert main(["status", str(root)]) == 0
+    assert '"upload_mode": "display"' in capsys.readouterr().out
+
+    # A warm sync, even after a rename, doesn't render or transmit the JPEG again.
+    with monkeypatch.context() as mp:
+        mp.setattr("lbx.cli.display_upload", lambda *_: pytest.fail("Re-encoded a known source"))
+        assert main(sync) == 0
+        assert repo.state()["revision"] == 1
+        path.rename(album / "renamed.jpg")
+        assert main([*sync, "--prune"]) == 0
+        assert len(uploads) == 3
+    set_mode(root, 900)
+    assert main(sync) == 0
+    assert len(uploads) == 6
+    assert max(inspect_image(io.BytesIO(data))["height"] for data in uploads[3:]) == 900
+    set_mode(root, 300)
+    assert main(sync) == 0
+    assert len(uploads) == 6
+
+
+def test_display_mode_fails_closed_on_an_older_server(library, monkeypatch, capsys):
+    root, _, _ = library
+    set_mode(root)
+
+    def request(self, method, endpoint, value=None, *, raw=None):
+        assert endpoint == "sync/negotiate"
+        return {"missing": []}
+
+    monkeypatch.setattr(Client, "request", request)
+    assert main(["sync", str(root)]) == 1
+    assert "does not support display" in capsys.readouterr().err
+
+
+def test_display_policy_is_root_only_and_requires_a_cap(library):
+    root, _, credentials = library
+    set_mode(root, 0)
+    with pytest.raises(LBXError, match="positive max_size"):
+        scan(root, credentials)
+    set_mode(root, 2400, "typo")
+    with pytest.raises(LBXError, match="upload_mode"):
+        scan(root, credentials)
+    set_mode(root, 2400)
+    write_json(root / "trips/manifest.json", {"upload_mode": "original"})
+    with pytest.raises(LBXError, match="root manifest"):
+        scan(root, credentials)
+
+
+def test_master_change_cannot_poison_the_mapping(library):
+    root, _, _ = library
+    with pytest.raises(LBXError, match="changed after scanning"):
+        display_upload(root / "trips/norway/fjord.jpg", "0" * 64, 480)

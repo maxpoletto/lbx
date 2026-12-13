@@ -205,8 +205,10 @@ class Repository:
         # Pruning removes references only. A lost object with a surviving row
         # will be replaced, so don't count it in both retained and new bytes.
         retained = sum(known.values()) - sum(known.get(h, 0) for h in absent)
+        previous = json.loads(state["site"])
         return {
             "upload_mode": mode,
+            "mode_changed": bool(state["revision"]) and previous.get("upload_mode", "original") != mode,
             "revision": state["revision"], "unchanged": not missing and state["snapshot_hash"] == digest(snapshot),
             "missing": missing, "retained_source_bytes": retained, "add": len(local.keys() - remote.keys()),
             "update": sum(remote[k] != local[k] for k in local.keys() & remote.keys()),

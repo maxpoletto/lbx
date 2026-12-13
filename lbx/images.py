@@ -1,3 +1,4 @@
+import hashlib
 import io
 import warnings
 from contextlib import contextmanager
@@ -104,6 +105,21 @@ def display_copy(stream, bound):
             output = io.BytesIO()
             image.save(output, format="JPEG", quality=92, exif=selected)
             return output.getvalue()
+
+
+def display_upload(path, master_hash, bound):
+    # The server can verify the JPEG but cannot check the master it never sees.
+    before = path.stat()
+    with path.open("rb") as stream:
+        if hashlib.file_digest(stream, "sha256").hexdigest() != master_hash:
+            raise LBXError("Master changed after scanning, retry sync")
+        stream.seek(0)
+        data = display_copy(stream, bound)
+    if path.stat().st_ctime_ns != before.st_ctime_ns:
+        raise LBXError("Master changed during conversion, retry sync")
+    if len(data) > MAX_UPLOAD_BYTES:
+        raise LBXError("Display JPEG exceeds the 128 MiB upload limit")
+    return hashlib.sha256(data).hexdigest(), data
 
 
 def encode_variant(image, fmt):

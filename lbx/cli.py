@@ -10,7 +10,7 @@ from urllib.parse import urlencode, urlparse
 from urllib.request import Request, urlopen
 
 from .db import Repository
-from .images import MAX_UPLOAD_BYTES
+from .images import MAX_UPLOAD_BYTES, display_upload
 from .library import LibraryValidationError, scan, validate_manifest
 from .progress import ProgressDisplay, ProgressEvent, byte_size
 from .storage import storage_from_environment
@@ -102,6 +102,42 @@ def sync_library(args):
     print(result)
 
 
+def upload_size(uploads, display_size, dry_run, progress):
+    if display_size is None:
+        total = 0
+        for _, photo in uploads:
+            size = photo.stat().st_size
+            if not dry_run and size > MAX_UPLOAD_BYTES:
+                raise LBXError(f"{photo} exceeds the 128 MiB upload limit")
+            total += size
+        return total
+    # A real sync encodes each missing JPEG once, just before its PUT.
+    if not dry_run:
+        return None
+    total = 0
+    for index, (master, photo) in enumerate(uploads):
+        progress(ProgressEvent("Sizing JPEGs", index, len(uploads), detail=photo.name))
+        try:
+            _, payload = display_upload(photo, master, display_size)
+            total += len(payload)
+        except (LBXError, OSError) as exc:
+            raise LBXError(f"{photo}: {exc}") from exc
+    if uploads:
+        progress(ProgressEvent("Sizing JPEGs", len(uploads), len(uploads), finished=True))
+    return total
+
+
+def put_source(client, master, photo, display_size):
+    if display_size is None:
+        payload = photo.read_bytes()
+        endpoint = "sources/" + master
+    else:
+        sha, payload = display_upload(photo, master, display_size)
+        endpoint = f"sources/{sha}?master={master}&max_size={display_size}"
+    client.request("PUT", endpoint, raw=payload)
+    return len(payload)
+
+
 def _sync_library(args, progress):
     credentials = owner_credentials(args)
     snapshot, files, warnings = scan(args.root, credentials, rehash=args.rehash, cache=not args.dry_run,
@@ -117,41 +153,52 @@ def _sync_library(args, progress):
     client = client_for(args, credentials)
     progress.message("Checking server inventory...")
     plan = client.request("POST", "sync/negotiate", snapshot)
+    display = snapshot["site"].get("upload_mode") == "display"
+    bound = snapshot["site"]["max_size"] if display else None
+    if display and plan.get("upload_mode") != "display":
+        raise LBXError("The server does not support display uploads. Upgrade it before syncing.")
+    if plan.get("mode_changed"):
+        progress.clear()
+        print(f"Switching to {plan['upload_mode']} uploads. Previous uploads stay on the server even with --prune.",
+              file=sys.stderr)
     removals = plan["remove"] or plan["remove_nodes"]
-    uploads = [(h, files[h], files[h].stat().st_size) for h in plan["missing"]]
-    total_bytes = sum(size for _, _, size in uploads)
+    uploads = [(h, files[h]) for h in plan["missing"]]
+    total_bytes = upload_size(uploads, bound, args.dry_run, progress)
     if args.verbose or args.dry_run or removals:
         progress.clear()
         print(f"{plan['albums']} albums · {plan['photos']} photographs · {len(plan['missing'])} source uploads")
         print(f"+{plan['add']} new · {plan['update']} changed files · -{plan['remove']} photographs / -{plan['remove_nodes']} directories")
-        print(f"Originals to upload: {byte_size(total_bytes)} ({total_bytes:,} bytes)")
-        if "retained_source_bytes" in plan:
+        if display:
+            print(f"Display uploads: JPEG, longest edge up to {bound} px. Full originals stay local.")
+        if total_bytes is not None:
+            kind = "Display JPEGs" if display else "Originals"
+            print(f"{kind} to upload: {byte_size(total_bytes)} ({total_bytes:,} bytes)")
+        if total_bytes is not None and "retained_source_bytes" in plan:
             projected = plan["retained_source_bytes"] + total_bytes
-            print(f"Server originals after sync: {byte_size(projected)} ({projected:,} bytes)")
+            kind = "sources" if display or plan.get("mode_changed") else "originals"
+            print(f"Server {kind} after sync: {byte_size(projected)} ({projected:,} bytes)")
     if args.dry_run:
         return "Dry run: the server was not changed."
     if removals and not args.prune:
         raise LBXError("Content would be removed. Review --dry-run, then use --prune to apply deletions")
     if plan["unchanged"]:
         return f"Already up to date (revision {plan['revision']})."
-    for _, photo, size in uploads:
-        if size > MAX_UPLOAD_BYTES:
-            raise LBXError(f"{photo} exceeds the 128 MiB upload limit")
     sent_bytes = 0
-    for index, (source_hash, photo, size) in enumerate(uploads):
+    for index, (master, photo) in enumerate(uploads):
         if args.verbose:
             progress.clear()
             print(f"Uploading {photo}", file=sys.stderr)
         progress(ProgressEvent("Uploading", index, len(uploads), sent_bytes, total_bytes,
                                detail="" if args.verbose else photo.name))
         try:
-            client.request("PUT", "sources/" + source_hash, raw=photo.read_bytes())
+            sent_bytes += put_source(client, master, photo, bound)
         except (LBXError, OSError) as exc:
             raise LBXError(f"{photo}: upload failed: {exc}") from exc
-        sent_bytes += size
     if uploads:
         progress(ProgressEvent("Uploading", len(uploads), len(uploads), sent_bytes, total_bytes,
                                finished=True))
+        if display and args.verbose:
+            print(f"Uploaded display JPEGs: {byte_size(sent_bytes)} ({sent_bytes:,} bytes)")
     progress.message("Publishing metadata...")
     result = client.request("POST", "sync/commit", {"snapshot": snapshot, "revision": plan["revision"], "prune": args.prune})
     return f"Synced. Server revision {result['revision']}."

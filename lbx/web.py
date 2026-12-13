@@ -105,11 +105,13 @@ def create_app(data_dir=None, api_key=None, storage=None):
     @owner
     def status():
         state = repository.state()
+        site = json.loads(state["site"])
         with repository.connect() as db:
             albums = db.execute("SELECT count(*) FROM nodes WHERE kind='album'").fetchone()[0]
             photos = db.execute("SELECT count(*) FROM media").fetchone()[0]
             sources = db.execute("SELECT count(*),coalesce(sum(byte_size),0) FROM sources").fetchone()
         return jsonify(revision=state["revision"], synced_at=state["synced_at"], albums=albums,
+                       upload_mode=site.get("upload_mode", "original"), max_size=site.get("max_size", 0),
                        photos=photos, sources=sources[0], source_bytes=sources[1])
 
     @app.post("/_/api/v1/sync/negotiate")

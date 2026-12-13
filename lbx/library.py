@@ -15,10 +15,10 @@ EXTENSIONS = {".jpg", ".jpeg", ".png", ".webp", ".tif", ".tiff"}
 SORTS = {"name", "name:rev", "taken", "taken:rev", "mtime", "mtime:rev"}
 GRID_DEFAULTS = {"thumbnail_shape": "original", "thumbnail_size": 320,
                  "show_captions": True, "show_photo_numbers": True}
-FIELDS = {"version", "name", "author", "url", "max_size", "title", "description", "enabled",
+ROOT_FIELDS = {"version", "name", "author", "url", "max_size", "upload_mode"}
+FIELDS = {*ROOT_FIELDS, "title", "description", "enabled",
           "visibility", "access", "tags", "sort_order", "filter", "aliases", "title_photo",
           "highlight_photo", "media", *GRID_DEFAULTS}
-ROOT_FIELDS = {"version", "name", "author", "url", "max_size"}
 ALBUM_FIELDS = {"aliases", "title_photo", "highlight_photo", "media"}
 
 
@@ -316,6 +316,8 @@ def inventory(root, credentials, *, progress=None):
         raise LibraryValidationError(errors, warnings, hints)
     site = {key: site_manifest.get(key, default) for key, default in
             (("name", "LBX"), ("author", ""), ("url", ""), ("max_size", 0))}
+    if site_manifest.get("upload_mode") == "display":
+        site["upload_mode"] = "display"
     return Inventory(root, identity, site, nodes, albums, warnings)
 
 
