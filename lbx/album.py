@@ -251,7 +251,16 @@ def edit_site_details(data):
 
 def edit_library_defaults(data):
     print("\nImage delivery and album layout")
-    edit_number(data, "max_size", "Longest edge including downloads (0–20000 px, 0 removes the cap)", 0)
+    print("Original uploads keep full files. Display uploads send resized JPEGs and cannot back up your originals.")
+    edit_field(data, "upload_mode", "Upload mode (original/display)", "original", ["original", "display"])
+    if data.get("upload_mode") == "display":
+        print("Previous uploads stay on the server. Changing the limit can require new uploads.")
+        if not data.get("max_size"):
+            data["max_size"] = 2400
+        edit_number(data, "max_size", "Longest edge for uploads and downloads (1–20000 px, reset to 2400)", 2400)
+        data.setdefault("max_size", 2400)
+    else:
+        edit_number(data, "max_size", "Longest edge including downloads (0–20000 px, 0 removes the cap)", 0)
     edit_number(data, "thumbnail_size", "Maximum thumbnail width in pixels (64–1600)", GRID_DEFAULTS["thumbnail_size"])
     edit_field(data, "thumbnail_shape", "Thumbnail shape (original/square)", GRID_DEFAULTS["thumbnail_shape"],
                ["original", "square"])

@@ -1,4 +1,5 @@
 import hashlib
+import io
 import shutil
 
 import pytest
@@ -6,7 +7,7 @@ from PIL import Image
 
 from lbx.cli import main
 from lbx.estimate import cache_estimate, unique_sources
-from lbx.images import SIZES, UPLOAD_SPOOL_BYTES, encode_variant, source_key, variant, variant_bound
+from lbx.images import SIZES, UPLOAD_SPOOL_BYTES, display_copy, encode_variant, source_key, variant, variant_bound
 from lbx.library import hash_source, inventory, scan
 from lbx.progress import byte_size
 from lbx.storage import FilesystemStorage
@@ -121,6 +122,31 @@ def test_sample_limit_and_weighted_estimate(library, monkeypatch, capsys):
     assert "sampled 2 of 5" in report and "Image bounds in pixels: 128" in report
     assert "Suggested capacity" in report
     assert not (root / ".lbx/hash-cache.json").exists()
+
+
+def test_display_estimate_measures_reencoded_sources_and_their_cache(library, tmp_path, capsys):
+    root, _, credentials = library
+    manifest = root / "manifest.json"
+    write_json(manifest, dict(read_json(manifest), upload_mode="display", max_size=240))
+    store = FilesystemStorage(tmp_path / "objects")
+    sources = unique_sources(inventory(root, credentials), lambda event: None)
+    data = [display_copy(path, 240) for path, _ in sources]
+    for payload in data:
+        sha = hashlib.sha256(payload).hexdigest()
+        store.put(source_key(sha), io.BytesIO(payload))
+        for fmt in ("jpeg", "webp"):
+            variant(store, sha, size="large", cap=240, fmt=fmt)
+
+    args = ["estimate", str(root)]
+    assert main(args) == 0
+    report = capsys.readouterr().out
+    assert "Local originals" in report and "Originals to store" not in report
+    assert f"Estimated display JPEGs to store: {byte_size(sum(map(len, data)))}" in report
+    for fmt, label in [("webp", "WebP"), ("jpeg", "JPEG")]:
+        size = sum(obj.stat().st_size for obj in store.root.rglob(f"*.{fmt}"))
+        assert f"All sizes in {label}: ~{byte_size(size)}" in report
+    assert main([*args, "--sample", "0"]) == 0
+    assert "requires sampling" in capsys.readouterr().out
 
 
 def test_empty_library_scratch_and_bad_sample(library, capsys):

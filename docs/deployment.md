@@ -9,6 +9,14 @@ After `lbx init`, run `lbx estimate /path/to/photos` locally to
 volume or bucket. Allow separate space for backups, growth and any old
 originals retained after pruning.
 
+The root manifest defaults to `"upload_mode": "original"`. Choose
+`"upload_mode": "display"` with a positive `max_size` before the first sync
+to store only display JPEGs. Keep full-resolution backups separately.
+Existing deployments retain previously uploaded files even after a mode
+change. To rebuild with a smaller footprint, sync to a fresh data directory
+and an empty S3 prefix if applicable. Verify the new gallery and your
+backups before retiring the old storage.
+
 1. Point a DNS name at a server with ports 80 and 443 reachable.
 2. Install Docker/Compose, clone this repository, and create the library/owner
    credentials on your own computer using `lbx init`.

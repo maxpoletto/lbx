@@ -178,6 +178,35 @@ ellipsis when needed. The lightbox keeps the full image, caption and counter
 regardless of grid settings. Restart the server after upgrading LBX, then run
 a normal `sync` to publish manifest changes.
 
+### Choose what to upload
+
+LBX keeps your local files untouched. By default, `"upload_mode": "original"`
+sends a full copy of each unique file to the server. The `max_size` limit then
+applies only to photos sent to viewers, including downloads.
+
+For a smaller gallery server, choose **display** in `./dev lbx album ./photos`
+or set these fields in the existing root `manifest.json`.
+
+```json
+{
+  "upload_mode": "display",
+  "max_size": 2400
+}
+```
+
+The client sends a JPEG with a longest edge of at most 2400 pixels. Smaller
+photos are re-encoded at their current dimensions. The server uses the JPEG
+as the source for thumbnails, the lightbox and downloads. That adds a lossy
+JPEG encoding step. Captions, dates and camera settings still work. **Keep
+a separate backup of your originals.**
+
+Display mode requires a positive `max_size`. Raising the limit lets the next
+sync create larger copies from your local files. Changing the mode or size
+can require a whole new set of uploads. Previously stored sources and cached
+images remain on the server even after `--prune`. To start with only display
+copies, use a fresh server data directory and, for S3, an empty prefix.
+Restart the server with the updated code before your first display sync.
+
 ### Estimate server storage
 
 Before provisioning a server, run this on the computer with your initialized
@@ -187,23 +216,24 @@ photo library. It works offline and leaves the library and hash cache unchanged.
 ./dev lbx estimate ./photos
 ```
 
-- **Initial sync** counts full-size originals once per distinct file, plus
-  allowances for SQLite and a temporary upload. LBX applies the same filters as
-  sync. It only needs hashes for files of identical size and reuses valid
-  cached hashes.
+- **Initial sync** counts each distinct original once. In display mode LBX
+  estimates the size of the JPEG uploads by sampling. It includes allowances
+  for SQLite and a temporary upload. LBX applies the same filters as sync,
+  hashes only files of identical size and reuses valid cached hashes.
 - **On-demand cache** estimates what happens if viewers eventually request
   every available size. LBX samples up to 16 originals across the file-size
   range and measures JPEG and WebP output in memory using your `max_size`.
   The suggested capacity includes both formats and 20% extra space. Actual
   usage depends on the images and which sizes people request.
 
-Use `--sample 0` for just the initial sync estimate, or `--sample 64` for a
-larger sample. Budget separately for backups and future growth. With S3,
-originals and cached images go in the bucket. SQLite and temporary upload
-space stay on the server.
+Use `--sample 64` for a larger sample. `--sample 0` skips image encoding.
+In display mode that leaves only local original sizes to report. Budget
+separately for backups and growth. With S3, uploads and cached images go
+in the bucket. SQLite and temporary upload space stay on the server.
 
 For an **existing server**, use `./dev lbx sync ./photos --dry-run` to see
-the extra original bytes needed for this upload.
+the extra bytes needed for this upload. In display mode this encodes every
+missing JPEG locally to measure it, so it can take longer than `estimate`.
 
 ### Validate and sync
 
@@ -263,9 +293,9 @@ leaves the previous gallery visible.
 
 `doctor` and `sync` both start with a recursive inventory and file-size check.
 The terminal shows live file/byte totals while discovering the tree, then a
-byte-weighted hashing bar with a phase-specific ETA. Uploads have a separate
-file/byte bar, including the server's image validation time; `--verify-images`
-also shows a verification bar. Cached files are excluded from the hashing
+byte-weighted hashing bar with a phase-specific ETA. The upload bar counts
+bytes for originals and files for display JPEGs. It includes server validation
+time. `--verify-images` also shows a verification bar. Cached files are excluded from the hashing
 workload, and uploads count only missing unique sources. An upload advances only
 after the server accepts the file. Progress goes to stderr. Use `--no-progress`
 to disable it.
@@ -281,7 +311,7 @@ when redirected.
 | --- | --- | --- |
 | `estimate` | Validate the tree, deduplicate originals and sample cached image sizes. | None. |
 | `doctor` | Validate the whole tree and rehash every supported photo; `--verify-images` also decodes each unique source. Refreshes the local hash cache. | None. |
-| `sync` | Validate the tree and hash files whose stat cache changed; `--rehash` forces all hashes. | Negotiate missing sources, upload originals, validate/decode uploads, and publish metadata. |
+| `sync` | Validate the tree, hash changed files and prepare missing display JPEGs if selected. `--rehash` forces all hashes. | Negotiate missing sources, validate and store uploads, and publish metadata. |
 
 You can go straight to `sync`. Running `doctor` reads every included file even
 on a cache hit, checks readability and counts unique sources. A subsequent
@@ -293,22 +323,21 @@ while reusing cached hashes. Unchanged originals already on the server need
 no upload. LBX caches the result even when a photo has no embedded caption.
 
 `sync --dry-run` scans, hashes and negotiates with the server. It reports the
-bytes to upload and the projected total for stored originals, including
+bytes to upload and the projected total for stored sources, including
 previous uploads retained after `--prune`. These figures exclude SQLite and
 the image cache. Dry runs skip uploads, publication and local cache updates.
 
 Sync uses the same HTTP upload protocol for local and remote servers; there is
 currently no local batch-copy/import mode. Uploads are sequential. The server
 checks each file's hash, fully decodes it to detect corruption, extracts image
-metadata, and stores the **original bytes unchanged**. It does not resize during
-sync. With filesystem storage, budget for a separate full-size copy of each
-unique source, plus generated variants, in the server data directory.
+metadata, and stores the **uploaded bytes unchanged**. Display mode does the
+resizing locally, one file at a time.
 
 The root `max_size` setting limits the longest edge of images delivered to
-viewers, including downloads; it does **not** reduce upload volume or original
-storage. `init` sets it to 2400 pixels in a new manifest. Allowed values are
-0–20,000; 0 removes the site cap, while the largest generated version still has
-a 20,000-pixel bound. See the [image pipeline](docs/design.md#storage-image-pipeline-and-operating-limits)
+viewers, including downloads. It also caps uploads in display mode. `init`
+sets it to 2400 pixels in a new manifest. Allowed values are 1–20,000.
+In original mode, 0 removes the site cap. The largest generated version still
+has a 20,000-pixel bound. See the [image pipeline](docs/design.md#storage-image-pipeline-and-operating-limits)
 for variant sizes and processing details.
 
 ## Private sharing
@@ -348,8 +377,8 @@ sync. Nothing sends invitations or messages automatically.
 Back up three things:
 
 1. The **master tree**, including `.lbx/identity.json`. Its site secret makes
-   media IDs stable across renames, moves, and database rebuilds. Changing a
-   photograph's bytes creates a new identity; moving the same bytes does not.
+   media IDs stable across renames, moves, and rebuilds with identical uploaded
+   bytes. Re-encoding a display JPEG can change its media ID.
 2. The separate **owner credential file**, which contains the admin token and
    original viewer tokens. Do not commit it or publish it.
 3. For a fast server restore, a consistent **SQLite snapshot and object store**:

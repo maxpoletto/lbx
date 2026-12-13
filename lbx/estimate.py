@@ -1,9 +1,10 @@
 """Read-only capacity planning for a fresh LBX server."""
 
+import io
 import sys
 from collections import Counter
 
-from .images import (MAX_UPLOAD_BYTES, SIZES, UPLOAD_SPOOL_BYTES, encode_variant,
+from .images import (MAX_UPLOAD_BYTES, SIZES, UPLOAD_SPOOL_BYTES, display_copy, encode_variant,
                      open_source, resize_variant, variant_bound)
 from .library import hash_source, inventory, stamp
 from .progress import ProgressEvent, byte_size
@@ -44,21 +45,30 @@ def unique_sources(tree, progress):
     return sources
 
 
-def cache_estimate(sources, bounds, sample_size, progress):
+def cache_estimate(sources, bounds, sample_size, progress, *, display_size=None):
     """Measure one representative per file-size band, weighted by band population."""
     ordered = sorted(sources, key=lambda item: (item[1].st_size, item[0]))
     count = min(len(ordered), sample_size)
     totals = {"webp": 0, "jpeg": 0}
+    if display_size:
+        totals.update(upload_bytes=0, largest_upload=0)
     for index in range(count):
         start = index * len(ordered) // count
         end = (index + 1) * len(ordered) // count
         path, stat = ordered[(start + end) // 2]
         progress(ProgressEvent("Sampling", index, count, detail=path.name))
         try:
-            with open_source(path) as original:
+            source = path
+            if display_size:
+                # The server derives all variants from the uploaded JPEG.
+                payload = display_copy(path, display_size)
+                totals["upload_bytes"] += len(payload) * (end - start)
+                totals["largest_upload"] = max(totals["largest_upload"], len(payload))
+                source = io.BytesIO(payload)
+            with open_source(source) as original:
                 for bound in bounds:
                     with resize_variant(original, bound) as image:
-                        for fmt in totals:
+                        for fmt in ("webp", "jpeg"):
                             with encode_variant(image, fmt) as output:
                                 totals[fmt] += output.getbuffer().nbytes * (end - start)
             if stamp(path.stat()) != stamp(stat):
@@ -76,22 +86,38 @@ def estimate_library(root, credentials, sample_size, progress):
     sources = unique_sources(tree, progress)
     photos = sum(len(items) for _, items, _ in tree.albums)
     originals = sum(stat.st_size for _, stat in sources)
-    largest = max((stat.st_size for _, stat in sources), default=0)
-    scratch = largest if largest > UPLOAD_SPOOL_BYTES else 0
+    display_size = tree.site["max_size"] if tree.site.get("upload_mode") == "display" else None
+    bounds = sorted({variant_bound(size, tree.site["max_size"]) for size in SIZES})
     # A planning allowance for ordinary metadata and indexes, not a size limit.
     database = 1024 * 1024 + 4096 * (photos + len(tree.nodes))
-    initial = originals + database + scratch
     progress.clear()
     for warning in tree.warnings:
         print(f"Warning: {warning}", file=sys.stderr)
-    for path, stat in sources:
-        if stat.st_size > MAX_UPLOAD_BYTES:
-            print(f"Warning: {path} exceeds the 128 MiB upload limit and is included in the estimate.", file=sys.stderr)
     print(f"Fresh server · {photos:,} photographs · {len(sources):,} unique originals")
-    print(f"Originals to store: {byte_size(originals)} ({originals:,} bytes)")
+    label = "Local originals" if display_size else "Originals to store"
+    print(f"{label}: {byte_size(originals)} ({originals:,} bytes)")
     if photos > len(sources):
         saved = sum(stat.st_size for _, stat in tree.photos()) - originals
-        print(f"Space saved by deduplication: {byte_size(saved)}")
+        label = "Duplicate original bytes" if display_size else "Space saved by deduplication"
+        print(f"{label}: {byte_size(saved)}")
+    if display_size:
+        print(f"Display uploads: JPEG, longest edge up to {display_size} px. Keep a separate backup.", flush=True)
+        if sources and not sample_size:
+            print("Display storage requires sampling. Omit --sample 0 to estimate uploaded JPEGs.")
+            return
+        variants = cache_estimate(sources, bounds, sample_size, progress, display_size=display_size)
+        progress.clear()
+        stored = variants["upload_bytes"]
+        largest = variants["largest_upload"]
+        print(f"Estimated display JPEGs to store: {byte_size(stored)}")
+    else:
+        for path, stat in sources:
+            if stat.st_size > MAX_UPLOAD_BYTES:
+                print(f"Warning: {path} exceeds the 128 MiB upload limit and is included in the estimate.", file=sys.stderr)
+        stored = originals
+        largest = max((stat.st_size for _, stat in sources), default=0)
+    scratch = largest if largest > UPLOAD_SPOOL_BYTES else 0
+    initial = stored + database + scratch
     print(f"SQLite allowance: {byte_size(database)}")
     print(f"Temporary upload space: {byte_size(scratch)}")
     print(f"Estimated space for initial sync: {byte_size(initial)}", flush=True)
@@ -99,14 +125,14 @@ def estimate_library(root, credentials, sample_size, progress):
         print("On-demand image cache excluded.")
         return
 
-    bounds = sorted({variant_bound(size, tree.site["max_size"]) for size in SIZES})
-    variants = cache_estimate(sources, bounds, sample_size, progress)
-    progress.clear()
+    if not display_size:
+        variants = cache_estimate(sources, bounds, sample_size, progress)
+        progress.clear()
     count = min(sample_size, len(sources))
     print(f"\nOn-demand cache · sampled {count:,} of {len(sources):,} originals")
     print("Image bounds in pixels: " + ", ".join(map(str, bounds)))
     print(f"All sizes in WebP: ~{byte_size(variants['webp'])}")
     print(f"All sizes in JPEG: ~{byte_size(variants['jpeg'])}")
-    full = originals + database + sum(variants.values())
-    print(f"Originals, SQLite and all sizes in both formats: ~{byte_size(full)}")
+    full = stored + database + variants["webp"] + variants["jpeg"]
+    print(f"Stored sources, SQLite and all sizes in both formats: ~{byte_size(full)}")
     print(f"Suggested capacity with upload space and 20% extra: ~{byte_size((full + scratch) * 1.2)}")

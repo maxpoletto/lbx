@@ -76,11 +76,14 @@ are reported without being followed. The top
 `_` namespace and root `robots.txt` are reserved. Unknown manifest fields fail
 validation so a misspelled privacy field cannot quietly become public.
 
-Root-only fields: `version` (must be `"1"`), `name` (required), `author`, `url`,
-`max_size`. The `url` field is informational; use CLI/server configuration to
-choose where to sync. `max_size` is an integer from 0 to 20,000, measuring the
-longest edge in pixels. Omission or 0 removes the site cap; `init` writes 2400
-when creating a new manifest. The root may use the ordinary folder fields too.
+Root-only fields include `version` (must be `"1"`), `name` (required), `author`,
+`url`, `max_size` and `upload_mode`. The `url` field is informational. Use CLI
+or server configuration to choose where to sync. `max_size` is an integer
+from 0 to 20,000, measuring the
+longest edge in pixels. In the default `"original"` upload mode, omission or
+0 removes the site cap. The optional `"display"` mode requires a positive cap.
+`init` writes 2400 when creating a new manifest. The root may use the ordinary
+folder fields too.
 `init` validates and preserves an existing root manifest, creating a default
 only when it is absent. It refuses to replace existing library identity or
 owner credential files and lists those paths in its error message.
@@ -161,7 +164,7 @@ are filtered by current authorization in SQL before pagination.
 Real folders/albums take precedence over aliases; shadowed aliases warn at
 sync. Alias duplicates are rejected. Album moves can retain prior paths as
 aliases. Photo page paths follow their album/filename; source media IDs survive
-renames and moves. Changed bytes change the source ID. Identical bytes in two
+renames and moves. Changed uploaded bytes change the source ID. Identical bytes in two
 albums have the same source ID and one stored source; the media route allows
 delivery if the viewer can access **any current reference** to those bytes.
 Putting a photograph in a public album also makes those bytes public when
@@ -217,8 +220,28 @@ The snapshot contains site settings, effective nodes, media references, access
 labels/hashes/expiries, and site identity. It includes every directory and every
 included photo, not just changed manifests. Source bytes are separately
 negotiated and uploaded once per distinct hash. A local stat cache avoids
-rehashing unchanged photographs; include/exclude changes and ancestor metadata
+rehashing unchanged photographs. Include/exclude changes and ancestor metadata
 changes are still discovered by every scan.
+
+The snapshot's `source_hash` is the local master's SHA-256 in both modes.
+In display mode, `display_sources` maps that hash and `max_size` to the hash of
+the stored JPEG. Negotiation returns missing master hashes and confirms the
+upload mode. A display client stops before uploading to an older server that
+does not confirm it. The client checks each missing master's hash again,
+applies EXIF orientation, resizes without upscaling and flattens transparency
+against the gallery background. It encodes a quality-92 JPEG with only
+capture time, camera, lens and exposure fields. Captions still come from
+the master or manifest. The client makes one copy at a time in memory.
+
+For a display PUT the URL hash identifies the JPEG bytes. Query parameters
+`master` and `max_size` identify the conversion. The server checks the uploaded
+hash, JPEG format and dimensions before recording the mapping. Uploads that
+precede an interrupted commit remain reusable. Publication resolves the
+mapping in the same transaction as the gallery update, so the database's
+`media.source_hash` always references actual stored bytes. The mapping also
+allows a return to an earlier cap without new uploads. Switching policies
+retains previously uploaded sources and cached images.
+
 The CLI reads embedded captions alongside hashing when a manifest omits the
 caption. The local cache records the result, including a missing value. If a
 hash is cached but its caption lookup is missing, the CLI reads the metadata
@@ -230,7 +253,9 @@ its percentage/ETA by bytes. Stat stamps are checked again before using a cached
 hash or reading source bytes, so a file changed after inventory triggers a retry
 rather than publishing stale metadata. Progress is emitted as optional events;
 non-CLI callers remain silent, and the CLI renders them on stderr.
-Upload totals count only distinct missing sources. A file is credited after the
+Upload totals count only distinct missing sources. Original uploads use byte
+progress. Display uploads count files because encoded sizes become known
+as uploads proceed. A file is credited after the
 server has checked its hash, decoded it, and stored it, so the upload phase's
 rate/ETA includes that work. Image verification uses its own progress phase.
 There is no combined ETA that assumes disk reads, decoding, and server writes
@@ -251,8 +276,10 @@ The CLI validates locally before making requests. Dry runs negotiate and print
 diff counts and storage totals without uploading, publishing, or updating
 the local hash cache. The server returns `retained_source_bytes`, the sum of
 recorded source sizes excluding objects that need replacement. The client
-adds the sizes of distinct missing sources to project total original storage.
-This includes interrupted uploads and originals kept after pruning. For a
+adds the sizes of distinct missing sources to project total source storage.
+In display mode the dry run encodes missing JPEGs locally. If different
+masters yield identical JPEG bytes, deduplication can reduce storage below
+this projection. It includes interrupted uploads and sources kept after pruning. For a
 stale master, `--prune` really does remove server references absent locally;
 use the preview. No subtree-sync ambiguity exists because only full-library
 sync is supported. Key management edits credentials locally; its server effect
@@ -274,7 +301,7 @@ case. This decode validates the image; it does not resize it.
 ## Storage, image pipeline, and operating limits
 
 Schema lives beside its implementation in `lbx/db.py`:
-`state`, `nodes`, `aliases`, `media`, `sources`, `access_keys`, and `media_fts`.
+`state`, `nodes`, `aliases`, `media`, `sources`, `display_sources`, `access_keys` and `media_fts`.
 There are no irreplaceable server-generated media IDs, duplicate blob ownership,
 or FTS columns drawn from unrelated tables.
 
@@ -287,12 +314,11 @@ sources/<first-two-hash-characters>/<source-hash>
 variants/v1/<source-hash>/<pixel-bound>.<jpeg|webp>
 ```
 
-Sources retain the exact uploaded bytes at full resolution. With filesystem
+Sources retain the exact uploaded bytes. With filesystem
 storage, the server keeps a separate copy of every unique source under its data
 directory; it does not reference the master files in place. Allow disk space
-for these originals, SQLite, and generated variants in addition to the master
-tree. `max_size` affects delivered variants, not upload volume or stored source
-size. Derivatives are first generated when a viewer requests them.
+for these sources, SQLite, and generated variants in addition to the master
+tree. Derivatives are first generated when a viewer requests them.
 
 `lbx estimate` uses the same inventory and filters as sync without contacting
 a server or updating the hash cache. Distinct lengths imply distinct sources.
@@ -305,8 +331,11 @@ filesystem allocation vary. These allowances assume one serial upload stream.
 For the cache estimate, LBX sorts unique originals by byte size, divides them
 into up to 16 equal-count groups and encodes the middle photo of each group
 at each distinct bound in both formats. It multiplies the measured sizes by
-the corresponding group counts. `--sample N` sets the group count, and zero
-skips all decoding. The suggested capacity adds 20% to the initial estimate
+the corresponding group counts. Display mode first measures each sample's
+upload JPEG and then uses it to generate the variants. Its upload scratch
+allowance uses the largest sampled JPEG. `--sample N` sets the group count,
+and zero skips all decoding, so display upload sizes are unavailable.
+The suggested capacity adds 20% to the initial estimate
 plus the projected cache for every size in both formats. This scenario
 assumes a fresh server and the current size cap. Older cached sizes, retained
 originals from previous syncs and backups can require additional space.

@@ -94,7 +94,7 @@ def test_edit_root_guides_library_and_inherited_settings(library, monkeypatch, c
         monkeypatch, root,
         "-", "Archive", "", "A. Photographer", "https://example.org", "Family pictures",
         "?", "travel", "", "name:rev",
-        "20001", "1600", "small", "0", "240", "circle", "square", "maybe", "n", "yes",
+        "display", "0", "20001", "1600", "small", "0", "240", "circle", "square", "maybe", "n", "yes",
         "skip:*.png", "exclude:*.png", "include:*", "", "", "private", "", "outer", "inner", "", "y",
     ) == 0
     output = capsys.readouterr().out
@@ -106,7 +106,8 @@ def test_edit_root_guides_library_and_inherited_settings(library, monkeypatch, c
     assert read_json(path) == {
         "version": "1", "name": "Archive", "title": "Archive", "author": "A. Photographer",
         "url": "https://example.org", "description": "Family pictures", "tags": ["travel"],
-        "sort_order": "name:rev", "max_size": 1600, "thumbnail_size": 240, "thumbnail_shape": "square",
+        "sort_order": "name:rev", "upload_mode": "display", "max_size": 1600,
+        "thumbnail_size": 240, "thumbnail_shape": "square",
         "show_captions": False, "show_photo_numbers": True, "filter": ["exclude:*.png", "include:*"],
         "visibility": "private", "access": ["outer", "inner"],
     }
@@ -126,7 +127,7 @@ def test_edit_root_before_init_preserves_translations_and_resets_overrides(tmp_p
                 "thumbnail_size": 300, "filter": ["exclude:*.tif"]}
     write_json(path, original, private=True)
     assert run_editor(monkeypatch, tmp_path, "New", "", "", "", "", "", "", "",
-                      "0", "-", "", "-", "", "", "", "", "", "y") == 0
+                      "", "0", "-", "", "-", "", "", "", "", "", "y") == 0
     expected = dict(original, name="New", max_size=0)
     del expected["show_captions"], expected["thumbnail_size"]
     assert read_json(path) == expected
@@ -138,9 +139,9 @@ def test_root_defaults_and_cancel_leave_bytes_untouched(library, monkeypatch, ca
     root, _, _ = library
     path = root / "manifest.json"
     before = path.read_bytes()
-    assert run_editor(monkeypatch, root, *([""] * 15)) == 0
+    assert run_editor(monkeypatch, root, *([""] * 16)) == 0
     assert "No changes." in capsys.readouterr().out
-    assert run_editor(monkeypatch, root, "New name", *([""] * 14), "n") == 0
+    assert run_editor(monkeypatch, root, "New name", *([""] * 15), "n") == 0
     assert "Cancelled" in capsys.readouterr().out
     assert path.read_bytes() == before
 
