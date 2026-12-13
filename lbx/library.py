@@ -76,6 +76,14 @@ def validate_grid(settings):
             raise LBXError(f"{key} must be true or false")
 
 
+def validate_upload_mode(site):
+    mode = site.get("upload_mode", "original")
+    if mode not in ("original", "display"):
+        raise LBXError("upload_mode must be original or display")
+    if mode == "display" and not site.get("max_size"):
+        raise LBXError("Display uploads require a positive max_size, for example 2400")
+
+
 def validate_manifest(manifest, *, root, album):
     if not isinstance(manifest, dict):
         raise LBXError("Manifest must be a JSON object")
@@ -107,6 +115,7 @@ def validate_manifest(manifest, *, root, album):
     cap = manifest.get("max_size", 0)
     if type(cap) is not int or not 0 <= cap <= 20000:
         raise LBXError("max_size must be an integer between 0 and 20000")
+    validate_upload_mode(manifest)
     for key in ("access", "tags", "filter", "aliases"):
         if key in manifest:
             string_list(manifest[key], key)

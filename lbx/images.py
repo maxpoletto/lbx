@@ -33,16 +33,22 @@ def open_source(stream):
         raise LBXError(f"Cannot decode image: {exc}") from exc
 
 
-def inspect_image(stream):
+def exif_settings(image):
+    # Camera settings on most JPEGs live in the EXIF sub-IFD.
+    exif = image.getexif()
+    try:
+        return {**exif, **exif.get_ifd(0x8769)}
+    except (KeyError, TypeError, SyntaxError):
+        return dict(exif)
+
+
+def inspect_image(stream, *, display_size=None):
     with open_source(stream) as image:
-        exif = image.getexif()
-        # EXIF sub-IFD contains camera settings on most JPEGs.
-        try:
-            settings = {**exif, **exif.get_ifd(0x8769)}
-        except (KeyError, TypeError, SyntaxError):
-            settings = dict(exif)
+        if display_size is not None and (image.format != "JPEG" or max(image.size) > display_size):
+            raise LBXError("Expected a display JPEG within max_size")
+        settings = exif_settings(image)
         width, height = image.size
-        if exif.get(274) in (5, 6, 7, 8):
+        if settings.get(274) in (5, 6, 7, 8):
             width, height = height, width
         taken = None
         raw_taken = settings.get(36867) or settings.get(306)
@@ -81,6 +87,23 @@ def resize_variant(original, bound):
         image.paste(rgba, mask=rgba.getchannel("A"))
         return image
     return image.convert("RGB")
+
+
+def display_copy(stream, bound):
+    """Make a bounded source for the server, keeping only gallery EXIF fields."""
+    with open_source(stream) as original:
+        tags = exif_settings(original)
+        # Rebuild EXIF from scratch. Never copy GPS, embedded previews, maker
+        # notes, orientation (already applied), or arbitrary comments.
+        selected = Image.Exif()
+        for tag in (272, 306, 36867, 42036, 34855, 33437, 33434, 37386):
+            if tag in tags:
+                selected[tag] = tags[tag]
+        with resize_variant(original, bound) as image:
+            image.info.clear()
+            output = io.BytesIO()
+            image.save(output, format="JPEG", quality=92, exif=selected)
+            return output.getvalue()
 
 
 def encode_variant(image, fmt):

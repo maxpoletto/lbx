@@ -11,7 +11,7 @@ from contextlib import contextmanager
 from pathlib import Path
 
 from .images import inspect_image, source_key
-from .library import SORTS, validate_grid
+from .library import SORTS, validate_grid, validate_upload_mode
 from .util import LBXError, all_text, canonical, clean_path, digest
 
 SCHEMA = """
@@ -33,6 +33,11 @@ CREATE TABLE IF NOT EXISTS aliases (
 );
 CREATE TABLE IF NOT EXISTS sources (
  hash TEXT PRIMARY KEY, public_id TEXT UNIQUE, byte_size INTEGER NOT NULL, metadata TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS display_sources (
+ master_hash TEXT NOT NULL, max_size INTEGER NOT NULL,
+ source_hash TEXT NOT NULL REFERENCES sources(hash),
+ PRIMARY KEY(master_hash, max_size)
 );
 CREATE TABLE IF NOT EXISTS media (
  id INTEGER PRIMARY KEY, album TEXT NOT NULL REFERENCES nodes(path) ON DELETE CASCADE,
@@ -138,6 +143,7 @@ def validate_snapshot(snapshot):
         cap = snapshot["site"]["max_size"]
         if type(cap) is not int or not 0 <= cap <= 20000:
             raise LBXError("Invalid max_size")
+        validate_upload_mode(snapshot["site"])
     except (KeyError, TypeError, AttributeError) as exc:
         raise LBXError("Malformed snapshot") from exc
 
@@ -181,33 +187,51 @@ class Repository:
         remote_nodes = {r[0] for r in db.execute("SELECT path FROM nodes")}
         local_nodes = {n["path"] for n in snapshot["nodes"]}
         remote = {(r[0], r[1]): r[2] for r in db.execute("SELECT album,filename,source_hash FROM media")}
+        # Negotiate by the master's hash so the client can skip conversion
+        # entirely on cache hits. Published media always reference stored bytes.
+        mode = snapshot["site"].get("upload_mode", "original")
+        masters = {m["source_hash"] for m in snapshot["media"]}
+        if mode == "display":
+            copies = dict(db.execute("SELECT master_hash,source_hash FROM display_sources WHERE max_size=?",
+                                     (snapshot["site"]["max_size"],)))
+            snapshot = dict(snapshot, media=[dict(m, source_hash=copies.get(m["source_hash"]))
+                                             for m in snapshot["media"]])
+        else:
+            copies = {h: h for h in masters}
         local = {(m["album"], m["filename"]): m["source_hash"] for m in snapshot["media"]}
         known = dict(db.execute("SELECT hash, byte_size FROM sources"))
-        missing = sorted(h for h in set(local.values()) if h not in known or not self.storage.exists(source_key(h)))
+        absent = {h for h in set(local.values()) if h not in known or not self.storage.exists(source_key(h))}
+        missing = sorted(h for h in masters if copies.get(h) in absent)
         # Pruning removes references only. A lost object with a surviving row
         # will be replaced, so don't count it in both retained and new bytes.
-        retained = sum(known.values()) - sum(known.get(h, 0) for h in missing)
+        retained = sum(known.values()) - sum(known.get(h, 0) for h in absent)
         return {
-            "revision": state["revision"], "unchanged": state["snapshot_hash"] == digest(snapshot) and not missing,
+            "upload_mode": mode,
+            "revision": state["revision"], "unchanged": not missing and state["snapshot_hash"] == digest(snapshot),
             "missing": missing, "retained_source_bytes": retained, "add": len(local.keys() - remote.keys()),
             "update": sum(remote[k] != local[k] for k in local.keys() & remote.keys()),
             "remove": len(remote.keys() - local.keys()), "remove_nodes": len(remote_nodes - local_nodes),
             "albums": sum(n["kind"] == "album" for n in snapshot["nodes"]), "photos": len(local),
-        }
+        }, snapshot
 
     def plan(self, snapshot):
         validate_snapshot(snapshot)
         with self.connect() as db:
-            return self._plan(db, snapshot)
+            plan, _ = self._plan(db, snapshot)
+            return plan
 
-    def upload(self, source_hash, stream, byte_size):
+    def upload(self, source_hash, stream, byte_size, *, master_hash=None, display_size=None):
         if not re.fullmatch(r"[0-9a-f]{64}", source_hash):
             raise LBXError("Invalid source hash")
+        if master_hash is not None or display_size is not None:
+            if (not re.fullmatch(r"[0-9a-f]{64}", master_hash or "")
+                    or type(display_size) is not int or not 1 <= display_size <= 20000):
+                raise LBXError("Invalid display upload hash or max_size")
         stream.seek(0)
         if hashlib.file_digest(stream, "sha256").hexdigest() != source_hash:
             raise LBXError("Upload hash does not match its contents")
         stream.seek(0)
-        metadata = inspect_image(stream)
+        metadata = inspect_image(stream, display_size=display_size)
         stream.seek(0)
         self.storage.put(source_key(source_hash), stream)
         with self.connect() as db:
@@ -217,12 +241,16 @@ class Repository:
             db.execute("INSERT INTO sources(hash,public_id,byte_size,metadata) VALUES(?,?,?,?) "
                        "ON CONFLICT(hash) DO UPDATE SET byte_size=excluded.byte_size, metadata=excluded.metadata",
                        (source_hash, token, byte_size, canonical(metadata)))
+            if master_hash is not None:
+                db.execute("INSERT INTO display_sources(master_hash,max_size,source_hash) VALUES(?,?,?) "
+                           "ON CONFLICT(master_hash,max_size) DO UPDATE SET source_hash=excluded.source_hash",
+                           (master_hash, display_size, source_hash))
 
     def commit(self, snapshot, revision, *, prune=False):
         validate_snapshot(snapshot)
         with self.connect() as db:
             db.execute("BEGIN IMMEDIATE")
-            plan = self._plan(db, snapshot)
+            plan, snapshot = self._plan(db, snapshot)
             if plan["revision"] != revision:
                 raise Conflict("The server changed during sync; run sync again")
             if plan["missing"]:

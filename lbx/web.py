@@ -125,7 +125,8 @@ def create_app(data_dir=None, api_key=None, storage=None):
             while chunk := request.stream.read(1024 * 1024):
                 total += len(chunk)
                 stream.write(chunk)
-            repository.upload(source_hash, stream, total)
+            repository.upload(source_hash, stream, total, master_hash=request.args.get("master"),
+                              display_size=request.args.get("max_size", type=int))
         return jsonify(stored=source_hash), 201
 
     @app.post("/_/api/v1/sync/commit")
