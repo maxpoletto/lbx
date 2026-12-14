@@ -233,12 +233,27 @@ def create_app(data_dir=None, api_key=None, storage=None):
                        "cover_url": "/_/m/" + covers.get(name, first[name]) + "?size=small"}
                 for name in sorted(counts, key=str.casefold)}
 
-    def common(db):
+    def visible_collections(db):
+        # Walk up from accessible albums. UNION visits each parent once, even
+        # when many albums share it. An empty but enabled album still counts.
+        labels = canonical(g.labels)
+        rows = db.execute(f"""
+            WITH RECURSIVE visible(path, parent) AS (
+                SELECT n.path, n.parent FROM nodes n WHERE n.kind='album' AND {allowed_sql()}
+                UNION
+                SELECT n.path, n.parent FROM nodes n JOIN visible v ON n.path=v.parent
+                WHERE {allowed_sql()}
+            )
+            SELECT n.* FROM nodes n JOIN visible v ON n.path=v.path
+            WHERE n.kind='folder' AND n.path<>'' ORDER BY n.path
+        """, (labels, labels))
+        return {row["path"]: row for row in rows}
+
+    def common(db, collections):
         state = repository.state()
         site = json.loads(state["site"]) or {"name": "LBX", "author": ""}
         labels = canonical(g.labels)
-        folders = db.execute(f"SELECT n.* FROM nodes n WHERE n.kind='folder' AND n.path<>'' "
-                             f"AND {allowed_sql()} ORDER BY n.path", (labels,)).fetchall()
+        folders = collections.values()
         tags = tag_index(state["revision"], labels)
         featured = [tags[name] for name in site.get("featured_tags", tags) if name in tags]
         counts = db.execute(f"SELECT count(*) FROM media m JOIN nodes n ON n.path=m.album WHERE {allowed_sql()}",
@@ -301,7 +316,7 @@ def create_app(data_dir=None, api_key=None, storage=None):
         words = re.findall(r"\w+", q, flags=re.UNICODE)[:12]
         page = max(1, min(1_000_000, request.args.get("page", 1, type=int)))
         with repository.connect() as db:
-            context = common(db)
+            context = common(db, visible_collections(db))
             predicates, params = [allowed_sql()], [canonical(g.labels)]
             if words:
                 predicates.append("m.id IN (SELECT rowid FROM media_fts WHERE media_fts MATCH ?)")
@@ -361,7 +376,10 @@ def create_app(data_dir=None, api_key=None, storage=None):
                 abort(404)
             if not can_view(node, g.labels):
                 abort(403)
-            context = common(db)
+            collections = visible_collections(db)
+            if path and node["kind"] == "folder" and path not in collections:
+                abort(404)
+            context = common(db, collections)
             current = node_dict(node)
             page = max(1, min(1_000_000, request.args.get("page", 1, type=int)))
             if not path:
@@ -390,10 +408,12 @@ def create_app(data_dir=None, api_key=None, storage=None):
                 photos = photo_page(rows, page)
                 view = "album"
             else:
-                total = db.execute(f"SELECT count(*) FROM nodes n WHERE n.parent=? AND {allowed_sql()}",
-                                   (node["path"], canonical(g.labels))).fetchone()[0]
-                rows = db.execute(f"SELECT n.* FROM nodes n WHERE n.parent=? AND {allowed_sql()} ORDER BY n.kind DESC,n.path LIMIT ? OFFSET ?",
-                                  (node["path"], canonical(g.labels), CARD_PAGE_SIZE, (page - 1) * CARD_PAGE_SIZE)).fetchall()
+                children = f"""FROM nodes n WHERE n.parent=? AND {allowed_sql()}
+                    AND (n.kind='album' OR n.path IN (SELECT value FROM json_each(?)))"""
+                params = (path, canonical(g.labels), canonical(list(collections)))
+                total = db.execute("SELECT count(*) " + children, params).fetchone()[0]
+                rows = db.execute("SELECT n.* " + children + " ORDER BY n.kind DESC,n.path LIMIT ? OFFSET ?",
+                                  (*params, CARD_PAGE_SIZE, (page - 1) * CARD_PAGE_SIZE)).fetchall()
                 folders = cards(db, [node_dict(r) for r in rows if r["kind"] == "folder"])
                 albums = cards(db, [node_dict(r) for r in rows if r["kind"] == "album"])
                 view = "folder"

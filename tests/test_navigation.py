@@ -2,7 +2,8 @@ import json
 
 import pytest
 
-from lbx.util import LBXError
+from lbx.library import scan
+from lbx.util import LBXError, write_json
 
 
 def suggestions(page):
@@ -10,11 +11,76 @@ def suggestions(page):
     return json.loads(data)
 
 
+def test_collection_with_only_disabled_albums_disappears_after_sync(deployed, library):
+    app, repo, _ = deployed
+    root, _, credentials = library
+    client = app.test_client()
+    path = root / "2002/winter/holiday"
+    path.mkdir(parents=True)
+    (path / "snow.jpg").write_bytes((root / "trips/norway/fjord.jpg").read_bytes())
+
+    def publish(enabled):
+        write_json(path / "manifest.json", {"enabled": enabled})
+        snapshot, _, _ = scan(root, credentials)
+        repo.commit(snapshot, repo.state()["revision"])
+
+    publish(True)
+    assert b'href="/2002"' in client.get("/").data
+    assert b'href="/2002/winter"' in client.get("/2002").data
+    publish(False)
+    for url in ("/", "/?section=collections", "/trips/norway", "/_/search?q=snow"):
+        assert b"/2002" not in client.get(url).data
+    assert client.get("/2002").status_code == 404
+    assert client.get("/2002/winter").status_code == 404
+    publish(True)
+    assert client.get("/2002").status_code == 200
+    assert b'href="/2002"' in client.get("/").data
+
+
+def test_collection_visibility_depends_on_access_to_descendant_albums(deployed, library):
+    app, repo, snapshot = deployed
+    _, _, credentials = library
+    # A public folder with only a private descendant must stay out of guest navigation.
+    next(n for n in snapshot["nodes"] if n["path"] == "private")["acl"] = []
+    repo.commit(snapshot, 1)
+    guest, shared = app.test_client(), app.test_client()
+    assert guest.get("/private").status_code == 404
+    assert guest.get("/private/family").status_code == 403
+    shared.get("/?key=" + credentials["access"]["outer"]["token"])
+    assert b"Secret folder" not in shared.get("/").data
+    shared.get("/?key=" + credentials["access"]["inner"]["token"])
+    assert b"Secret folder" in shared.get("/").data
+    assert b"Secret album" in shared.get("/private").data
+    assert b"Secret folder" not in guest.get("/").data
+    snapshot["access"][0]["expires_at"] = 0
+    repo.commit(snapshot, 2)
+    assert b"Secret folder" not in shared.get("/").data
+    assert shared.get("/private").status_code == 404
+
+
+def test_nested_empty_collections_are_removed_before_pagination(deployed):
+    app, repo, snapshot = deployed
+    folder = next(n for n in snapshot["nodes"] if n["path"] == "trips")
+    album = next(n for n in snapshot["nodes"] if n["path"] == "trips/norway")
+    for i in range(24):
+        path = f"trips/hidden-{i}"
+        snapshot["nodes"].append(dict(folder, path=path, parent="trips", title=f"Hidden {i}"))
+        snapshot["nodes"].append(dict(album, path=path + "/album", parent=path, enabled=False, aliases=[]))
+    repo.commit(snapshot, 1)
+    page = app.test_client().get("/trips").get_data(as_text=True)
+    assert "Hidden" not in page and "Page 1 of" not in page
+    assert 'href="/trips/norway"' in page
+
+
 def test_suggestions_include_nested_localized_collections_and_photo_tags(deployed):
     app, repo, snapshot = deployed
     folder = next(n for n in snapshot["nodes"] if n["path"] == "trips")
     snapshot["nodes"].append(dict(folder, path="trips/città & laghi", parent="trips",
                                   title={"en": "Cities and lakes", "it": "Città e laghi"}))
+    # A visible album can have no photographs yet.
+    album = next(n for n in snapshot["nodes"] if n["path"] == "trips/norway")
+    snapshot["nodes"].append(dict(album, path="trips/città & laghi/como", parent="trips/città & laghi",
+                                  title="Como", aliases=[]))
     name = "Lacs & rivières </script> #1"
     next(m for m in snapshot["media"] if m["album"] == "trips/norway")["tags"].append(name)
     repo.commit(snapshot, 1)

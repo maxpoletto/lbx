@@ -95,6 +95,11 @@ This setting neither assigns tags to photos nor restricts search.
 
 The server renders menus and two-row home previews from visible collections,
 featured tags and recent albums. Each section has independent pagination.
+Only ancestors of accessible albums appear as collections, including in
+search suggestions and nested listings. This filtering happens before
+pagination. Empty albums count if accessible. An otherwise accessible
+non-root folder with no visible albums returns 404 on a direct visit.
+The root can still show the empty library state.
 Photo counts and covers exclude inaccessible albums. The tag index is cached
 by published revision and active access labels. Search suggestions run in
 the browser using localized names of visible folders and all visible tags

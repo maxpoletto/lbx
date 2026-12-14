@@ -159,6 +159,11 @@ and recent albums. **More** opens a paginated list for that section. Recent
 albums are ordered by the most recently modified photo in each album.
 The Collections and Tags menus are available throughout the gallery.
 
+Visitors see a collection only when they can open at least one album
+somewhere inside it. For example, if every album under `2002/` is disabled,
+the year disappears from the gallery. If the albums are private, opening
+a valid sharing link can bring the year back into view.
+
 To choose the tags shown on the home page and in the Tags menu, run
 `./dev lbx album ./photos` and choose **pick** at the featured tags prompt.
 You can also add a list to the root `manifest.json` and sync.
