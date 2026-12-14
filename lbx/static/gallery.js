@@ -10,27 +10,27 @@ function toast(message) {
   toastTimer = setTimeout(() => { element.hidden = true; }, 3200);
 }
 
-const menu = $("menu-toggle");
-menu?.addEventListener("click", () => {
-  const opened = $("sidebar").classList.toggle("open");
-  menu.setAttribute("aria-expanded", String(opened));
-});
-document.addEventListener("click", (event) => {
-  if (menu && !event.target.closest("#sidebar, #menu-toggle")) {
-    $("sidebar").classList.remove("open");
-    menu.setAttribute("aria-expanded", "false");
+function closeMenus(event) {
+  for (const menu of document.querySelectorAll(".main-nav details[open]")) {
+    if (!menu.contains(event.target)) menu.open = false;
   }
-});
+}
+document.addEventListener("click", closeMenus);
+document.addEventListener("focusin", closeMenus);
 document.addEventListener("keydown", (event) => {
   if (event.key === "/" && !event.target.closest("input, textarea, select") && !$("lightbox")?.open) {
     const search = document.querySelector(".search-form input");
     if (search) { event.preventDefault(); search.focus(); }
   }
   if (event.key === "Escape") {
-    $("sidebar")?.classList.remove("open");
-    menu?.setAttribute("aria-expanded", "false");
+    const menu = document.querySelector(".main-nav details[open]");
+    if (menu) {
+      menu.open = false;
+      menu.querySelector("summary").focus();
+    }
   }
 });
+
 $("sort")?.addEventListener("change", (event) => event.target.form.requestSubmit());
 const density = $("density-toggle");
 const grid = $("photo-grid");

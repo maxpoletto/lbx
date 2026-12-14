@@ -8,7 +8,7 @@ import re
 import secrets
 import tempfile
 from datetime import timedelta
-from functools import wraps
+from functools import lru_cache, wraps
 from pathlib import Path
 from urllib.parse import quote, urlencode
 
@@ -26,6 +26,9 @@ from .storage import storage_from_environment
 from .util import LBXError, canonical, text_value
 
 PAGE_SIZE = 48
+CARD_PAGE_SIZE = 24
+HOME_PREVIEW = 12  # Two rows at the widest layout.
+SECTIONS = {"collections": "Collections", "tags": "Tags", "albums": "Recent albums"}
 
 
 class ViewerSession(SecureCookieSessionInterface):
@@ -210,38 +213,87 @@ def create_app(data_dir=None, api_key=None, storage=None):
         first = (page - 1) * PAGE_SIZE + 1
         return [media_dict(row, number) for number, row in enumerate(rows, start=first)]
 
+    @lru_cache(maxsize=16)
+    def tag_index(revision, labels):
+        # Count once per revision and set of access labels. Prefer a different
+        # matching photo for each tag, even when an album shares several tags.
+        counts, first, covers, used = {}, {}, {}, set()
+        with repository.connect() as db:
+            rows = db.execute(f"""SELECT m.tags,s.public_id FROM media m
+                JOIN nodes n ON n.path=m.album JOIN sources s ON s.hash=m.source_hash
+                WHERE m.tags<>'[]' AND {allowed_sql()} ORDER BY m.album,m.filename""", (labels,))
+            for tags, photo in rows:
+                for name in json.loads(tags):
+                    counts[name] = counts.get(name, 0) + 1
+                    first.setdefault(name, photo)
+                    if name not in covers and photo not in used:
+                        covers[name] = photo
+                        used.add(photo)
+        return {name: {"title": name, "count": counts[name],
+                       "cover_url": "/_/m/" + covers.get(name, first[name]) + "?size=small"}
+                for name in sorted(counts, key=str.casefold)}
+
     def common(db):
         state = repository.state()
         site = json.loads(state["site"]) or {"name": "LBX", "author": ""}
-        top = db.execute(f"SELECT n.* FROM nodes n WHERE n.parent='' AND {allowed_sql()} ORDER BY n.path LIMIT 32",
-                         (canonical(g.labels),)).fetchall()
+        labels = canonical(g.labels)
+        folders = db.execute(f"SELECT n.* FROM nodes n WHERE n.kind='folder' AND n.parent='' "
+                             f"AND {allowed_sql()} ORDER BY n.path", (labels,)).fetchall()
+        tags = tag_index(state["revision"], labels)
+        featured = [tags[name] for name in site.get("featured_tags", tags) if name in tags]
         counts = db.execute(f"SELECT count(*) FROM media m JOIN nodes n ON n.path=m.album WHERE {allowed_sql()}",
-                            (canonical(g.labels),)).fetchone()[0]
+                            (labels,)).fetchone()[0]
         session.setdefault("csrf", secrets.token_hex(16))
-        return {"site": site, "navigation": [node_dict(n) for n in top], "photo_count": counts,
+        return {"site": site, "navigation": [node_dict(n) for n in folders],
+                "featured": featured, "photo_count": counts,
                 "has_keys": bool(session.get("keys")), "csrf": session["csrf"], "language": g.lang}
 
-    def cards(db, rows):
+    def cards(db, nodes):
         result = []
-        for row in rows:
-            node = node_dict(row)
-            condition = "n.path=?" if node["kind"] == "album" else "substr(n.path,1,?)=?"
-            params = (node["path"],) if node["kind"] == "album" else (len(node["path"]) + 1, node["path"] + "/")
-            matched = db.execute(f"""SELECT s.public_id,s.metadata,m.filename FROM media m
-                JOIN nodes n ON n.path=m.album JOIN sources s ON s.hash=m.source_hash
-                WHERE {condition} AND {allowed_sql()} ORDER BY (m.filename=?) DESC,m.album,m.filename LIMIT 1""",
-                                 (*params, canonical(g.labels), node["cover"] or "")).fetchone()
-            count = db.execute(f"SELECT count(*) FROM media m JOIN nodes n ON n.path=m.album WHERE {condition} AND {allowed_sql()}",
-                               (*params, canonical(g.labels))).fetchone()[0]
-            node["count"] = count
+        for node in nodes:
+            # Album rows are already authorized. For folders, check every descendant
+            # album before looking up its photos through the (album, filename) index.
+            if node["kind"] == "album":
+                condition, params = "m.album=?", (node["path"],)
+            else:
+                condition = f"m.album IN (SELECT n.path FROM nodes n WHERE substr(n.path,1,?)=? AND {allowed_sql()})"
+                params = (len(node["path"]) + 1, node["path"] + "/", canonical(g.labels))
+            matched = db.execute(f"""SELECT s.public_id FROM media m JOIN sources s ON s.hash=m.source_hash
+                WHERE {condition} ORDER BY (m.filename=?) DESC,m.album,m.filename LIMIT 1""",
+                                 (*params, node["cover"] or "")).fetchone()
+            node["count"] = db.execute(f"SELECT count(*) FROM media m WHERE {condition}", params).fetchone()[0]
             node["cover_url"] = "/_/m/" + matched["public_id"] + "?size=small" if matched else None
             result.append(node)
         return result
 
+    def home(db, context, root, page):
+        section = request.args.get("section", "albums" if page > 1 else "")
+        if section and section not in SECTIONS:
+            abort(404)
+        limit = CARD_PAGE_SIZE if section else HOME_PREVIEW
+        start = (page - 1) * limit
+        labels = canonical(g.labels)
+        totals = {"collections": len(context["navigation"]), "tags": len(context["featured"])}
+        blocks = {}
+        if not section or section == "collections":
+            blocks["collections"] = cards(db, context["navigation"][start:start + limit])
+        if not section or section == "tags":
+            blocks["tags"] = context["featured"][start:start + limit]
+        if not section or section == "albums":
+            albums = f"FROM nodes n WHERE n.kind='album' AND {allowed_sql()}"
+            totals["albums"] = db.execute("SELECT count(*) " + albums, (labels,)).fetchone()[0]
+            recent = db.execute(f"""SELECT n.* {albums}
+                ORDER BY coalesce((SELECT max(m.mtime) FROM media m WHERE m.album=n.path),0) DESC,n.path
+                LIMIT ? OFFSET ?""", (labels, limit, start)).fetchall()
+            blocks["albums"] = cards(db, map(node_dict, recent))
+        pages = max(1, (totals.get(section, 0) + limit - 1) // limit)
+        return render_template("gallery.html", **context, view="home", node=root, section=section,
+                               blocks=blocks, totals=totals, headings=SECTIONS, page=page, pages=pages)
+
     @app.get("/_/search")
     def search():
         q = request.args.get("q", "").strip()[:200]
-        tag = request.args.get("tag", "").strip()[:100]
+        tag = request.args.get("tag", "")
         words = re.findall(r"\w+", q, flags=re.UNICODE)[:12]
         page = max(1, min(1_000_000, request.args.get("page", 1, type=int)))
         with repository.connect() as db:
@@ -263,7 +315,7 @@ def create_app(data_dir=None, api_key=None, storage=None):
                                     "AND ?<>'' AND instr(lower(n.title),lower(?))>0 ORDER BY n.path LIMIT 24",
                                     (canonical(g.labels), q, q)).fetchall()
             return render_template("gallery.html", **context, view="search", node=None, grid=GRID_DEFAULTS, breadcrumbs=[],
-                                   albums=cards(db, album_rows), folders=[], photos=photo_page(rows, page),
+                                   albums=cards(db, map(node_dict, album_rows)), folders=[], photos=photo_page(rows, page),
                                    total=total, page=page, pages=max(1, (total + PAGE_SIZE - 1) // PAGE_SIZE),
                                    query=q, tag=tag, selected="", base_url="/_/search", sort="name")
 
@@ -307,12 +359,14 @@ def create_app(data_dir=None, api_key=None, storage=None):
                 abort(403)
             context = common(db)
             current = node_dict(node)
+            page = max(1, min(1_000_000, request.args.get("page", 1, type=int)))
+            if not path:
+                return home(db, context, current, page)
             crumbs, parent = [], node["parent"]
             while parent is not None:
                 ancestor = db.execute("SELECT * FROM nodes WHERE path=?", (parent,)).fetchone()
                 crumbs.append(node_dict(ancestor))
                 parent = ancestor["parent"]
-            page = max(1, min(1_000_000, request.args.get("page", 1, type=int)))
             sort = request.args.get("sort", node["sort_order"])
             if sort not in SORTS:
                 sort = node["sort_order"]
@@ -334,22 +388,15 @@ def create_app(data_dir=None, api_key=None, storage=None):
             else:
                 total = db.execute(f"SELECT count(*) FROM nodes n WHERE n.parent=? AND {allowed_sql()}",
                                    (node["path"], canonical(g.labels))).fetchone()[0]
-                rows = db.execute(f"SELECT n.* FROM nodes n WHERE n.parent=? AND {allowed_sql()} ORDER BY n.kind DESC,n.path LIMIT 24 OFFSET ?",
-                                  (node["path"], canonical(g.labels), (page - 1) * 24)).fetchall()
-                folders = cards(db, [r for r in rows if r["kind"] == "folder"])
-                albums = cards(db, [r for r in rows if r["kind"] == "album"])
-                view = "folder" if path else "home"
-                if not path:
-                    album_count = db.execute(f"SELECT count(*) FROM nodes n WHERE n.kind='album' AND {allowed_sql()}",
-                                             (canonical(g.labels),)).fetchone()[0]
-                    total = max(total, album_count)
-                    recent = db.execute(f"SELECT n.* FROM nodes n WHERE n.kind='album' AND {allowed_sql()} "
-                                        "ORDER BY coalesce((SELECT max(m.mtime) FROM media m WHERE m.album=n.path),0) DESC,n.path LIMIT 24 OFFSET ?",
-                                        (canonical(g.labels), (page - 1) * 24)).fetchall()
-                    albums = cards(db, recent)
+                rows = db.execute(f"SELECT n.* FROM nodes n WHERE n.parent=? AND {allowed_sql()} ORDER BY n.kind DESC,n.path LIMIT ? OFFSET ?",
+                                  (node["path"], canonical(g.labels), CARD_PAGE_SIZE, (page - 1) * CARD_PAGE_SIZE)).fetchall()
+                folders = cards(db, [node_dict(r) for r in rows if r["kind"] == "folder"])
+                albums = cards(db, [node_dict(r) for r in rows if r["kind"] == "album"])
+                view = "folder"
+            limit = PAGE_SIZE if view == "album" else CARD_PAGE_SIZE
             return render_template("gallery.html", **context, view=view, node=current, grid=current["grid"],
                                    breadcrumbs=list(reversed(crumbs)), folders=folders, albums=albums, photos=photos,
-                                   total=total, page=page, pages=max(1, (total + (PAGE_SIZE if view == 'album' else 24) - 1) // (PAGE_SIZE if view == 'album' else 24)),
+                                   total=total, page=page, pages=max(1, (total + limit - 1) // limit),
                                    query="", tag="", selected=selected, base_url=current["url"], sort=sort)
 
     @app.errorhandler(HTTPException)

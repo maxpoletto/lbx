@@ -91,7 +91,8 @@ Point the interactive editor at the library root to review its settings.
 ```
 
 The root prompts cover the library name, home page heading, author, website
-URL, description, tags, sorting, image limits and [album layout](#album-layout).
+URL, description, tags, sorting, [featured tags](#gallery-navigation), image
+limits and [album layout](#album-layout).
 You can also change filename filters, enable or disable the library, and set
 its visibility. For a private library, enter existing sharing key **labels**.
 LBX checks them against the owner credentials during `doctor` or `sync`.
@@ -150,6 +151,28 @@ A directory holds subdirectories or photographs, never both. An optional
 local `readme.md` supplies the description
 when the manifest omits it or sets it to empty text, including when there is no
 album manifest.
+
+### Gallery navigation
+
+The home page previews up to two rows each of top-level collections, tags
+and recent albums. **More** opens a paginated list for that section. Recent
+albums are ordered by the most recently modified photo in each album.
+The Collections and Tags menus are available throughout the gallery.
+
+To choose the tags shown on the home page and in the Tags menu, run
+`./dev lbx album ./photos` and choose **pick** at the featured tags prompt.
+You can also add a list to the root `manifest.json` and sync.
+
+```json
+{
+  "featured_tags": ["travel", "summer", "mountains"]
+}
+```
+
+The list sets the display order. Only tags on photos the visitor can see
+appear. Omit `featured_tags` for all visible tags in alphabetical order or
+use `[]` to hide the Tags menu and home section. The ordinary `tags` field
+still assigns tags to photos. Every visible tag remains searchable.
 
 ### Album layout
 

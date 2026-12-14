@@ -1,0 +1,87 @@
+import pytest
+
+from lbx.util import LBXError
+
+
+def test_tag_menu_uses_visible_photos_and_manifest_order(deployed, library):
+    app, repo, snapshot = deployed
+    client = app.test_client()
+    home = client.get("/").get_data(as_text=True)
+    assert home.index("collections-title") < home.index("tags-title") < home.index("albums-title")
+    assert home.index("?tag=summer") < home.index("?tag=travel")
+    assert 'class="more' not in home
+
+    private = next(m for m in snapshot["media"] if m["album"] == "private/family")
+    private["tags"] = ["unpublished", "summer"]
+    snapshot["site"]["featured_tags"] = ["travel", "unpublished", "missing", "summer"]
+    repo.commit(snapshot, 1)
+    with repo.connect() as db:
+        token = db.execute("SELECT public_id FROM sources WHERE hash=?", (private["source_hash"],)).fetchone()[0]
+
+    def public_results():
+        for path in ("/", "/?section=tags", "/trips/norway", "/_/search?q=summer"):
+            result = client.get(path).get_data(as_text=True)
+            assert "unpublished" not in result and token not in result
+            assert "missing" not in result
+            assert result.index("?tag=travel") < result.index("?tag=summer")
+            assert 'summer<span>1</span>' in result
+
+    public_results()
+    shared = app.test_client()
+    for label in ("outer", "inner"):
+        shared.get("/?key=" + library[2]["access"][label]["token"])
+    home = shared.get("/").get_data(as_text=True)
+    assert home.index("?tag=travel") < home.index("?tag=unpublished") < home.index("?tag=summer")
+    assert 'summer<span>2</span>' in home and token in home
+    public_results()
+
+    private_node = next(n for n in snapshot["nodes"] if n["path"] == "private/family")
+    private_node["enabled"] = False
+    repo.commit(snapshot, 2)
+    assert "unpublished" not in shared.get("/").get_data(as_text=True)
+
+
+def test_featured_tags_filter_browsing_without_affecting_search(deployed):
+    app, repo, snapshot = deployed
+    client = app.test_client()
+    snapshot["site"]["featured_tags"] = ["summer"]
+    repo.commit(snapshot, 1)
+    home = client.get("/").get_data(as_text=True)
+    assert home.count("?tag=summer") == 2
+    assert "?tag=travel" not in home
+    snapshot["site"]["featured_tags"] = []
+    repo.commit(snapshot, 2)
+    home = client.get("/").get_data(as_text=True)
+    assert "tags-menu" not in home and "tags-title" not in home
+    assert b"fjord.jpg" in client.get("/_/search?tag=summer").data
+
+    snapshot["site"]["featured_tags"] = ["summer", "summer"]
+    with pytest.raises(LBXError, match="featured_tags"):
+        repo.plan(snapshot)
+
+
+def test_each_more_link_paginates_its_own_section(deployed):
+    app, repo, snapshot = deployed
+    folder = next(n for n in snapshot["nodes"] if n["path"] == "trips")
+    album = next(n for n in snapshot["nodes"] if n["path"] == "trips/norway")
+    photo = next(m for m in snapshot["media"] if m["album"] == "trips/norway")
+    for i in range(34):
+        path = f"section-{i:02}"
+        snapshot["nodes"].append(dict(folder, path=path, title=path))
+        snapshot["nodes"].append(dict(album, path=path + "/album", parent=path, title=f"Album {i}", aliases=[]))
+        snapshot["media"].append(dict(photo, album=path + "/album", tags=[f"tag-{i:02}"], mtime=i))
+    repo.commit(snapshot, 1)
+    client = app.test_client()
+    home = client.get("/").get_data(as_text=True)
+    assert 'href="/section-33"' in home  # The menu includes every collection.
+    assert home.index("Album 33") < home.index("Album 32")
+    for kind, card, remaining in [("collections", "folder", 11), ("tags", "tag", 12), ("albums", "album", 11)]:
+        assert home.count(f'class="cover {card}-card"') == 12
+        assert f'href="/?section={kind}"' in home
+        first = client.get(f"/?section={kind}").get_data(as_text=True)
+        assert first.count('class="cover ') == first.count(f'class="cover {card}-card"') == 24
+        assert f'?section={kind}&amp;page=2' in first
+        second = client.get(f"/?section={kind}&page=2").get_data(as_text=True)
+        assert second.count(f'class="cover {card}-card"') == remaining
+        assert f'?section={kind}&amp;page=1' in second
+    assert client.get("/?section=unknown").status_code == 404

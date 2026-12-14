@@ -26,7 +26,7 @@ def prepare_demo(directory, *, server=None):
         write_json(root / "manifest.json", {
             "version": "1", "name": "LBX demo", "author": "",
             "title": "Photo library", "max_size": 2400, "sort_order": "name",
-            "description": "Sample albums with public and private access.",
+            "featured_tags": ["forest", "water", "coast", "mountains", "outdoors", "family"],
             "filter": ["include:*"],
         })
         assets = Path(__file__).parent / "demo_assets"
