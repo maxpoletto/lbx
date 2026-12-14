@@ -345,6 +345,11 @@ def hash_source(photo, expected_stamp, *, read_caption=False):
 
 def scan(root, credentials, *, rehash=False, cache=True, progress=None):
     tree = inventory(root, credentials, progress=progress)
+    return scan_inventory(tree, credentials, rehash=rehash, cache=cache, progress=progress)
+
+
+def scan_inventory(tree, credentials, *, rehash=False, cache=True, progress=None):
+    """Build a sync snapshot from an already validated inventory."""
     root, albums, warnings = tree.root, tree.albums, tree.warnings
     cache_path = root / ".lbx/hash-cache.json"
     keys = credentials.get("access", {})

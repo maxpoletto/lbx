@@ -346,12 +346,33 @@ when redirected.
 | Command | Local work | Server work |
 | --- | --- | --- |
 | `estimate` | Validate the tree, deduplicate originals and sample cached image sizes. | None. |
+| `doctor --visibility-only` | Validate the tree and report visibility without reading photo contents or updating the cache. | None. |
 | `doctor` | Validate the whole tree and rehash every supported photo; `--verify-images` also decodes each unique source. Refreshes the local hash cache. | None. |
 | `sync` | Validate the tree, hash changed files and prepare missing display JPEGs if selected. `--rehash` forces all hashes. | Negotiate missing sources, validate and store uploads, and publish metadata. |
 
-You can go straight to `sync`. Running `doctor` reads every included file even
-on a cache hit, checks readability and counts unique sources. A subsequent
-`sync` can reuse those hashes.
+To check why a collection is missing from the gallery, run
+`./dev lbx doctor ./photos --visibility-only`. A full `doctor` run includes
+the same table. Each cell counts albums and photos after filename filters,
+including repeat copies of the same photo. Rows use top-level directory
+names. Albums directly under the library root share the `(root)` row.
+
+```text
+Visibility by collection (albums / photos)
+Collection          Public         Private        Disabled
+2002/                0 / 0           0 / 0          3 / 75
+2003/               2 / 40          1 / 10           0 / 0
+Total               2 / 40          1 / 10          3 / 75
+Sync includes disabled albums. The gallery hides them from everyone.
+```
+
+The report describes your local manifests, including inherited settings.
+Public albums are open to everyone. Private albums require matching sharing
+keys. A disabled album or ancestor takes precedence over both. Sync still
+includes those files, but the gallery hides them even from key holders.
+
+You can go straight to `sync`. A full `doctor` run reads every included file
+even on a cache hit, checks readability and counts unique sources. A
+subsequent `sync` can reuse those hashes.
 
 For a library synced before embedded captions were supported, run a normal
 `sync`. The one-time **Captions** phase reads missing metadata locally

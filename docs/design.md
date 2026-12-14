@@ -160,6 +160,14 @@ or credentials. `doctor` and `sync` validate key labels against the credentials.
 After confirmation, the editor checks for concurrent changes before replacing
 the manifest with an atomic write.
 
+`doctor` reports visibility from the same inventory used for hashing.
+`doctor --visibility-only` stops after inventory. It validates metadata,
+skips the hash cache and prints just the visibility table on stdout.
+Each album and its included photos count once under its top-level collection
+or the root for direct leaf albums. Disabled takes precedence over private,
+then public. Private means at least one effective access requirement,
+regardless of whether a matching key is currently valid.
+
 `?lang=xx` selects a translation, then English, then the first supplied language.
 Titles, descriptions, captions, and tags are escaped in HTML. All localized
 media text contributes to search; album title text is included with each media

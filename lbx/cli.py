@@ -4,14 +4,17 @@ import os
 import secrets
 import sys
 import time
+from collections import Counter, defaultdict
 from pathlib import Path
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode, urlparse
 from urllib.request import Request, urlopen
 
+from wcwidth import wcswidth
+
 from .db import Repository
 from .images import MAX_UPLOAD_BYTES, display_upload
-from .library import LibraryValidationError, scan, validate_manifest
+from .library import LibraryValidationError, inventory, scan, scan_inventory, validate_manifest
 from .progress import ProgressDisplay, ProgressEvent, byte_size
 from .storage import storage_from_environment
 from .util import LBXError, canonical, new_identity, read_json, write_json
@@ -204,9 +207,42 @@ def _sync_library(args, progress):
     return f"Synced. Server revision {result['revision']}."
 
 
+def print_visibility(tree):
+    """Count each album and its included files once, using inherited settings."""
+    groups = defaultdict(Counter)
+    totals = Counter()
+    for album, photos, _ in tree.albums:
+        top, _, rest = album["path"].partition("/")
+        collection = top + "/" if rest else "(root)"
+        if not album["enabled"]:
+            status = "Disabled"
+        elif album["acl"]:
+            status = "Private"
+        else:
+            status = "Public"
+        for counts in (groups[collection], totals):
+            counts[status, "albums"] += 1
+            counts[status, "photos"] += len(photos)
+
+    columns = ("Public", "Private", "Disabled")
+    width = max(wcswidth(name) for name in ["Collection", *groups])
+    print("Visibility by collection (albums / photos)")
+    print("Collection".ljust(width), *(status.rjust(14) for status in columns), sep="  ")
+    for name, counts in [*sorted(groups.items()), ("Total", totals)]:
+        cells = [f"{counts[status, 'albums']:,} / {counts[status, 'photos']:,}" for status in columns]
+        print(name + " " * (width - wcswidth(name)), *(cell.rjust(14) for cell in cells), sep="  ")
+    if totals["Disabled", "albums"]:
+        print("Sync includes disabled albums. The gallery hides them from everyone.")
+
+
 def doctor_library(args):
     with ProgressDisplay(enabled=not args.no_progress) as progress:
-        snapshot, files, warnings = scan(args.root, owner_credentials(args), rehash=True, progress=progress)
+        credentials = owner_credentials(args)
+        tree = inventory(args.root, credentials, progress=progress)
+        if args.visibility_only:
+            print_visibility(tree)
+            return
+        snapshot, files, warnings = scan_inventory(tree, credentials, rehash=True, progress=progress)
         if args.verify_images:
             from .images import inspect_image
             errors, images = [], []
@@ -239,6 +275,7 @@ def doctor_library(args):
                                    finished=True))
         for warning in warnings:
             print(f"Warning: {warning}")
+        print_visibility(tree)
         print(f"Library valid: {len(snapshot['nodes'])} directories, {len(snapshot['media'])} photographs, {len(files)} unique sources.")
 
 
@@ -329,9 +366,14 @@ Run 'lbx help COMMAND' for options, for example 'lbx help sync'.""",
     sync.add_argument("--no-progress", action="store_true", help="Hide progress output on stderr")
     sync.add_argument("-v", "--verbose", action="store_true", help="Show phase summaries, warnings, plan and upload paths")
 
-    doctor = commands.add_parser("doctor", help="Validate local metadata and rehash all photos; no server requests")
+    doctor = commands.add_parser("doctor", help="Check the local library and report album and photo visibility",
+                                 description="Report public, private and disabled albums and photos by collection. "
+                                             "By default, validate metadata and rehash all included photos locally.")
     library_arguments(doctor)
-    doctor.add_argument("--verify-images", action="store_true", help="Decode every unique image, as the server does on upload")
+    checks = doctor.add_mutually_exclusive_group()
+    checks.add_argument("--visibility-only", action="store_true",
+                        help="Report visibility from the local inventory without hashing photos or updating the cache")
+    checks.add_argument("--verify-images", action="store_true", help="Decode every unique image, as the server does on upload")
     doctor.add_argument("--no-progress", action="store_true", help="Hide progress output on stderr")
 
     status = commands.add_parser("status", help="Read authenticated server statistics")
