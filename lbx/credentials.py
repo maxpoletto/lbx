@@ -1,6 +1,7 @@
 """Read the local owner's file separately from any network API override."""
 
 import os
+import shlex
 import time
 from pathlib import Path
 
@@ -10,6 +11,13 @@ from .util import LBXError, read_json
 def credential_path(root, explicit=None):
     root = Path(root).resolve()
     return Path(explicit or os.getenv("LBX_CREDENTIALS") or root.with_name(root.name + ".owner.json"))
+
+
+def owner_command(command, root, credentials):
+    args = ["lbx", command, str(root)]
+    if credentials:
+        args.extend(["--credentials", str(credentials)])
+    return shlex.join(args)
 
 
 def read_owner(root, path):

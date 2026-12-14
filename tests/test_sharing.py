@@ -39,7 +39,7 @@ def test_guided_create_list_revoke(library, monkeypatch, capsys):
 
 def test_explicit_access_commands_and_custom_credentials(library, tmp_path, monkeypatch, capsys):
     root, owner, original = library
-    custom = tmp_path / "custom.json"
+    custom = tmp_path / "custom owner.json"
     write_json(custom, original, private=True)
     args = [str(root), "new", "--credentials", str(custom)]
     assert main(["access", "create", *args, "--expires", "-1"]) == 1
@@ -52,6 +52,13 @@ def test_explicit_access_commands_and_custom_credentials(library, tmp_path, monk
     assert guided(monkeypatch, ["access", "create", root, "--credentials", custom], "other", "", "y") == 0
     assert "other" in read_json(custom)["access"]
     assert read_json(owner) == original
+    assert f"lbx sync {root} --credentials '{custom}'" in capsys.readouterr().out
+    album = root / "new"
+    album.mkdir()
+    assert guided(monkeypatch, ["album", album, "--credentials", custom],
+                  "", "", "", "", "", "private", "other", "", "y") == 0
+    assert read_json(album / "manifest.json")["access"] == ["other"]
+    assert f"lbx sync {root} --credentials '{custom}'" in capsys.readouterr().out
 
 
 def test_guided_access_cancels_without_overwriting_credentials(library, monkeypatch, capsys):

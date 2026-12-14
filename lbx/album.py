@@ -11,7 +11,7 @@ from pathlib import Path
 from prompt_toolkit import prompt
 from prompt_toolkit.completion import WordCompleter
 
-from .credentials import active, credential_path, read_owner
+from .credentials import active, credential_path, owner_command, read_owner
 from .library import EXTENSIONS, GRID_DEFAULTS, SORTS, included_by_filters, validate_manifest
 from .util import LBXError, clean_path, read_json, write_json
 
@@ -320,7 +320,8 @@ def edit_publishing(album, data, credentials):
             keys = read_owner(album.root, path).get("access", {})
             choices = sorted(label for label, key in keys.items() if active(key))
             if not choices and data.get("visibility") == "private" and not data.get("access"):
-                raise LBXError(f"No active keys. Run lbx access {shlex.quote(str(album.root))} to create one first.")
+                command = owner_command("access", album.root, credentials)
+                raise LBXError(f"No active keys. Run {command} to create one first.")
         print("Any one of these labels unlocks this level. Enter one per line, then a blank line.")
         print("Use key labels from lbx access. Keep secret tokens out of the manifest.")
         edit_list(data, "access", "Access label", choices)
@@ -386,6 +387,6 @@ def edit_album(directory, *, credentials=None):
     write_json(path, data, mode=path.stat().st_mode & 0o777 if path.exists() else 0o644)
     print(f"Saved {path}")
     if (album.root / ".lbx/identity.json").is_file():
-        print(f"Run lbx sync {shlex.quote(str(album.root))} to publish.")
+        print(f"Run {owner_command('sync', album.root, credentials)} to publish.")
     else:
         print(f"Run lbx init {shlex.quote(str(album.root))} before the first sync.")

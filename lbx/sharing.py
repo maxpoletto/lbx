@@ -2,13 +2,12 @@
 
 import os
 import secrets
-import shlex
 import time
 from datetime import datetime
 from urllib.parse import urlencode, urlparse
 
 from .album import ask
-from .credentials import active, credential_path, read_owner
+from .credentials import active, credential_path, owner_command, read_owner
 from .library import inventory
 from .util import LBXError, clean_path, read_json, write_json
 from .web import content_url
@@ -125,7 +124,7 @@ def manage_keys(args):
         print("Use lbx album to set private visibility and assign this label.")
     else:
         print("Key revoked locally.")
-    print(f"Run lbx sync {shlex.quote(str(args.root))} to publish the change.")
+    print(f"Run {owner_command('sync', args.root, args.credentials)} to publish the change.")
 
 
 def select_destination(tree, path):
