@@ -1,0 +1,25 @@
+"""Read the local owner's file separately from any network API override."""
+
+import os
+import time
+from pathlib import Path
+
+from .util import LBXError, read_json
+
+
+def credential_path(root, explicit=None):
+    root = Path(root).resolve()
+    return Path(explicit or os.getenv("LBX_CREDENTIALS") or root.with_name(root.name + ".owner.json"))
+
+
+def read_owner(root, path):
+    owner = read_json(path)
+    identity = read_json(Path(root) / ".lbx/identity.json")
+    if owner.get("site_id") != identity.get("site_id"):
+        raise LBXError("These owner credentials belong to another collection")
+    return owner
+
+
+def active(key):
+    expiry = key.get("expires_at")
+    return expiry is None or expiry > time.time()

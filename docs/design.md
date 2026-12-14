@@ -152,11 +152,14 @@ user through site details, tags, sorting, image limits, album layout,
 filters, enabled state and access. The version stays fixed. A home page
 heading that matches the old library name follows a rename unless edited
 separately. A leaf album gets prompts for title, description, tags, sort
-order and cover (`title_photo`). Other album fields are preserved.
+order, cover (`title_photo`), enabled state and access. The editor reports
+inherited restrictions and previews visibility after sync.
 
 Both modes read tag suggestions from folder, album and photo metadata in the
-master tree without hashing or decoding photos. The editor needs no server
-or credentials. `doctor` and `sync` validate key labels against the credentials.
+master tree without hashing or decoding photos. The editor works offline.
+When an owner file is available, the private access prompt offers active
+labels from that file. Before initialization or without credentials, labels
+can be entered manually. `doctor` and `sync` validate them against the credentials.
 After confirmation, the editor checks for concurrent changes before replacing
 the manifest with an atomic write.
 

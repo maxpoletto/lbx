@@ -104,7 +104,16 @@ To create or update a leaf album's `manifest.json`, use its directory instead.
 ./dev lbx album ./photos/trips/norway
 ```
 
-The album prompts cover title, description, tags, sort order and cover photo.
+The album prompts cover title, description, tags, sort order, cover photo
+and publishing. You can re-enable a disabled album and set it to private
+in the same edit. Review who can see it after sync before saving.
+Disabling a parent hides every descendant. Choosing public for an album
+keeps any private requirements on its parents.
+
+For private access, enter one key label per line. Any one of these labels
+unlocks that level. Press **Tab** for active labels from the owner file,
+or pass `--credentials PATH` if it lives elsewhere. See [Private sharing](#private-sharing).
+
 In either mode, **Enter** keeps the current setting. Type `-` to reset it.
 For existing translations, it prompts once per language.
 

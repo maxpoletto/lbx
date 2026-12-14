@@ -12,6 +12,7 @@ from urllib.request import Request, urlopen
 
 from wcwidth import wcswidth
 
+from .credentials import credential_path, read_owner
 from .db import Repository
 from .images import MAX_UPLOAD_BYTES, display_upload
 from .library import LibraryValidationError, inventory, scan, scan_inventory, validate_manifest
@@ -20,11 +21,6 @@ from .storage import storage_from_environment
 from .util import LBXError, canonical, new_identity, read_json, write_json
 
 DEFAULT_PORT = 8001
-
-
-def credential_path(root, explicit=None):
-    root = Path(root).resolve()
-    return Path(explicit or os.getenv("LBX_CREDENTIALS") or root.with_name(root.name + ".owner.json"))
 
 
 def initialize(root, *, name="My photographs", author="", credentials=None):
@@ -57,13 +53,7 @@ def initialize(root, *, name="My photographs", author="", credentials=None):
 
 
 def owner_credentials(args):
-    value = read_json(credential_path(args.root, args.credentials))
-    if os.getenv("LBX_API_KEY"):
-        value["api_key"] = os.environ["LBX_API_KEY"]
-    identity = read_json(Path(args.root) / ".lbx/identity.json")
-    if value.get("site_id") != identity.get("site_id"):
-        raise LBXError("These owner credentials belong to another collection")
-    return value
+    return read_owner(args.root, credential_path(args.root, args.credentials))
 
 
 class Client:
@@ -95,7 +85,8 @@ class Client:
 
 
 def client_for(args, credentials):
-    return Client(args.server or os.getenv("LBX_SERVER") or credentials["server"], credentials["api_key"],
+    return Client(args.server or os.getenv("LBX_SERVER") or credentials["server"],
+                  os.getenv("LBX_API_KEY") or credentials["api_key"],
                   allow_http=getattr(args, "allow_insecure_http", False))
 
 
@@ -346,8 +337,11 @@ Run 'lbx help COMMAND' for options, for example 'lbx help sync'.""",
     album = commands.add_parser("album", help="Edit library settings or a leaf album's manifest interactively",
                                 description="Choose the library root for site settings and album defaults, "
                                             "or a leaf album for its title, description, tags, sort order and cover. "
+                                            "Both let you enable or disable publishing, choose public or private "
+                                            "visibility and assign key labels created with lbx access. "
                                             "Press Tab to complete tags and choices. Review changes before saving.")
     album.add_argument("directory", type=Path, help="Library root or existing leaf album")
+    album.add_argument("--credentials", type=Path, help="Owner JSON for access label completion")
 
     estimate = commands.add_parser("estimate", help="Estimate storage for a fresh server offline",
                                    description="Measure distinct originals and sample on-demand images locally. "
@@ -432,7 +426,7 @@ def main(argv=None):
                   "then run lbx sync in another terminal.")
         elif args.command == "album":
             from .album import edit_album
-            edit_album(args.directory)
+            edit_album(args.directory, credentials=args.credentials)
         elif args.command == "estimate":
             from .estimate import estimate_library
             with ProgressDisplay(enabled=not args.no_progress, compact=True) as progress:

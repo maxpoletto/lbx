@@ -11,6 +11,7 @@ from pathlib import Path
 from prompt_toolkit import prompt
 from prompt_toolkit.completion import WordCompleter
 
+from .credentials import active, credential_path, read_owner
 from .library import EXTENSIONS, GRID_DEFAULTS, SORTS, included_by_filters, validate_manifest
 from .util import LBXError, clean_path, read_json, write_json
 
@@ -23,6 +24,8 @@ class Album:
     inherited_tags: set[str]
     inherited_sort: str
     photos: list[str]
+    disabled_by: Path | None = None
+    inherited_access: tuple[tuple[str, ...], ...] = ()
 
 
 def load_album(directory):
@@ -32,6 +35,7 @@ def load_album(directory):
 
     # Walk up from the album so the closest filter and sort settings win.
     filters, tags, sort = [], set(), None
+    disabled_by, access = None, []
     for folder in (directory, *directory.parents):
         path = folder / "manifest.json"
         if folder.is_symlink() or path.is_symlink():
@@ -50,6 +54,10 @@ def load_album(directory):
         else:
             tags.update(data.get("tags", []))
             sort = sort or data.get("sort_order")
+            if not data.get("enabled", True):
+                disabled_by = path
+            if data.get("visibility") == "private":
+                access.append(tuple(data["access"]))
         if is_root:
             break
     else:
@@ -66,7 +74,8 @@ def load_album(directory):
             raise LBXError(f"{directory}: choose a leaf album without subdirectories")
         if entry.is_file() and entry.suffix.lower() in EXTENSIONS and included_by_filters(entry.name, filters):
             photos.append(clean_path(entry.name))
-    return Album(folder, directory, manifest, tags, sort or "taken", sorted(photos))
+    return Album(folder, directory, manifest, tags, sort or "taken", sorted(photos),
+                 disabled_by, tuple(reversed(access)))
 
 
 def library_tags(root):
@@ -224,18 +233,23 @@ def edit_switch(data, key, label, default):
         print("Choose yes or no.")
 
 
-def edit_list(data, key, label):
+def edit_list(data, key, label, choices=None):
     """Replace a list one entry per line so patterns can contain spaces and commas."""
     original = data.get(key, [])
     values = []
     while True:
-        answer = ask("Next entry") if values else ask(label, ", ".join(original) or "none")
+        answer = ask("Next entry" if values else label, "" if values else ", ".join(original) or "none",
+                     choices or ())
         if answer and answer != "-":
-            try:
-                validate_manifest({**data, key: [answer]}, root=True, album=False)
-            except LBXError as exc:
-                print(exc)
+            if choices is not None and answer not in choices:
+                print("Choose an active label with Tab or create a key with lbx access.")
                 continue
+            if key == "filter":
+                try:
+                    validate_manifest({**data, key: [answer]}, root=True, album=False)
+                except LBXError as exc:
+                    print(exc)
+                    continue
             values.append(answer)
             continue
         if answer == "-":
@@ -243,7 +257,7 @@ def edit_list(data, key, label):
         elif not values and original:
             return
         if key == "access" and data.get("visibility") == "private" and not values:
-            print("A private library requires at least one access label.")
+            print("Private visibility requires at least one access label.")
             continue
         if values != original:
             if values:
@@ -289,14 +303,36 @@ def edit_library_defaults(data):
     print("\nPublishing settings apply to the whole library.")
     print("The first matching filter wins. To replace the list, enter one rule per line, then a blank line.")
     edit_list(data, "filter", "Filename filter (e.g. exclude:*.tif or include:*)")
-    edit_switch(data, "enabled", "Enable the library?", True)
-    edit_field(data, "visibility", "Visibility (public/private, reset to public)", "public", ["public", "private"])
+
+def edit_publishing(album, data, credentials):
+    target = "library" if album.directory == album.root else "album"
+    print("\nDisabled content still syncs but stays hidden from everyone.")
+    if album.disabled_by:
+        print(f"An ancestor disables this album in {album.disabled_by}. Enabling it here cannot override that.")
+    for group in album.inherited_access:
+        print("Inherited private access requires one of  " + ", ".join(group))
+    edit_switch(data, "enabled", f"Enable the {target}?", True)
+    edit_field(data, "visibility", "Local visibility (public/private, reset to public)", "public", ["public", "private"])
     if data.get("visibility") == "private" or data.get("access"):
-        print("Use existing key labels only. To replace the list, enter one label per line, then a blank line.")
-        edit_list(data, "access", "Access label")
+        choices = None
+        path = credential_path(album.root, credentials)
+        if (album.root / ".lbx/identity.json").is_file() and (credentials or path.is_file()):
+            keys = read_owner(album.root, path).get("access", {})
+            choices = sorted(label for label, key in keys.items() if active(key))
+            if not choices and data.get("visibility") == "private" and not data.get("access"):
+                raise LBXError(f"No active keys. Run lbx access {shlex.quote(str(album.root))} to create one first.")
+        print("Any one of these labels unlocks this level. Enter one per line, then a blank line.")
+        print("Use key labels from lbx access. Keep secret tokens out of the manifest.")
+        edit_list(data, "access", "Access label", choices)
+    if album.disabled_by or not data.get("enabled", True):
+        print("After sync this will be disabled.")
+    elif album.inherited_access or data.get("visibility") == "private":
+        print("After sync this will be private. Each private level requires a matching key.")
+    else:
+        print(f"After sync this {target} will be public.")
 
 
-def edit_album(directory):
+def edit_album(directory, *, credentials=None):
     album = load_album(directory)
     path = album.directory / "manifest.json"
     data = album.manifest.copy()
@@ -329,6 +365,7 @@ def edit_album(directory):
             cover = data.get("title_photo", data.get("highlight_photo"))
             if cover and cover not in album.photos:
                 raise LBXError(f"{path}: {cover} is not an included photo")
+        edit_publishing(album, data, credentials)
         validate_manifest(data, root=is_root, album=not is_root)
         if data == album.manifest:
             print("No changes.")
