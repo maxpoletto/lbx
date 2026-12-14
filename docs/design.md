@@ -213,6 +213,11 @@ Owner API requests require `Authorization: Bearer <api_key>`. `init` generates
 secrets. The prototype supports optional expiries and local revocation followed
 by sync. There is no server-only key lifecycle state to lose during a rebuild.
 
+`lbx access ROOT` lists key labels and status, then offers to create or
+revoke a key. The guided editor checks for concurrent changes to the owner
+file before saving. The explicit `access create ROOT LABEL` form also prints
+the token. Revoking a key preserves its label so manifests still validate.
+
 Opening `?key=TOKEN` (repeat for multiple keys) validates token hashes, puts up
 to 24 hashes in a signed cookie, and redirects to the URL without keys. A form
 also accepts a key. The cookie is HttpOnly, SameSite=Lax, Secure over HTTPS, and

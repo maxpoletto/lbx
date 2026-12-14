@@ -389,15 +389,44 @@ Run 'lbx help COMMAND' for options, for example 'lbx help sync'.""",
     for command in (server, demo):
         command.add_argument("-v", "--verbose", action="store_true", help="Also log successful sync requests")
 
-    access = commands.add_parser("access", help="Manage labeled sharing keys in the owner's credential file")
-    actions = access.add_subparsers(dest="action", required=True)
-    for action in ("create", "list", "revoke"):
-        command = actions.add_parser(action)
+    access = commands.add_parser(
+        "access", help="Manage sharing keys interactively with lbx access ROOT",
+        usage="lbx access ROOT [--credentials FILE]\n       lbx access {create,list,revoke} ...",
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+        description="""Run lbx access ROOT to see your keys, create one or revoke one.
+A label such as family names a secret key in the owner file. Set an album
+to private with lbx album and assign the label. Run lbx sync to publish
+the changes, then use lbx share to print a link for a visitor.
+
+Anyone with the key can use it wherever that label grants access.""",
+        epilog="""Examples
+  lbx access ./photos
+  lbx access create ./photos family --expires 90
+  lbx access list ./photos
+  lbx access revoke ./photos family
+  lbx sync ./photos
+
+Use lbx help access create for options. Pass --credentials FILE to use
+a different owner file.""",
+    )
+    actions = access.add_subparsers(dest="action", required=True, metavar="ACTION")
+    for action, summary in (
+        ("manage", "List keys and guide creation or revocation"),
+        ("create", "Create a key with an optional expiry in days"),
+        ("list", "Show labels, status and expiry dates without revealing keys"),
+        ("revoke", "Invalidate a key and its existing sessions after the next sync"),
+    ):
+        command = actions.add_parser(action, help=summary, description=summary + ".")
         library_arguments(command)
         if action != "list":
-            command.add_argument("label")
+            command.set_defaults(label=None, expires=None)
+        if action in ("create", "revoke"):
+            command.add_argument("label", nargs="?", help="Key name. Omit to choose interactively.")
         if action == "create":
-            command.add_argument("--expires", type=int, metavar="DAYS", help="Expire after this many days")
+            command.description += (" With a label, the command prints the secret token. "
+                                    "Omit the label for guided creation without printing the token. "
+                                    "Use the label in lbx album, then run lbx sync.")
+            command.add_argument("--expires", type=int, metavar="DAYS", help="Positive whole days until expiry (default never)")
 
     share = commands.add_parser("share", help="Print an invitation link; no messages are sent")
     library_arguments(share)
@@ -416,6 +445,10 @@ def main(argv=None):
         argv = sys.argv[1:]
     if argv and argv[0] == "help":
         argv = [*argv[1:], "--help"]
+    if len(argv) == 1 and argv[0] in ("access", "share"):
+        argv = [argv[0], "--help"]
+    if len(argv) > 1 and argv[0] == "access" and argv[1] not in ("manage", "create", "list", "revoke", "-h", "--help"):
+        argv = ["access", "manage", *argv[1:]]
     args = parser().parse_args(argv)
     try:
         if args.command == "init":
@@ -450,27 +483,8 @@ def main(argv=None):
                 args.credentials = credentials
                 serve(args)
         elif args.command == "access":
-            credentials = owner_credentials(args)
-            keys = credentials.setdefault("access", {})
-            if args.action == "list":
-                for label, key in sorted(keys.items()):
-                    expires = key.get("expires_at")
-                    print(f"{label}: {'revoked / expired' if expires is not None and expires < time.time() else 'active'}")
-            elif args.action == "create":
-                if args.label in keys:
-                    raise LBXError("That label already exists; use a new label to rotate a key")
-                if args.expires is not None and args.expires <= 0:
-                    raise LBXError("--expires must be a positive number of days")
-                token = secrets.token_urlsafe(32)
-                keys[args.label] = {"token": token, "expires_at": time.time() + args.expires * 86400 if args.expires else None}
-                write_json(credential_path(args.root, args.credentials), credentials, private=True)
-                print(f"Created {args.label}. Token: {token}\nUse the label in manifest access arrays, then run lbx sync.")
-            else:
-                if args.label not in keys:
-                    raise LBXError("Unknown access label")
-                keys[args.label]["expires_at"] = 0
-                write_json(credential_path(args.root, args.credentials), credentials, private=True)
-                print("Key revoked locally. Run lbx sync to revoke it on the server.")
+            from .sharing import manage_keys
+            manage_keys(args)
         elif args.command == "share":
             from .util import clean_path
             from .web import content_url
@@ -489,6 +503,11 @@ def main(argv=None):
         elif args.command == "backup":
             Repository(args.data, storage_from_environment(args.data)).backup(args.output)
             print(f"Consistent metadata backup: {args.output}\nAlso copy the object store, master identity, and owner credentials.")
+    except (EOFError, KeyboardInterrupt):
+        if args.command not in ("access", "share"):
+            raise
+        print("lbx: Cancelled.", file=sys.stderr)
+        return 1
     except (LBXError, OSError, KeyError) as exc:
         print(f"lbx: {exc}", file=sys.stderr)
         return 1

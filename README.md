@@ -408,15 +408,29 @@ for variant sizes and processing details.
 
 ## Private sharing
 
-Create a key, then reference its **label** in a folder or album manifest:
+Run `./dev lbx access ./photos` to see existing sharing keys, including
+their expiry dates. Choose **create** and give the key a label such as
+`family`. Leave the number of days blank for no expiry. Review the change
+and confirm to save it in the owner file. The guided flow keeps the secret
+token out of the terminal.
+
+Use `./dev lbx album ./photos/trips/norway` to enable the album, set its
+visibility to **private** and add the **label** `family`. Use the label
+in a manifest only. Anyone with the secret token can use that key.
+
+You can also manage keys directly. The explicit `create` command below
+prints the token, so keep its output private.
 
 ```sh
 ./dev lbx access create ./photos family --expires 90
+./dev lbx access list ./photos
 ```
+
+The corresponding folder or album manifest might contain
 
 ```json
 {
-  "title": "Family",
+  "title": "Norway",
   "visibility": "private",
   "access": ["family"]
 }
@@ -424,7 +438,7 @@ Create a key, then reference its **label** in a folder or album manifest:
 
 ```sh
 ./dev lbx sync ./photos
-./dev lbx share ./photos family --label family
+./dev lbx share ./photos trips/norway --label family
 ```
 
 Every private ancestor must be unlocked. For two levels using different keys,
