@@ -15,7 +15,7 @@ EXTENSIONS = {".jpg", ".jpeg", ".png", ".webp", ".tif", ".tiff"}
 SORTS = {"name", "name:rev", "taken", "taken:rev", "mtime", "mtime:rev"}
 GRID_DEFAULTS = {"thumbnail_shape": "original", "thumbnail_size": 320,
                  "show_captions": True, "show_photo_numbers": True}
-ROOT_FIELDS = {"version", "name", "author", "url", "max_size", "upload_mode"}
+ROOT_FIELDS = {"version", "name", "author", "url", "max_size", "upload_mode", "featured_tags"}
 FIELDS = {*ROOT_FIELDS, "title", "description", "enabled",
           "visibility", "access", "tags", "sort_order", "filter", "aliases", "title_photo",
           "highlight_photo", "media", *GRID_DEFAULTS}
@@ -76,6 +76,14 @@ def validate_grid(settings):
             raise LBXError(f"{key} must be true or false")
 
 
+def validate_featured_tags(site):
+    if "featured_tags" in site:
+        tags = site["featured_tags"]
+        string_list(tags, "featured_tags")
+        if len(set(tags)) != len(tags) or any(not tag.strip() for tag in tags):
+            raise LBXError("featured_tags must contain distinct, nonblank tag names")
+
+
 def validate_upload_mode(site):
     mode = site.get("upload_mode", "original")
     if mode not in ("original", "display"):
@@ -116,6 +124,7 @@ def validate_manifest(manifest, *, root, album):
     if type(cap) is not int or not 0 <= cap <= 20000:
         raise LBXError("max_size must be an integer between 0 and 20000")
     validate_upload_mode(manifest)
+    validate_featured_tags(manifest)
     for key in ("access", "tags", "filter", "aliases"):
         if key in manifest:
             string_list(manifest[key], key)
@@ -318,6 +327,8 @@ def inventory(root, credentials, *, progress=None):
             (("name", "LBX"), ("author", ""), ("url", ""), ("max_size", 0))}
     if site_manifest.get("upload_mode") == "display":
         site["upload_mode"] = "display"
+    if "featured_tags" in site_manifest:
+        site["featured_tags"] = site_manifest["featured_tags"]
     return Inventory(root, identity, site, nodes, albums, warnings)
 
 

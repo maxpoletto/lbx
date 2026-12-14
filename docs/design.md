@@ -77,7 +77,7 @@ are reported without being followed. The top
 validation so a misspelled privacy field cannot quietly become public.
 
 Root-only fields include `version` (must be `"1"`), `name` (required), `author`,
-`url`, `max_size` and `upload_mode`. The `url` field is informational. Use CLI
+`url`, `featured_tags`, `max_size` and `upload_mode`. The `url` field is informational. Use CLI
 or server configuration to choose where to sync. `max_size` is an integer
 from 0 to 20,000, measuring the
 longest edge in pixels. In the default `"original"` upload mode, omission or
@@ -87,6 +87,11 @@ folder fields too.
 `init` validates and preserves an existing root manifest, creating a default
 only when it is absent. It refuses to replace existing library identity or
 owner credential files and lists those paths in its error message.
+
+`featured_tags` is an ordered list of distinct tag names for the home page
+and Tags menu. Omit it for all visible tags in alphabetical order, or use
+`[]` to hide both. Only tags on photos the viewer can access are eligible.
+This setting neither assigns tags to photos nor restricts search.
 
 | Folder/album field | Default and behavior |
 | --- | --- |

@@ -133,8 +133,8 @@ def edit_field(data, key, label, fallback="", choices=None):
         return
 
 
-def edit_tags(data, inherited, known):
-    original = data.get("tags", [])
+def edit_tags(data, inherited, known, key="tags"):
+    original = data.get(key, [])
     tags = original.copy()
     if inherited:
         print("Inherited tags  " + ", ".join(sorted(inherited)))
@@ -143,7 +143,7 @@ def edit_tags(data, inherited, known):
         available = sorted(known.difference(tags, inherited), key=lambda tag: (tag.casefold(), tag))
         choices = ["+" + tag if tag.startswith(("-", "+", "?")) else tag for tag in available]
         choices.extend("-" + tag for tag in tags)
-        answer = ask("Tag", ", ".join(tags) or "none", choices)
+        answer = ask("Tag" if key == "tags" else "Featured tag", ", ".join(tags) or "none", choices)
         if not answer:
             break
         if answer == "?":
@@ -164,10 +164,29 @@ def edit_tags(data, inherited, known):
                 tags.append(tag)
                 known.add(tag)
     if tags != original:
-        if tags:
-            data["tags"] = tags
+        if tags or key == "featured_tags":
+            data[key] = tags
         else:
-            data.pop("tags", None)
+            data.pop(key, None)
+
+
+def edit_featured_tags(data, known):
+    print("\nChoose tags for the home page and Tags menu. This does not tag any photos.")
+    current = "all" if "featured_tags" not in data else "pick" if data["featured_tags"] else "none"
+    while True:
+        answer = ask("Featured tags (all/pick/none)", current, ["all", "pick", "none"]).lower() or current
+        if answer in ("-", "all"):
+            data.pop("featured_tags", None)
+        elif answer == "none":
+            data["featured_tags"] = []
+        elif answer == "pick":
+            print("Add tags in display order.")
+            data.setdefault("featured_tags", [])
+            edit_tags(data, set(), known, "featured_tags")
+        else:
+            print("Choose all, pick or none.")
+            continue
+        return
 
 
 def edit_number(data, key, label, default):
@@ -297,10 +316,12 @@ def edit_album(directory):
         edit_field(data, "description", "Description", description)
         if is_root:
             print("\nTags and sort order apply throughout the library. Albums can override the sort order.")
-        edit_tags(data, album.inherited_tags, library_tags(album.root))
+        known = library_tags(album.root)
+        edit_tags(data, album.inherited_tags, known)
         edit_field(data, "sort_order", "Sort order (taken, name, mtime, optional :rev)", album.inherited_sort,
                    sorted(SORTS))
         if is_root:
+            edit_featured_tags(data, known)
             edit_library_defaults(data)
         else:
             if album.photos or data.get("title_photo"):

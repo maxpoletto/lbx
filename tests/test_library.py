@@ -7,6 +7,29 @@ from lbx.util import LBXError, read_json, write_json
 from conftest import photo
 
 
+@pytest.mark.parametrize("value", ["summer", [" "], ["a", "a"], [42], None])
+def test_featured_tags_must_be_an_ordered_list_of_distinct_names(library, value):
+    root, _, credentials = library
+    path = root / "manifest.json"
+    write_json(path, dict(read_json(path), featured_tags=value))
+    with pytest.raises(LibraryValidationError, match="featured_tags"):
+        scan(root, credentials)
+
+
+def test_featured_tags_are_root_only_and_do_not_assign_tags(library):
+    root, _, credentials = library
+    path = root / "manifest.json"
+    assert "featured_tags" not in scan(root, credentials)[0]["site"]
+    for tags in ([], ["travel", "summer", "unused"]):
+        write_json(path, dict(read_json(path), featured_tags=tags))
+        snapshot, _, _ = scan(root, credentials)
+        assert snapshot["site"]["featured_tags"] == tags
+        assert all("unused" not in item["tags"] for item in snapshot["media"])
+    write_json(root / "trips/manifest.json", {"featured_tags": []})
+    with pytest.raises(LibraryValidationError, match="root manifest"):
+        scan(root, credentials)
+
+
 def test_defaults_inheritance_and_localized_metadata(library):
     root, _, credentials = library
     snapshot, files, _ = scan(root, credentials)

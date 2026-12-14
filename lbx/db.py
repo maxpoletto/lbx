@@ -11,7 +11,7 @@ from contextlib import contextmanager
 from pathlib import Path
 
 from .images import inspect_image, source_key
-from .library import SORTS, validate_grid, validate_upload_mode
+from .library import SORTS, validate_featured_tags, validate_grid, validate_upload_mode
 from .util import LBXError, all_text, canonical, clean_path, digest
 
 SCHEMA = """
@@ -144,6 +144,7 @@ def validate_snapshot(snapshot):
         if type(cap) is not int or not 0 <= cap <= 20000:
             raise LBXError("Invalid max_size")
         validate_upload_mode(snapshot["site"])
+        validate_featured_tags(snapshot["site"])
     except (KeyError, TypeError, AttributeError) as exc:
         raise LBXError("Malformed snapshot") from exc
 
