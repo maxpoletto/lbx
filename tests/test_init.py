@@ -6,6 +6,22 @@ from lbx.util import LBXError, read_json, write_json
 from conftest import photo
 
 
+@pytest.mark.parametrize("command", [[], ["sync"], ["access", "create"]])
+def test_help_matches_short_option(command, capsys):
+    def help_text(args):
+        with pytest.raises(SystemExit) as caught:
+            main(args)
+        assert caught.value.code == 0
+        output = capsys.readouterr()
+        assert not output.err
+        return output.out
+
+    output = help_text(["help", *command])
+    assert output == help_text([*command, "-h"])
+    if not command:
+        assert "manifest.json" in output and "sync --dry-run" in output
+
+
 def test_init_reuses_existing_root_manifest_and_photographs(tmp_path):
     root = tmp_path / "archive"
     photo(root / "holiday/IMG_0001.jpg")

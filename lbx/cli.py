@@ -276,8 +276,22 @@ def serve(args):
 
 
 def parser():
-    result = argparse.ArgumentParser(prog="lbx", description="A self-hosted photo library.")
-    commands = result.add_subparsers(dest="command", required=True)
+    result = argparse.ArgumentParser(
+        prog="lbx",
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+        description="""Publish a photo directory as a self-hosted gallery.
+
+Keep your master library on disk. Folders group albums, and each album
+contains photos with no subdirectories. The root manifest.json sets site
+defaults. Album manifests can add titles, tags and captions.
+
+Run serve with a separate data directory. From the master library's host,
+sync uploads missing photos and publishes the gallery in one step. Use
+doctor for local checks or sync --dry-run to preview changes.""",
+        epilog="""Try the bundled gallery with 'lbx demo'.
+Run 'lbx help COMMAND' for options, for example 'lbx help sync'.""",
+    )
+    commands = result.add_subparsers(dest="command", required=True, metavar="COMMAND")
 
     def library_arguments(command):
         command.add_argument("root", type=Path, help="Master library directory")
@@ -362,6 +376,10 @@ def parser():
 
 
 def main(argv=None):
+    if argv is None:
+        argv = sys.argv[1:]
+    if argv and argv[0] == "help":
+        argv = [*argv[1:], "--help"]
     args = parser().parse_args(argv)
     try:
         if args.command == "init":
