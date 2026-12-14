@@ -3,11 +3,10 @@ import json
 import os
 import secrets
 import sys
-import time
 from collections import Counter, defaultdict
 from pathlib import Path
 from urllib.error import HTTPError, URLError
-from urllib.parse import urlencode, urlparse
+from urllib.parse import urlparse
 from urllib.request import Request, urlopen
 
 from wcwidth import wcswidth
@@ -428,11 +427,31 @@ a different owner file.""",
                                     "Use the label in lbx album, then run lbx sync.")
             command.add_argument("--expires", type=int, metavar="DAYS", help="Positive whole days until expiry (default never)")
 
-    share = commands.add_parser("share", help="Print an invitation link; no messages are sent")
+    share = commands.add_parser(
+        "share", help="Choose a destination and print a link to share",
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+        description="""Run lbx share ROOT to choose a folder, album or photo with Tab.
+LBX reads local manifests, helps you choose active keys for private
+levels and shows the destination before printing a link. Public links
+need no keys. Disabled albums cannot be opened with a key.
+
+Create keys with lbx access, assign labels with lbx album and run lbx
+sync before sharing. Anyone with the link can use its keys everywhere
+they grant access. LBX prints the URL locally and sends no messages.""",
+        epilog="""Examples
+  lbx share ./photos
+  lbx share ./photos trips/norway
+  lbx share ./photos trips/norway/fjord.jpg --label family
+  lbx share ./photos trips/norway --label friends --label guests
+
+With both PATH and --label, LBX prints the URL without prompts or a
+library scan. Check the path and supply a matching label for each
+private level, including parent folders.""",
+    )
     library_arguments(share)
-    share.add_argument("path", help="Folder, album, or photograph path")
-    share.add_argument("--label", action="append", required=True, help="Repeat for each private ancestor requiring a different key")
-    share.add_argument("--server")
+    share.add_argument("path", nargs="?", help="Path relative to the library root. Use . for the home page.")
+    share.add_argument("--label", action="append", help="Key label to include. Repeat for multiple keys.")
+    share.add_argument("--server", help="Base URL visitors can reach (default LBX_SERVER or owner file)")
 
     backup = commands.add_parser("backup", help="Make a consistent SQLite backup (copy object storage separately)")
     backup.add_argument("--data", type=Path, default=Path("data"))
@@ -486,20 +505,8 @@ def main(argv=None):
             from .sharing import manage_keys
             manage_keys(args)
         elif args.command == "share":
-            from .util import clean_path
-            from .web import content_url
-            credentials = owner_credentials(args)
-            clean_path(args.path, empty=True)
-            tokens = []
-            for label in args.label:
-                if label not in credentials["access"]:
-                    raise LBXError(f"Unknown access label: {label}")
-                key = credentials["access"][label]
-                if key.get("expires_at") is not None and key["expires_at"] <= time.time():
-                    raise LBXError(f"Access label {label} is revoked or expired")
-                tokens.append(("key", key["token"]))
-            server = args.server or os.getenv("LBX_SERVER") or credentials["server"]
-            print(server.rstrip("/") + content_url(args.path) + "?" + urlencode(tokens))
+            from .sharing import share_link
+            share_link(args, owner_credentials(args))
         elif args.command == "backup":
             Repository(args.data, storage_from_environment(args.data)).backup(args.output)
             print(f"Consistent metadata backup: {args.output}\nAlso copy the object store, master identity, and owner credentials.")

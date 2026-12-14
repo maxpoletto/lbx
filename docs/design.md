@@ -218,6 +218,15 @@ revoke a key. The guided editor checks for concurrent changes to the owner
 file before saving. The explicit `access create ROOT LABEL` form also prints
 the token. Revoking a key preserves its label so manifests still validate.
 
+`lbx share ROOT [PATH]` inventories the local tree without hashing images
+or updating the cache. It offers included photos and enabled destinations,
+checks each inherited private requirement and asks which active key to
+use when needed. Folder links must also unlock at least one album. A
+preview shows the destination and labels before printing any secret.
+Passing both a path and `--label` retains the direct form, which checks
+key status and path syntax without consulting manifests. This also lets
+scripts link to server aliases. Neither mode contacts the server.
+
 Opening `?key=TOKEN` (repeat for multiple keys) validates token hashes, puts up
 to 24 hashes in a signed cookie, and redirects to the URL without keys. A form
 also accepts a key. The cookie is HttpOnly, SameSite=Lax, Secure over HTTPS, and

@@ -29,8 +29,11 @@ The runtime is entirely Python plus browser-native JavaScript. `lbx/library.py`
 validates and projects manifests; `db.py` owns schema/transactions; `storage.py`
 abstracts portable object keys; `images.py` inspects and renders photographs;
 `web.py` serves pages and the owner API; `cli.py` implements the owner workflow.
-`album.py` uses prompt_toolkit for interactive completion and plain prompts
-for redirected input. The editor and scanner share filename filter matching.
+`album.py` and `sharing.py` use prompt_toolkit for interactive completion
+and plain prompts for redirected input. The editor and scanner share
+filename filter matching. `credentials.py` reads the owner file and checks
+its library identity. Network requests can use an API key override without
+saving it to the file.
 `estimate.py` shares the scanner's inventory and the server's image encoders
 to estimate storage locally. Tests compare the estimates for a complete
 sample against the actual sizes of distinct objects in the filesystem store.

@@ -1,13 +1,17 @@
 """Local sharing key management and invitation prompts."""
 
+import os
 import secrets
 import shlex
 import time
 from datetime import datetime
+from urllib.parse import urlencode, urlparse
 
 from .album import ask
 from .credentials import active, credential_path, read_owner
-from .util import LBXError, read_json, write_json
+from .library import inventory
+from .util import LBXError, clean_path, read_json, write_json
+from .web import content_url
 
 
 def expiry_text(expiry):
@@ -122,3 +126,144 @@ def manage_keys(args):
     else:
         print("Key revoked locally.")
     print(f"Run lbx sync {shlex.quote(str(args.root))} to publish the change.")
+
+
+def select_destination(tree, path):
+    nodes = {node["path"]: node for node in tree.nodes}
+    albums = {album["path"]: photos for album, photos, _ in tree.albums}
+    interactive = path is None
+    if interactive:
+        choices = [name or "." for name, node in nodes.items() if node["enabled"]]
+    while True:
+        if interactive:
+            path = ask("Folder or album relative to the library root", ".", choices) or "."
+        path = "" if path == "." else path
+        node = nodes.get(path)
+        if node and node["kind"] == "album" and node["enabled"] and interactive:
+            names = [photo.name for photo, _ in albums[path]]
+            if names:
+                while True:
+                    photo = ask("Photo filename (Enter for the whole album)", choices=names)
+                    if not photo or photo in names:
+                        break
+                    print("Choose an included photo with Tab.")
+                if photo:
+                    path += "/" + photo
+        elif not node:
+            parent, _, filename = path.rpartition("/")
+            if any(photo.name == filename for photo, _ in albums.get(parent, ())):
+                node = nodes[parent]
+        if node and node["enabled"]:
+            return path, node
+        error = "This destination is disabled." if node else "No such folder, album or included photo."
+        if not interactive:
+            raise LBXError(error)
+        print(error)
+
+
+def target_access(tree, node, available):
+    if node["kind"] == "album":
+        return node["acl"]
+    # A folder link must also unlock an album or the collection will be hidden.
+    prefix = node["path"] + "/" if node["path"] else ""
+    optional = False
+    restricted = {}
+    for album, _, _ in tree.albums:
+        if not album["enabled"] or not album["path"].startswith(prefix):
+            continue
+        if album["acl"] == node["acl"]:
+            optional = True
+        elif all(available.intersection(group) for group in album["acl"]):
+            restricted[album["path"]] = album["acl"]
+    if not restricted:
+        if not optional:
+            raise LBXError("No enabled album here can be opened with the active keys.")
+        return node["acl"]
+    print("This folder contains albums with additional access requirements.")
+    while True:
+        hint = " (Enter to skip)" if optional else " (required to open the folder)"
+        album = ask("Album to unlock" + hint, choices=sorted(restricted))
+        if not album and optional:
+            return node["acl"]
+        if album in restricted:
+            return restricted[album]
+        print("Choose a listed album with Tab or type ? for the list.")
+
+
+def choose_labels(groups, available, labels):
+    for group in groups:
+        if set(labels).intersection(group):
+            continue
+        choices = sorted(available.intersection(group))
+        if not choices:
+            raise LBXError("No active key for private access through " + ", ".join(group)
+                           + ". Check lbx access and the manifest.")
+        if len(choices) == 1:
+            labels.append(choices[0])
+            continue
+        print("Choose one matching label from " + ", ".join(choices))
+        while True:
+            label = ask("Key label", choices=choices)
+            if label in choices:
+                labels.append(label)
+                break
+            print("Choose a listed label.")
+
+
+def link_server(server, prompt):
+    while True:
+        value = server
+        if prompt:
+            value = ask("Server URL for visitors", server) or server
+        try:
+            parsed = urlparse(value)
+            if (parsed.scheme in ("http", "https") and parsed.hostname and parsed.username is None
+                    and "?" not in value and "#" not in value and not any(c.isspace() for c in value)
+                    and parsed.port != 0):
+                return value.rstrip("/")
+        except ValueError:
+            pass
+        error = "Enter an HTTP or HTTPS server URL without credentials, query or fragment."
+        if not prompt:
+            raise LBXError(error)
+        print(error)
+
+
+def share_link(args, owner):
+    keys = owner.get("access", {})
+    labels = list(dict.fromkeys(args.label or []))
+    path = args.path
+    guided = path is None or not labels
+    if guided:
+        print("Choose a link using local settings. Sync any changes before sharing.")
+        print("Tab completes choices. Type ? to list them. Ctrl-C cancels.")
+        tree = inventory(args.root, owner)
+        path, node = select_destination(tree, path)
+        available = {name for name, key in keys.items() if active(key)}
+        choose_labels(target_access(tree, node, available), available, labels)
+    else:
+        # Preserve the direct form for scripts, aliases and paths on the server.
+        path = clean_path("" if path == "." else path, empty=True)
+
+    server = args.server or os.getenv("LBX_SERVER") or owner["server"]
+    destination = link_server(server, guided and not args.server) + content_url(path)
+    for label in labels:
+        if label not in keys:
+            raise LBXError(f"Unknown access label: {label}")
+        if not active(keys[label]):
+            raise LBXError(f"Access label {label} is revoked or expired")
+    if guided:
+        print(f"Destination  {destination}")
+        if urlparse(destination).hostname in ("localhost", "127.0.0.1", "::1"):
+            print("This address works only on the computer running LBX.")
+        if labels:
+            print("Included keys  " + ", ".join(labels))
+            print("Anyone with this link can use these keys wherever they grant access.")
+        else:
+            print("This link is public and contains no keys.")
+        if ask("Print link?", "y/N").lower() not in ("y", "yes"):
+            print("Cancelled.")
+            return
+        print("Link ready. No message was sent.")
+    query = urlencode([("key", keys[label]["token"]) for label in labels])
+    print(destination + ("?" + query if query else ""))

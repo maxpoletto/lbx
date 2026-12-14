@@ -415,8 +415,32 @@ and confirm to save it in the owner file. The guided flow keeps the secret
 token out of the terminal.
 
 Use `./dev lbx album ./photos/trips/norway` to enable the album, set its
-visibility to **private** and add the **label** `family`. Use the label
-in a manifest only. Anyone with the secret token can use that key.
+visibility to **private** and add the **label** `family`. Keep the secret
+token out of manifests.
+
+Sync the changes, then build a link interactively.
+
+```sh
+./dev lbx sync ./photos
+./dev lbx share ./photos
+```
+
+Press **Tab** to choose a folder or album. For an album, choose a photo
+or press **Enter** to link to the album. You can also start with a path
+relative to the root, such as `./dev lbx share ./photos trips/norway`.
+LBX checks the local manifests and picks the required keys, asking which
+label to use when several match. Public links need no keys.
+
+Check the server URL before printing the link. The default
+`http://127.0.0.1:8001` works only on the server's computer. Use your
+gallery's HTTPS URL for remote visitors.
+
+**Treat an invitation link like a password.** The path controls where the
+visitor starts. The keys in the URL grant access everywhere those labels
+apply, even when you link to a single photo. Use a separate label to
+restrict an invitation to one album.
+
+### Sharing from scripts
 
 You can also manage keys directly. The explicit `create` command below
 prints the token, so keep its output private.
@@ -441,8 +465,10 @@ The corresponding folder or album manifest might contain
 ./dev lbx share ./photos trips/norway --label family
 ```
 
-Every private ancestor must be unlocked. For two levels using different keys,
-repeat `--label` when creating the link. Keys accumulate in a signed, HttpOnly
+With both a path and `--label`, `share` checks the keys and prints just
+the URL. This form skips the local inventory, so check the destination
+and include a matching key for each private ancestor. Repeat `--label`
+when different levels need different keys. Keys accumulate in a signed, HttpOnly
 cookie; the token is removed from the URL after redemption. All media routes
 enforce the same access checks. Knowing an image ID or its SHA-256 hash does
 not bypass privacy. Private content is omitted from search, listings, covers,
