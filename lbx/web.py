@@ -237,15 +237,19 @@ def create_app(data_dir=None, api_key=None, storage=None):
         state = repository.state()
         site = json.loads(state["site"]) or {"name": "LBX", "author": ""}
         labels = canonical(g.labels)
-        folders = db.execute(f"SELECT n.* FROM nodes n WHERE n.kind='folder' AND n.parent='' "
+        folders = db.execute(f"SELECT n.* FROM nodes n WHERE n.kind='folder' AND n.path<>'' "
                              f"AND {allowed_sql()} ORDER BY n.path", (labels,)).fetchall()
         tags = tag_index(state["revision"], labels)
         featured = [tags[name] for name in site.get("featured_tags", tags) if name in tags]
         counts = db.execute(f"SELECT count(*) FROM media m JOIN nodes n ON n.path=m.album WHERE {allowed_sql()}",
                             (labels,)).fetchone()[0]
         session.setdefault("csrf", secrets.token_hex(16))
-        return {"site": site, "navigation": [node_dict(n) for n in folders],
-                "featured": featured, "photo_count": counts,
+        # The menus feature top-level folders and curated tags. Search also
+        # suggests nested collections and tags that aren't featured.
+        suggestions = {"collections": [[text_value(json.loads(n["title"]), g.lang), content_url(n["path"])]
+                                       for n in folders], "tags": list(tags)}
+        return {"site": site, "navigation": [node_dict(n) for n in folders if not n["parent"]],
+                "featured": featured, "suggestions": suggestions, "photo_count": counts,
                 "has_keys": bool(session.get("keys")), "csrf": session["csrf"], "language": g.lang}
 
     def cards(db, nodes):

@@ -34,9 +34,12 @@
   </nav>
   <form class="search-form" action="{{ url_for('search') }}" role="search">
     {{ icon('search') }}
-    <input type="search" name="q" value="{{ query }}" placeholder="Search photographs" aria-label="Search photographs">
+    <input type="search" name="q" value="{{ query }}" placeholder="Search photographs" aria-label="Search photographs"
+           id="search" autocomplete="off" role="combobox" aria-autocomplete="list"
+           aria-expanded="false" aria-controls="suggestions">
     {% if locale %}<input type="hidden" name="lang" value="{{ language }}">{% endif %}
     <kbd>/</kbd>
+    <div class="dropdown" role="listbox" aria-label="Collections and tags" id="suggestions" hidden></div>
   </form>
   {% if has_keys %}
   <form action="/_/logout" method="post">
@@ -45,6 +48,7 @@
   </form>
   {% endif %}
 </header>
+<script type="application/json" id="search-data">{{ suggestions|tojson }}</script>
 
 {% macro shelf(kind, heading, items, count, preview=false) %}
   {% if items %}

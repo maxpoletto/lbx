@@ -1,6 +1,30 @@
+import json
+
 import pytest
 
 from lbx.util import LBXError
+
+
+def suggestions(page):
+    data = page.split('id="search-data">', 1)[1].split("</script>", 1)[0]
+    return json.loads(data)
+
+
+def test_suggestions_include_nested_localized_collections_and_photo_tags(deployed):
+    app, repo, snapshot = deployed
+    folder = next(n for n in snapshot["nodes"] if n["path"] == "trips")
+    snapshot["nodes"].append(dict(folder, path="trips/città & laghi", parent="trips",
+                                  title={"en": "Cities and lakes", "it": "Città e laghi"}))
+    name = "Lacs & rivières </script> #1"
+    next(m for m in snapshot["media"] if m["album"] == "trips/norway")["tags"].append(name)
+    repo.commit(snapshot, 1)
+    client = app.test_client()
+    result = client.get("/?lang=it").get_data(as_text=True)
+    choices = suggestions(result)
+    assert ["Città e laghi", "/trips/citt%C3%A0%20%26%20laghi"] in choices["collections"]
+    assert name in choices["tags"] and name not in result
+    assert "Secret folder" not in result
+    assert b"fjord.jpg" in client.get("/_/search", query_string={"tag": name}).data
 
 
 def test_tag_menu_uses_visible_photos_and_manifest_order(deployed, library):
@@ -53,6 +77,7 @@ def test_featured_tags_filter_browsing_without_affecting_search(deployed):
     repo.commit(snapshot, 2)
     home = client.get("/").get_data(as_text=True)
     assert "tags-menu" not in home and "tags-title" not in home
+    assert suggestions(home)["tags"] == ["summer", "travel"]
     assert b"fjord.jpg" in client.get("/_/search?tag=summer").data
 
     snapshot["site"]["featured_tags"] = ["summer", "summer"]

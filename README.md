@@ -174,6 +174,12 @@ appear. Omit `featured_tags` for all visible tags in alphabetical order or
 use `[]` to hide the Tags menu and home section. The ordinary `tags` field
 still assigns tags to photos. Every visible tag remains searchable.
 
+Press **/** or click the search field to find collections and tags as you
+type. Suggestions include nested collections and unfeatured tags. Use
+**↑** or **↓** and **Enter** to open a suggestion, or **Esc** to dismiss
+the list. Press **Enter** without selecting a suggestion to search photos
+and albums for the words you typed.
+
 ### Album layout
 
 Album photos run left to right, then top to bottom, in the same order as the

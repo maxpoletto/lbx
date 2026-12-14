@@ -56,9 +56,10 @@ node tools/browser-smoke.cjs
 Set `LBX_BASE_URL` for another local port and `LBX_DEMO_DIR` for another demo
 directory. If necessary, `LBX_BROWSER_PATH` chooses an installed Chromium and
 `LBX_PLAYWRIGHT_MODULE` chooses a Playwright module path. It covers desktop and
-390-pixel mobile navigation, the lightbox, keyboard shortcuts, details, sorting,
-search, private invitations, and logout. It rejects JavaScript errors and remote
-asset requests, and writes screenshots under `/tmp/lbx-*.png`.
+390-pixel mobile navigation, home page previews, the lightbox, keyboard shortcuts,
+details, sorting, search suggestions, private invitations, and logout. It
+rejects JavaScript errors and remote asset requests, and writes screenshots
+under `/tmp/lbx-*.png`.
 
 `LBX_SQLITE_JOURNAL=DELETE` (default) works on filesystems without SQLite shared
 memory support, including this sandbox's mounted workspace. `WAL` is available

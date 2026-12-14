@@ -19,7 +19,7 @@ document.addEventListener("click", closeMenus);
 document.addEventListener("focusin", closeMenus);
 document.addEventListener("keydown", (event) => {
   if (event.key === "/" && !event.target.closest("input, textarea, select") && !$("lightbox")?.open) {
-    const search = document.querySelector(".search-form input");
+    const search = $("search");
     if (search) { event.preventDefault(); search.focus(); }
   }
   if (event.key === "Escape") {
@@ -30,6 +30,88 @@ document.addEventListener("keydown", (event) => {
     }
   }
 });
+
+function setupSearch(input) {
+  const {collections, tags} = JSON.parse($("search-data").textContent);
+  const list = $("suggestions");
+  const lang = input.form.elements.namedItem("lang");
+  const fold = text => text.toLowerCase().normalize("NFD").replace(/\p{M}/gu, "");
+  const entries = [
+    ...collections.map(([title, path]) => ({title, path, kind: "Collection"})),
+    ...tags.map(title => ({title, kind: "Tag"})),
+  ];
+  for (const entry of entries) entry.key = fold(entry.title);
+  let active = -1;
+
+  function dismiss() {
+    list.hidden = true;
+    list.replaceChildren();
+    input.setAttribute("aria-expanded", "false");
+    input.removeAttribute("aria-activedescendant");
+    active = -1;
+  }
+
+  function suggest() {
+    dismiss();
+    const query = fold(input.value.trim());
+    if (!query) return;
+    // Keep both kinds in reach even if many collections have the same prefix.
+    const matches = entries.filter(item => item.key.includes(query));
+    const rank = item => item.key === query ? -1 : item.key.indexOf(query);
+    matches.sort((a, b) => rank(a) - rank(b));
+    const results = matches.slice(0, 8);
+    if (results.length && results.every(item => item.kind === results[0].kind)) {
+      const other = matches.find(item => item.kind !== results[0].kind);
+      if (other) results[results.length - 1] = other;
+    }
+    for (const {title, path, kind} of results) {
+      const target = new URL(path || input.form.action, location.origin);
+      if (!path) target.searchParams.set("tag", title);
+      if (lang) target.searchParams.set("lang", lang.value);
+      const option = document.createElement("a");
+      option.href = target.href;
+      option.id = "suggestion-" + list.childElementCount;
+      option.tabIndex = -1;
+      option.setAttribute("role", "option");
+      option.setAttribute("aria-selected", "false");
+      option.textContent = title;
+      const label = document.createElement("span");
+      label.textContent = kind;
+      option.append(label);
+      list.append(option);
+    }
+    list.hidden = !list.childElementCount;
+    input.setAttribute("aria-expanded", String(!list.hidden));
+  }
+
+  input.addEventListener("input", suggest);
+  input.addEventListener("focus", suggest);
+  input.addEventListener("blur", dismiss);
+  // Keep focus on the combobox until the chosen link receives its click.
+  list.addEventListener("mousedown", event => event.preventDefault());
+  input.addEventListener("keydown", event => {
+    if (event.isComposing) return;
+    if (event.key === "Escape" && !list.hidden) {
+      event.preventDefault();
+      dismiss();
+    } else if (event.key === "Enter" && active >= 0) {
+      event.preventDefault();
+      list.children[active].click();
+    } else if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+      if (list.hidden) suggest();
+      if (list.hidden) return;
+      event.preventDefault();
+      const count = list.childElementCount;
+      if (active >= 0) list.children[active].setAttribute("aria-selected", "false");
+      active = event.key === "ArrowDown" ? (active + 1) % count : (active <= 0 ? count : active) - 1;
+      const option = list.children[active];
+      option.setAttribute("aria-selected", "true");
+      input.setAttribute("aria-activedescendant", option.id);
+      option.scrollIntoView({block: "nearest"});
+    }
+  });
+}
+if ($("search")) setupSearch($("search"));
 
 $("sort")?.addEventListener("change", (event) => event.target.form.requestSubmit());
 const density = $("density-toggle");

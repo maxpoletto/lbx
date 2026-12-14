@@ -93,6 +93,14 @@ and Tags menu. Omit it for all visible tags in alphabetical order, or use
 `[]` to hide both. Only tags on photos the viewer can access are eligible.
 This setting neither assigns tags to photos nor restricts search.
 
+The server renders menus and two-row home previews from visible collections,
+featured tags and recent albums. Each section has independent pagination.
+Photo counts and covers exclude inaccessible albums. The tag index is cached
+by published revision and active access labels. Search suggestions run in
+the browser using localized names of visible folders and all visible tags
+included in the page. Selecting a suggestion opens the folder or an exact
+tag search. Submitting plain text still runs a full-text search.
+
 | Folder/album field | Default and behavior |
 | --- | --- |
 | `title` | Optional; exact directory name for folders/albums, root `name` otherwise. Text or language object. Case and punctuation are preserved. Not inherited. |
