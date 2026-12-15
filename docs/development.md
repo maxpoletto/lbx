@@ -92,6 +92,15 @@ details, sorting, search suggestions, private invitations, and logout. It
 rejects JavaScript errors and remote asset requests, and writes screenshots
 under `/tmp/lbx-*.png`.
 
+With the same Playwright setup, run the scrolling tests against a temporary
+105-photo album. This command starts its own local server and checks desktop
+and mobile browsing, lightbox navigation, retries, library changes and the
+page links available without JavaScript.
+
+```sh
+LBX_BROWSER_TESTS=1 ./dev pytest -q tests/test_photo_batches.py
+```
+
 `LBX_SQLITE_JOURNAL=DELETE` (default) works on filesystems without SQLite shared
 memory support, including this sandbox's mounted workspace. `WAL` is available
 for a server with a supported local disk; the Docker image selects it. Test

@@ -131,27 +131,7 @@
     </div>
     {% if photos %}
     <div class="photo-grid{% if grid.thumbnail_shape == 'square' %} square{% endif %}" id="photo-grid" data-thumbnail-size="{{ grid.thumbnail_size }}">
-      {% for photo in photos %}
-      {% set label = photo.caption if grid.show_captions else '' %}
-      <a class="photo-tile" href="{{ photo.url }}" data-photo="{{ loop.index0 }}">
-        <div class="photo-frame">
-          <img src="{{ photo.image }}?size=small"
-               srcset="{{ photo.image }}?size=thumb {{ sizes.thumb }}w,
-                       {{ photo.image }}?size=small {{ sizes.small }}w,
-                       {{ photo.image }}?size=medium {{ sizes.medium }}w"
-               sizes="min(50vw, {{ grid.thumbnail_size }}px)" alt="{{ photo.title }}"
-               width="{{ photo.metadata.width }}" height="{{ photo.metadata.height }}"
-               loading="{{ 'eager' if loop.index <= 3 else 'lazy' }}" decoding="async">
-          <span class="photo-hover">{{ icon('image') }}</span>
-        </div>
-        {% if label or grid.show_photo_numbers %}
-        <div class="photo-caption">
-          {% if label %}<span class="photo-text">{{ label }}</span>{% endif %}
-          {% if grid.show_photo_numbers %}<span class="photo-index">{{ '%02d'|format(photo.number) }}</span>{% endif %}
-        </div>
-        {% endif %}
-      </a>
-      {% endfor %}
+      {% include "photo_tiles.html" %}
     </div>
     {% else %}
     <div class="empty-state">
@@ -171,9 +151,9 @@
   {% if pages > 1 %}
   {% set filters = {'section': section} if section else {'sort': sort} if view == 'album' else {'q': query, 'tag': tag} if view == 'search' else {} %}
   <nav class="pagination" aria-label="Pages">
-    {% if page > 1 %}<a href="?{{ dict(filters, page=page-1, **locale)|urlencode }}">← Previous</a>{% endif %}
+    {% if page > 1 %}<a href="{{ base_url if selected else '' }}?{{ dict(filters, page=page-1, **locale)|urlencode }}">← Previous</a>{% endif %}
     <span>Page {{ page }} of {{ pages }}</span>
-    {% if page < pages %}<a href="?{{ dict(filters, page=page+1, **locale)|urlencode }}">Next →</a>{% endif %}
+    {% if page < pages %}<a href="{{ base_url if selected else '' }}?{{ dict(filters, page=page+1, **locale)|urlencode }}">Next →</a>{% endif %}
   </nav>
   {% endif %}
   {% if (view == 'home' and not blocks.values()|select|list) or (view == 'folder' and not folders and not albums) %}
@@ -188,7 +168,7 @@
 {% if photos %}
 {% set photo_data = {
   'photos': photos, 'selected': selected, 'base': base_url, 'page': page,
-  'pages': pages, 'total': total, 'sort': sort, 'lang': language
+  'pages': pages, 'total': total, 'sort': sort, 'lang': language, 'revision': revision
 } %}
 <script type="application/json" id="photo-data">{{ photo_data|tojson }}</script>
 <dialog class="lightbox" id="lightbox" aria-label="Photograph viewer">
@@ -225,6 +205,7 @@
     <span>Photo viewer</span>
     <span>← → to explore <span class="keyboard-separator">/</span> esc to return</span>
   </div>
+  <div class="toast" id="toast" role="status" hidden></div>
 </dialog>
 {% if selected %}<noscript>{% for photo in photos if photo.filename == selected %}
   <div class="noscript-photo">

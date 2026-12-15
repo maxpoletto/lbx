@@ -430,9 +430,19 @@ Supported inputs: static JPEG, PNG, WebP, single-page TIFF, up to 128 MiB per
 upload and Pillow's 60-million-pixel decode limit. Corrupt, animated, and
 unsupported inputs are rejected. Non-media files are ignored with warnings.
 Video, RAW, HEIC, and AVIF output remain future work. Server-side Pillow
-processing runs in the request thread. Album photo grids and search use 48 items per page;
-folder listings use 24 child directories per page.
-SQL indexes and FTS avoid loading the whole media library to render a page.
+processing runs in the request thread.
+
+Album and search pages render an initial batch of up to 48 photos. A direct
+photo link starts with the batch containing that photo. As either end of the
+grid approaches the viewport, the browser requests the adjacent batch from
+the same route with `?page=N&tiles=1`, preserving filters and language.
+The lightbox shares these requests. Each request checks access and returns
+tile HTML and photo data without rebuilding menus or album cards. The browser
+offers a reload if the library revision or result count changes between
+batches. Ordinary page links work without JavaScript. Folder listings still
+use 24 child directories per page. SQL indexes and FTS avoid loading the
+whole media library to render a page.
+
 Sync still serializes a full metadata snapshot and rebuilds effective metadata
 in O(N), with a 128 MiB HTTP request limit. A streaming/delta protocol, job queue,
 and load tests should precede claims about 100,000-photo deployments.

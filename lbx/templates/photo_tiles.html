@@ -1,0 +1,22 @@
+{% from "icons.html" import icon %}
+{% for photo in photos %}
+{% set label = photo.caption if grid.show_captions else '' %}
+<a class="photo-tile" href="{{ photo.url }}" data-photo="{{ photo.number - 1 }}">
+  <div class="photo-frame">
+    <img src="{{ photo.image }}?size=small"
+         srcset="{{ photo.image }}?size=thumb {{ sizes.thumb }}w,
+                 {{ photo.image }}?size=small {{ sizes.small }}w,
+                 {{ photo.image }}?size=medium {{ sizes.medium }}w"
+         sizes="min(50vw, {{ grid.thumbnail_size }}px)" alt="{{ photo.title }}"
+         width="{{ photo.metadata.width }}" height="{{ photo.metadata.height }}"
+         loading="{{ 'eager' if not incremental and loop.index <= 3 else 'lazy' }}" decoding="async">
+    <span class="photo-hover">{{ icon('image') }}</span>
+  </div>
+  {% if label or grid.show_photo_numbers %}
+  <div class="photo-caption">
+    {% if label %}<span class="photo-text">{{ label }}</span>{% endif %}
+    {% if grid.show_photo_numbers %}<span class="photo-index">{{ '%02d'|format(photo.number) }}</span>{% endif %}
+  </div>
+  {% endif %}
+</a>
+{% endfor %}

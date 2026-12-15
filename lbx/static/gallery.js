@@ -137,13 +137,111 @@ if (grid) density.addEventListener("click", () => {
   try { localStorage.setItem("lbx-compact", String(compact)); } catch { /* Private browsing. */ }
 });
 
+// The grid and lightbox share one contiguous range of batches. Keep absolute
+// photo indexes so opening a deep link never requires fetching earlier pages.
+function enableScrolling(data, galleryURL, photos, dialog) {
+  if (data.pages === 1) return;
+  const pager = document.querySelector(".pagination");
+  const observer = "IntersectionObserver" in window ? new IntersectionObserver(entries => {
+    for (const entry of entries) {
+      if (entry.isIntersecting && !dialog.open) load(Number(entry.target.dataset.direction));
+    }
+  }, {rootMargin: "800px 0px"}) : null;
+
+  function boundary(direction, page, label) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "load-photos";
+    button.dataset.direction = direction;
+    button.setAttribute("aria-controls", "photo-grid");
+    const edge = {button, page, label};
+    button.textContent = label;
+    button.addEventListener("click", () => {
+      if (edge.stale) location.assign(galleryURL);
+      else load(direction);
+    });
+    grid.insertAdjacentElement(direction < 0 ? "beforebegin" : "afterend", button);
+    return edge;
+  }
+
+  const before = boundary(-1, data.page - 1, "Earlier photographs");
+  const after = boundary(1, data.page + 1, "More photographs");
+
+  function watch(edge) {
+    observer?.unobserve(edge.button);
+    edge.button.hidden = edge.page < 1 || edge.page > data.pages;
+    if (!edge.button.hidden && !edge.pending && !edge.failed && !dialog.open) {
+      observer?.observe(edge.button);
+    }
+  }
+
+  async function fetchBatch(edge, direction) {
+    const url = new URL(galleryURL);
+    url.searchParams.set("page", edge.page);
+    url.searchParams.set("tiles", "1");
+    const response = await fetch(url);
+    if (!response.ok) throw new Error("Could not load photos");
+    const batch = await response.json();
+    if (batch.revision !== data.revision || batch.total !== data.total || batch.page !== edge.page) {
+      edge.stale = true;
+      edge.failed = true;
+      edge.button.textContent = "Gallery changed. Reload";
+      return;
+    }
+    const anchor = direction < 0 ? grid.firstElementChild : null;
+    const top = anchor?.getBoundingClientRect().top;
+    grid.insertAdjacentHTML(direction < 0 ? "afterbegin" : "beforeend", batch.html);
+    for (const photo of batch.photos) photos[photo.number - 1] = photo;
+    edge.page += direction;
+    if (anchor) {
+      // Hold the current photo in place when loading above a deep link.
+      edge.button.hidden = edge.page < 1;
+      window.scrollBy({top: anchor.getBoundingClientRect().top - top, behavior: "instant"});
+    }
+  }
+
+  function load(direction) {
+    const edge = direction < 0 ? before : after;
+    if (edge.stale) {
+      if (dialog.open) toast("Gallery changed. Reload to see the latest photographs.");
+      return;
+    }
+    if (edge.button.hidden || edge.pending) return edge.pending;
+    observer?.unobserve(edge.button);
+    edge.button.disabled = true;
+    edge.button.textContent = "Loading photographs…";
+    edge.failed = false;
+    edge.pending = fetchBatch(edge, direction).catch(() => {
+      edge.failed = true;
+      edge.button.textContent = "Couldn’t load photographs. Retry";
+    }).finally(() => {
+      edge.pending = null;
+      edge.button.disabled = false;
+      if (!edge.failed) edge.button.textContent = edge.label;
+      else if (dialog.open) toast(edge.button.textContent);
+      watch(edge);
+    });
+    return edge.pending;
+  }
+
+  function observeEdges() {
+    watch(before);
+    watch(after);
+  }
+  pager.hidden = true;
+  observeEdges();
+  dialog.addEventListener("close", observeEdges);
+  return load;
+}
+
 const dataElement = $("photo-data");
 if (dataElement && typeof HTMLDialogElement !== "undefined") {
   const data = JSON.parse(dataElement.textContent);
-  const photos = data.photos;
+  const photos = [];
+  for (const photo of data.photos) photos[photo.number - 1] = photo;
   const dialog = $("lightbox");
   let index = 0;
-  let previousFocus;
+  let movement = 0;
   let touchStart;
   const image = $("lightbox-image");
   const label = $("lightbox-label");
@@ -151,7 +249,8 @@ if (dataElement && typeof HTMLDialogElement !== "undefined") {
   // Keep the gallery query before show() replaces the URL with a photo link.
   const galleryURL = new URL(data.base, location.origin);
   galleryURL.search = location.search;
-  if (data.selected && data.page > 1) galleryURL.searchParams.set("page", data.page);
+  if (data.selected) galleryURL.searchParams.delete("page");
+  const loadMore = enableScrolling(data, galleryURL, photos, dialog);
 
   function detail(label, value) {
     if (!value) return;
@@ -176,8 +275,8 @@ if (dataElement && typeof HTMLDialogElement !== "undefined") {
     label.scrollTop = 0;
     $("lightbox-counter").textContent = String(photo.number).padStart(2, "0") + " / " + String(data.total).padStart(2, "0");
     $("download-photo").href = photo.image + "?size=original&download=1";
-    $("previous-photo").disabled = index === 0 && data.page === 1;
-    $("next-photo").disabled = index === photos.length - 1 && data.page === data.pages;
+    $("previous-photo").disabled = index === 0;
+    $("next-photo").disabled = index === data.total - 1;
     $("details-name").textContent = photo.filename;
     $("details-list").replaceChildren();
     const meta = photo.metadata;
@@ -198,7 +297,6 @@ if (dataElement && typeof HTMLDialogElement !== "undefined") {
       $("details-tags").append(link);
     }
     if (!dialog.open) {
-      previousFocus = document.activeElement;
       dialog.showModal();
       document.body.style.overflow = "hidden";
     }
@@ -215,30 +313,33 @@ if (dataElement && typeof HTMLDialogElement !== "undefined") {
     }
   }
 
-  function move(delta) {
+  async function move(delta) {
     const next = index + delta;
-    if (next >= 0 && next < photos.length) { show(next); return; }
-    const nextPage = data.page + delta;
-    if (nextPage >= 1 && nextPage <= data.pages) {
-      const target = new URL(galleryURL);
-      target.searchParams.set("page", nextPage);
-      target.hash = delta > 0 ? "first-photo" : "last-photo";
-      location.assign(target.pathname + target.search + target.hash);
-    }
+    if (next < 0 || next >= data.total) return;
+    const ticket = ++movement;
+    if (!photos[next]) await loadMore(delta);
+    if (dialog.open && ticket === movement && photos[next]) show(next);
   }
 
-  document.querySelectorAll("[data-photo]").forEach((link) => link.addEventListener("click", (event) => {
-    if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+  grid.addEventListener("click", event => {
+    const link = event.target.closest("[data-photo]");
+    if (!link || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
     event.preventDefault();
     show(Number(link.dataset.photo));
-  }));
+  });
   $("close-lightbox").addEventListener("click", () => dialog.close());
   $("next-photo").addEventListener("click", () => move(1));
   $("previous-photo").addEventListener("click", () => move(-1));
   dialog.addEventListener("close", () => {
+    movement++;
     document.body.style.overflow = "";
     history.replaceState(null, "", galleryURL);
-    previousFocus?.focus({preventScroll: true});
+    const tile = grid.querySelector(`[data-photo="${index}"]`);
+    tile.focus({preventScroll: true});
+    const bounds = tile.getBoundingClientRect();
+    if (bounds.top >= innerHeight || bounds.bottom <= 0) {
+      tile.scrollIntoView({block: "center", behavior: "instant"});
+    }
   });
   dialog.addEventListener("keydown", (event) => {
     if (event.key === "ArrowRight") { event.preventDefault(); move(1); }
@@ -268,8 +369,8 @@ if (dataElement && typeof HTMLDialogElement !== "undefined") {
     } catch { toast("Copy this page’s address to share this photograph."); }
   });
   window.addEventListener("popstate", () => { if (dialog.open) dialog.close(); });
-  const initial = photos.findIndex((photo) => photo.filename === data.selected);
-  if (initial >= 0) show(initial, false);
-  else if (location.hash === "#first-photo") show(0);
-  else if (location.hash === "#last-photo") show(photos.length - 1);
+  const initial = data.photos.find(photo => photo.filename === data.selected);
+  if (initial) show(initial.number - 1, false);
+  else if (location.hash === "#first-photo") show(data.photos[0].number - 1);
+  else if (location.hash === "#last-photo") show(data.photos.at(-1).number - 1);
 }

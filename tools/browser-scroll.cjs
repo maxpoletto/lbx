@@ -1,0 +1,119 @@
+/* Run via LBX_BROWSER_TESTS=1 ./dev pytest tests/test_photo_batches.py */
+const assert = require("node:assert/strict");
+const {chromium} = require(process.env.LBX_PLAYWRIGHT_MODULE || "playwright");
+
+async function checkGrid(browser, mobile) {
+  const base = process.argv[2];
+  const page = await browser.newPage({
+    viewport: mobile ? {width: 390, height: 844} : {width: 1280, height: 800},
+    isMobile: mobile, hasTouch: mobile
+  });
+  page.setDefaultTimeout(4500);
+  const errors = [];
+  const loads = [];
+  const album = base + "/trips/norway";
+  const tiles = page.locator("[data-photo]");
+  const tile = number => page.locator(`[data-photo="${number - 1}"]`);
+  const counter = page.locator("#lightbox-counter");
+  const waitForPhoto = number => page.waitForFunction(n =>
+    document.querySelector("#lightbox-counter").textContent === String(n).padStart(2, "0") + " / 105", number);
+  page.on("pageerror", error => errors.push(error.message));
+  page.on("request", request => {
+    const url = new URL(request.url());
+    if (url.searchParams.has("tiles")) loads.push(url.searchParams.get("page"));
+  });
+
+  const url = album + "?sort=name%3Arev&lang=it";
+  await page.goto(url);
+  assert.equal(await tiles.count(), 48);
+  assert.equal(await page.locator(".pagination").isVisible(), false);
+  await page.evaluate(() => { window.originalGrid = document.querySelector("#photo-grid"); });
+  await tile(48).scrollIntoViewIfNeeded();
+  await tile(96).waitFor({state: "attached"});
+  assert.equal(await tile(49).locator(".photo-text").textContent(), "Foto 57");
+  await tile(48).click();
+  await waitForPhoto(48);
+  await page.keyboard.press("ArrowRight");
+  await waitForPhoto(49);
+  assert.match(page.url(), /image-057.jpg/);
+  await page.keyboard.press("Escape");
+  await page.waitForURL(url);
+  assert.ok(await tile(49).evaluate(el => el === document.activeElement));
+  await tile(96).scrollIntoViewIfNeeded();
+  await tile(105).waitFor({state: "attached"});
+  assert.equal(await tiles.count(), 105);
+  assert.equal(await page.locator(".load-photos:visible").count(), 0);
+  assert.deepEqual(loads, ["2", "3"]);
+  assert.ok(await page.evaluate(() => window.originalGrid === document.querySelector("#photo-grid")));
+  await tile(105).click();
+  assert.equal(await counter.textContent(), "105 / 105");
+  assert.ok(await page.locator("#next-photo").isDisabled());
+
+  // Enter directly on the first photo of the second batch, then cross backwards.
+  await page.goto(album + "/image-049.jpg?sort=name");
+  await waitForPhoto(49);
+  await page.keyboard.press("ArrowLeft");
+  await waitForPhoto(48);
+  assert.match(page.url(), /image-048.jpg/);
+  await page.keyboard.press("Escape");
+  await page.waitForURL(album + "?sort=name");
+  await page.waitForFunction(() => {
+    const rect = document.querySelector('[data-photo="47"]').getBoundingClientRect();
+    return rect.bottom > 0 && rect.top < innerHeight;
+  });
+
+  // A failed fetch leaves a working retry and retains the original search.
+  const results = base + "/_/search?tag=summer&lang=it";
+  await page.goto(results);
+  await page.route("**/*tiles=1", route => route.abort(), {times: 1});
+  await tile(48).scrollIntoViewIfNeeded();
+  await page.getByRole("button", {name: /Retry/}).click();
+  await tile(49).click();
+  await waitForPhoto(49);
+  assert.equal(await page.locator("#lightbox-caption").textContent(), "Foto 49");
+  await page.keyboard.press("Escape");
+  await page.waitForURL(results);
+  assert.equal(await tiles.count(), 96);
+
+  // Don't mix a new library revision into a grid that's already on screen.
+  await page.route("**/*tiles=1", async route => {
+    const response = await route.fetch();
+    const batch = await response.json();
+    await route.fulfill({response, json: {...batch, revision: batch.revision + 1}});
+  }, {times: 1});
+  await tile(96).scrollIntoViewIfNeeded();
+  const reload = page.getByRole("button", {name: /Gallery changed/});
+  await reload.waitFor();
+  assert.equal(await tiles.count(), 96);
+  const requests = loads.length;
+  await Promise.all([page.waitForEvent("load"), reload.click()]);
+  assert.equal(page.url(), results);
+  assert.equal(loads.length, requests);
+  assert.equal(await tiles.count(), 48);
+  assert.deepEqual(errors, []);
+  await page.close();
+}
+
+async function checkPagination(browser) {
+  const page = await browser.newPage({javaScriptEnabled: false});
+  page.setDefaultTimeout(4500);
+  await page.goto(process.argv[2] + "/trips/norway?sort=name%3Arev&lang=it");
+  await page.locator(".pagination a", {hasText: "Next"}).click();
+  assert.equal(await page.locator(".photo-text").first().textContent(), "Foto 57");
+  await page.locator(".pagination a", {hasText: "Previous"}).click();
+  assert.equal(await page.locator(".photo-text").first().textContent(), "Foto 105");
+  await page.close();
+}
+
+(async () => {
+  const browser = await chromium.launch({headless: true,
+    ...(process.env.LBX_BROWSER_PATH ? {executablePath: process.env.LBX_BROWSER_PATH} : {}),
+    args: ["--no-sandbox"]});
+  try {
+    await checkGrid(browser, false);
+    await checkGrid(browser, true);
+    await checkPagination(browser);
+  } finally {
+    await browser.close();
+  }
+})().catch(error => { console.error(error); process.exitCode = 1; });

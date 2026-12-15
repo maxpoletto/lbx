@@ -27,6 +27,7 @@ from .urls import content_url
 from .util import LBXError, canonical, text_value
 
 PAGE_SIZE = 48
+PHOTO_COLUMNS = "m.album, m.filename, m.title, m.caption, m.tags, s.public_id, s.metadata"
 MAX_VIEWER_KEYS = 24
 CARD_PAGE_SIZE = 24
 HOME_PREVIEW = 12  # Two rows at the widest layout.
@@ -274,13 +275,23 @@ def create_app(data_dir=None, api_key=None, storage=None):
         item["has_caption"] = item["caption"] not in names
         item["tags"] = json.loads(item["tags"])
         item["metadata"] = json.loads(item["metadata"])
-        item["url"] = content_url(item["album"] + "/" + item["filename"])
-        item["image"] = "/_/m/" + item["public_id"]
+        item["url"] = content_url(item.pop("album") + "/" + item["filename"])
+        item["image"] = "/_/m/" + item.pop("public_id")
         return item
 
     def photo_page(rows, page):
         first = (page - 1) * PAGE_SIZE + 1
         return [media_dict(row, number) for number, row in enumerate(rows, start=first)]
+
+    def photo_batch(db, photos, grid, page, total):
+        # Reuse the initial grid markup without rebuilding menus or album covers.
+        return jsonify(
+            photos=photos,
+            html=render_template("photo_tiles.html", photos=photos, grid=grid, incremental=True),
+            page=page,
+            total=total,
+            revision=db.execute("SELECT revision FROM state WHERE id=1").fetchone()[0],
+        )
 
     @lru_cache(maxsize=16)
     def tag_index(revision, labels):
@@ -348,6 +359,7 @@ def create_app(data_dir=None, api_key=None, storage=None):
         }
         return {
             "site": site,
+            "revision": state["revision"],
             "navigation": [node_dict(n) for n in folders if not n["parent"]],
             "featured": featured,
             "suggestions": suggestions,
@@ -421,7 +433,6 @@ def create_app(data_dir=None, api_key=None, storage=None):
         words = re.findall(r"\w+", q, flags=re.UNICODE)[:12]
         page = max(1, min(1_000_000, request.args.get("page", 1, type=int)))
         with repository.connect() as db:
-            context = common(db, visible_collections(db))
             predicates, params = [allowed_sql()], [canonical(g.labels)]
             if words:
                 predicates.append("m.id IN (SELECT rowid FROM media_fts WHERE media_fts MATCH ?)")
@@ -437,9 +448,14 @@ def create_app(data_dir=None, api_key=None, storage=None):
             )
             total = db.execute("SELECT count(*)" + query, params).fetchone()[0]
             rows = db.execute(
-                "SELECT m.*,s.public_id,s.metadata" + query + " ORDER BY m.album,m.filename LIMIT ? OFFSET ?",
+                f"SELECT {PHOTO_COLUMNS}" + query + " ORDER BY m.album,m.filename LIMIT ? OFFSET ?",
                 (*params, PAGE_SIZE, (page - 1) * PAGE_SIZE),
             ).fetchall()
+            photos = photo_page(rows, page)
+            grid = grid_settings(db.execute("SELECT grid FROM nodes WHERE path=''").fetchone())
+            if request.args.get("tiles") == "1":
+                return photo_batch(db, photos, grid, page, total)
+            context = common(db, visible_collections(db))
             album_rows = db.execute(
                 f"SELECT n.* FROM nodes n WHERE n.kind='album' AND {allowed_sql()} "
                 "AND ?<>'' AND instr(lower(n.title),lower(?))>0 ORDER BY n.path LIMIT 24",
@@ -450,11 +466,11 @@ def create_app(data_dir=None, api_key=None, storage=None):
                 **context,
                 view="search",
                 node=None,
-                grid=grid_settings(db.execute("SELECT grid FROM nodes WHERE path=''").fetchone()),
+                grid=grid,
                 breadcrumbs=[],
                 albums=cards(db, map(node_dict, album_rows)),
                 folders=[],
-                photos=photo_page(rows, page),
+                photos=photos,
                 total=total,
                 page=page,
                 pages=max(1, (total + PAGE_SIZE - 1) // PAGE_SIZE),
@@ -493,19 +509,10 @@ def create_app(data_dir=None, api_key=None, storage=None):
             canonical_path = node["path"] + ("/" + selected if selected else "")
             if path != canonical_path:
                 return redirect(viewer_url(canonical_path), code=308)
-            collections = visible_collections(db)
-            if path and node["kind"] == "folder" and path not in collections:
-                abort(404)
-            context = common(db, collections)
             current = node_dict(node)
             page = max(1, min(1_000_000, request.args.get("page", 1, type=int)))
             if not path:
-                return home(db, context, current, page)
-            crumbs, parent = [], node["parent"]
-            while parent is not None:
-                ancestor = db.execute("SELECT * FROM nodes WHERE path=?", (parent,)).fetchone()
-                crumbs.append(node_dict(ancestor))
-                parent = ancestor["parent"]
+                return home(db, common(db, visible_collections(db)), current, page)
             sort = request.args.get("sort", node["sort_order"])
             if sort not in SORTS:
                 sort = node["sort_order"]
@@ -527,13 +534,18 @@ def create_app(data_dir=None, api_key=None, storage=None):
                     ).fetchone()[0]
                     page = (position - 1) // PAGE_SIZE + 1
                 rows = db.execute(
-                    f"SELECT m.*,s.public_id,s.metadata FROM media m JOIN sources s ON s.hash=m.source_hash "
+                    f"SELECT {PHOTO_COLUMNS} FROM media m JOIN sources s ON s.hash=m.source_hash "
                     f"WHERE m.album=? ORDER BY {order} LIMIT ? OFFSET ?",
                     (node["path"], PAGE_SIZE, (page - 1) * PAGE_SIZE),
                 ).fetchall()
                 photos = photo_page(rows, page)
+                if request.args.get("tiles") == "1":
+                    return photo_batch(db, photos, current["grid"], page, total)
                 view = "album"
-            else:
+            collections = visible_collections(db)
+            if node["kind"] == "folder":
+                if path not in collections:
+                    abort(404)
                 children = f"""FROM nodes n WHERE n.parent=? AND {allowed_sql()}
                     AND (n.kind='album' OR n.path IN (SELECT value FROM json_each(?)))"""
                 params = (path, canonical(g.labels), canonical(list(collections)))
@@ -545,6 +557,12 @@ def create_app(data_dir=None, api_key=None, storage=None):
                 folders = cards(db, [node_dict(r) for r in rows if r["kind"] == "folder"])
                 albums = cards(db, [node_dict(r) for r in rows if r["kind"] == "album"])
                 view = "folder"
+            context = common(db, collections)
+            crumbs, parent = [], node["parent"]
+            while parent is not None:
+                ancestor = db.execute("SELECT * FROM nodes WHERE path=?", (parent,)).fetchone()
+                crumbs.append(node_dict(ancestor))
+                parent = ancestor["parent"]
             limit = PAGE_SIZE if view == "album" else CARD_PAGE_SIZE
             return render_template(
                 "gallery.html",

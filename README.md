@@ -197,8 +197,13 @@ and albums for the words you typed.
 ### Album layout
 
 Album photos run left to right, then top to bottom, in the same order as the
-lightbox. To show square thumbnails with captions and no numbers throughout
-the library, add these fields to the existing root `manifest.json`.
+lightbox. Albums, search results and tag views load 48 photos at a time as
+you scroll. You can keep using the arrow keys or swiping through the whole
+set. A direct link opens at that photo, and closing the lightbox brings its
+thumbnail into view. With JavaScript off, use **Previous** and **Next**.
+
+To show square thumbnails with captions and no numbers throughout the
+library, add these fields to the existing root `manifest.json`.
 
 ```json
 {
