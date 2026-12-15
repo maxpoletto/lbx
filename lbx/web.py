@@ -1,6 +1,5 @@
 """Viewer and owner API. All media delivery passes through the same ACL."""
 
-import hashlib
 import io
 import json
 import os
@@ -19,6 +18,7 @@ from flask.sessions import SecureCookieSessionInterface
 from werkzeug.exceptions import HTTPException
 from werkzeug.middleware.proxy_fix import ProxyFix
 
+from .credentials import token_hash
 from .db import Conflict, Repository, allowed_sql, can_view
 from .images import MAX_UPLOAD_BYTES, SIZES, UPLOAD_SPOOL_BYTES, variant
 from .library import GRID_DEFAULTS, SORTS
@@ -27,6 +27,7 @@ from .urls import content_url
 from .util import LBXError, canonical, text_value
 
 PAGE_SIZE = 48
+MAX_VIEWER_KEYS = 24
 CARD_PAGE_SIZE = 24
 HOME_PREVIEW = 12  # Two rows at the widest layout.
 SECTIONS = {"collections": "Collections", "tags": "Tags", "albums": "Recent albums"}
@@ -35,6 +36,30 @@ SECTIONS = {"collections": "Collections", "tags": "Tags", "albums": "Recent albu
 class ViewerSession(SecureCookieSessionInterface):
     def get_cookie_secure(self, app):
         return request.is_secure or super().get_cookie_secure(app)
+
+
+def viewer_url(path=None):
+    if path is None:
+        path = request.path.lstrip("/")
+    query = urlencode([(name, value) for name, value in request.args.items(multi=True) if name != "key"])
+    return content_url(path) + ("?" + query if query else "")
+
+
+def unlock_target():
+    target = request.form.get("next", "/")
+    if not target.startswith("/") or target.startswith("//") or "\\" in target or not target.isprintable():
+        return "/"
+    return target
+
+
+def lookup_node(db, path):
+    """Prefer a real path, even when a folder shadows an album alias."""
+    node = db.execute("SELECT * FROM nodes WHERE path=?", (path,)).fetchone()
+    if node:
+        return node
+    return db.execute(
+        "SELECT n.* FROM aliases a JOIN nodes n ON n.path=a.path WHERE a.alias=?", (path,)
+    ).fetchone()
 
 
 def create_app(data_dir=None, api_key=None, storage=None):
@@ -63,23 +88,27 @@ def create_app(data_dir=None, api_key=None, storage=None):
             return function(*args, **kwargs)
         return authenticated
 
+    def remember_keys(tokens):
+        previous = session.get("keys", [])
+        presented = dict.fromkeys(token_hash(token) for token in tokens if len(token) <= 512)
+        active = repository.active_keys([*previous, *presented])
+        accepted = [key for key in presented if key in active]
+        if not accepted:
+            abort(403, "This sharing key is invalid or has expired.")
+        # Keep newly presented keys even when the cookie is at capacity.
+        retained = [key for key in previous if key in active and key not in presented]
+        session["keys"] = (retained + accepted)[-MAX_VIEWER_KEYS:]
+        session.permanent = True
+
     @app.before_request
     def viewer():
-        g.labels = repository.labels(session.get("keys", []))
         lang = request.args.get("lang", "en")
         g.lang = lang if re.fullmatch(r"[A-Za-z]{2,8}(?:-[A-Za-z0-9]{2,8})*", lang) else "en"
         if "key" in request.args and not request.path.startswith("/_/api/"):
-            hashes = [hashlib.sha256(k.encode()).hexdigest() for k in request.args.getlist("key") if len(k) <= 512]
-            valid = []
-            for token_hash in hashes:
-                if repository.labels([token_hash]):
-                    valid.append(token_hash)
-            if not valid:
-                abort(403, "This sharing key is invalid or has expired.")
-            session["keys"] = list(dict.fromkeys(session.get("keys", []) + valid))[-24:]
-            session.permanent = True
-            args = [(k, v) for k, v in request.args.items(multi=True) if k != "key"]
-            return redirect(request.path + ("?" + urlencode(args) if args else ""), code=303)
+            remember_keys(request.args.getlist("key"))
+            return redirect(viewer_url(), code=303)
+        if request.method in ("GET", "HEAD") and request.endpoint != "static":
+            g.labels = list(repository.active_keys(session.get("keys", [])).values())
 
     @app.after_request
     def headers(response):
@@ -141,19 +170,13 @@ def create_app(data_dir=None, api_key=None, storage=None):
 
     @app.post("/_/unlock")
     def unlock():
-        token_hash = hashlib.sha256(request.form.get("key", "").encode()).hexdigest()
-        target = request.form.get("next", "/")
-        if not target.startswith("/") or target.startswith("//") or "\\" in target:
-            target = "/"
-        if not repository.labels([token_hash]):
-            abort(403, "This sharing key is invalid or has expired.")
-        session["keys"] = list(dict.fromkeys(session.get("keys", []) + [token_hash]))[-24:]
-        session.permanent = True
-        return redirect(target, code=303)
+        remember_keys(request.form.getlist("key"))
+        return redirect(unlock_target(), code=303)
 
     @app.post("/_/logout")
     def logout():
-        if not secrets.compare_digest(request.form.get("csrf", ""), session.get("csrf", "missing")):
+        csrf = session.get("csrf")
+        if not csrf or not secrets.compare_digest(request.form.get("csrf", "").encode(), csrf.encode()):
             abort(400)
         session.clear()
         return redirect("/", code=303)
@@ -341,38 +364,26 @@ def create_app(data_dir=None, api_key=None, storage=None):
         if path.startswith("_/"):
             abort(404)
         if path.endswith("/"):
-            return redirect(content_url(path.rstrip("/")), code=308)
+            return redirect(viewer_url(path.rstrip("/")), code=308)
         with repository.connect() as db:
             selected = ""
-            node = db.execute("SELECT * FROM nodes WHERE path=?", (path,)).fetchone()
+            node = lookup_node(db, path)
             if not path and not node and repository.state()["synced_at"] is None:
                 return render_template("setup.html", site={"name": "LBX"})
             if not node:
-                alias = db.execute("SELECT path FROM aliases WHERE alias=?", (path,)).fetchone()
-                if alias:
-                    target = db.execute("SELECT * FROM nodes WHERE path=?", (alias[0],)).fetchone()
-                    if not target["enabled"]:
-                        abort(404)
-                    if not can_view(target, g.labels):
-                        abort(403)
-                    return redirect(content_url(alias[0]), code=308)
-                parent, _, filename = path.rpartition("/")
-                node = db.execute("SELECT * FROM nodes WHERE path=? AND kind='album'", (parent,)).fetchone()
-                if not node:
-                    alias = db.execute("SELECT path FROM aliases WHERE alias=?", (parent,)).fetchone()
-                    if alias:
-                        node = db.execute("SELECT * FROM nodes WHERE path=?", (alias[0],)).fetchone()
-                        if can_view(node, g.labels):
-                            return redirect(content_url(alias[0] + "/" + filename), code=308)
-                if not node or not db.execute("SELECT 1 FROM media WHERE album=? AND filename=?", (node["path"], filename)).fetchone():
+                parent, _, selected = path.rpartition("/")
+                node = lookup_node(db, parent)
+                if not node or node["kind"] != "album":
                     abort(404)
-                selected = filename
-            if not node:
-                abort(404)
+                if not db.execute("SELECT 1 FROM media WHERE album=? AND filename=?", (node["path"], selected)).fetchone():
+                    abort(404)
             if not node["enabled"]:
                 abort(404)
             if not can_view(node, g.labels):
                 abort(403)
+            canonical_path = node["path"] + ("/" + selected if selected else "")
+            if path != canonical_path:
+                return redirect(viewer_url(canonical_path), code=308)
             collections = visible_collections(db)
             if path and node["kind"] == "folder" and path not in collections:
                 abort(404)
@@ -429,6 +440,6 @@ def create_app(data_dir=None, api_key=None, storage=None):
             return jsonify(error=message), code
         return render_template("error.html", code=code, message=message,
                                site=json.loads(repository.state()["site"]) or {"name": "LBX"},
-                               next_path=request.path), code
+                               next_path=unlock_target() if request.endpoint == "unlock" else viewer_url()), code
 
     return app

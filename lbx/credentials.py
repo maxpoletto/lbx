@@ -1,11 +1,16 @@
 """Read the local owner's file separately from any network API override."""
 
+import hashlib
 import os
 import shlex
 import time
 from pathlib import Path
 
 from .util import LBXError, read_json
+
+
+def token_hash(token):
+    return hashlib.sha256(token.encode()).hexdigest()
 
 
 def credential_path(root, explicit=None):

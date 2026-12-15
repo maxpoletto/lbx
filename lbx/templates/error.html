@@ -1,5 +1,31 @@
 {% extends "base.html" %}
 {% block title %}{{ 'Private collection' if code == 403 else 'Page unavailable' }}{% endblock %}
 {% block body %}
-<main class="error-page"><a class="error-brand" href="/">lbx</a><div class="error-content"><span class="eyebrow">{{ 'PRIVATE COLLECTION' if code == 403 else 'REQUEST ERROR' }}</span><h1>{{ 'Sharing key required' if code == 403 else 'Page not found' if code == 404 else 'Unable to complete request' }}</h1><p>{% if code == 403 %}Open a sharing link or enter a key to view this collection.{% elif code == 404 %}This page may have moved, or this part of the collection isn’t available to you.{% else %}{{ message }}{% endif %}</p>{% if code == 403 %}<form class="unlock-form" method="post" action="/_/unlock"><input type="hidden" name="next" value="{{ next_path }}"><label for="sharing-key">Sharing key</label><div><input id="sharing-key" type="password" name="key" required autocomplete="off" placeholder="Enter sharing key"><button type="submit">Open collection {{ icon('arrow') }}</button></div></form>{% endif %}<a class="return-link" href="/">← Return to the collection</a></div><footer>{{ site.name }}</footer></main>
+<main class="error-page">
+  <a class="error-brand" href="/">lbx</a>
+  <div class="error-content">
+    <span class="eyebrow">{{ 'PRIVATE COLLECTION' if code == 403 else 'REQUEST ERROR' }}</span>
+    {% if code == 403 %}
+    <h1>Sharing key required</h1>
+    <p>Open a sharing link or enter a key to view this collection.</p>
+    <form class="unlock-form" method="post" action="/_/unlock">
+      <input type="hidden" name="next" value="{{ next_path }}">
+      <label for="sharing-key">Sharing key</label>
+      <div>
+        <input id="sharing-key" type="password" name="key" required autocomplete="off"
+               placeholder="Enter sharing key">
+        <button type="submit">Open collection {{ icon('arrow') }}</button>
+      </div>
+    </form>
+    {% elif code == 404 %}
+    <h1>Page not found</h1>
+    <p>This page may have moved, or this part of the collection isn’t available to you.</p>
+    {% else %}
+    <h1>Unable to complete request</h1>
+    <p>{{ message }}</p>
+    {% endif %}
+    <a class="return-link" href="/">← Return to the collection</a>
+  </div>
+  <footer>{{ site.name }}</footer>
+</main>
 {% endblock %}

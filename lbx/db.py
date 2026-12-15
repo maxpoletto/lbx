@@ -301,10 +301,16 @@ class Repository:
                        (digest(snapshot), canonical(snapshot["identity"]), canonical(snapshot["site"]), time.time()))
             return dict(plan, revision=revision + 1, unchanged=False)
 
-    def labels(self, hashes):
+    def active_keys(self, hashes):
+        if not hashes:
+            return {}
         with self.connect() as db:
-            return [r[0] for r in db.execute("SELECT label FROM access_keys WHERE token_hash IN "
-                    "(SELECT value FROM json_each(?)) AND (expires_at IS NULL OR expires_at>?)", (canonical(hashes), time.time()))]
+            return dict(db.execute(
+                """SELECT token_hash, label FROM access_keys
+                   WHERE token_hash IN (SELECT value FROM json_each(?))
+                   AND (expires_at IS NULL OR expires_at > ?)""",
+                (canonical(hashes), time.time()),
+            ))
 
     def backup(self, target):
         target = Path(target)

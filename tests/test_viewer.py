@@ -19,6 +19,9 @@ def test_gallery_search_alias_and_localization(deployed):
     assert b"Our photographs" in client.get("/").data
     assert client.get("/north").headers["Location"] == "/trips/norway"
     assert client.get("/north/fjord.jpg").headers["Location"] == "/trips/norway/fjord.jpg"
+    assert client.get("/north/fjord.jpg?lang=it").location == "/trips/norway/fjord.jpg?lang=it"
+    assert client.get("/north/?lang=it").location == "/north?lang=it"
+    assert client.get("/north/missing.jpg").status_code == 404
     assert b"Norvegia" in client.get("/trips/norway?lang=it").data
     assert b"Sopra il fiordo" in client.get("/trips/norway?lang=it").data
     assert b"fjord.jpg" in client.get("/_/search?q=mountain").data
@@ -105,6 +108,73 @@ def test_cookie_scope_revocation_and_expiry(deployed, library):
     assert app.test_client().get("/?key=" + "invalid").status_code == 403
 
 
+def test_invitation_and_form_keys_accumulate_across_albums_until_logout(deployed, library):
+    app, repo, snapshot = deployed
+    keys = library[2]["access"]
+    norway = next(node for node in snapshot["nodes"] if node["path"] == "trips/norway")
+    norway["acl"] = [["inner"]]
+    repo.commit(snapshot, 1)
+    client = app.test_client()
+    assert client.get("/trips/norway").status_code == 403
+    assert client.get("/north/fjord.jpg").status_code == 403
+    client.get("/private", query_string={"key": keys["outer"]["token"]})
+    target = "/private/family?lang=it"
+    assert client.get(target).status_code == 403
+    retry = client.post("/_/unlock", data={"key": "invalid", "next": target})
+    assert retry.status_code == 403
+    assert f'name="next" value="{target}"' in retry.get_data(as_text=True)
+    response = client.post("/_/unlock", data={"key": keys["inner"]["token"], "next": target})
+    assert response.status_code == 303 and response.location == target
+    assert client.get(target).status_code == client.get("/trips/norway").status_code == 200
+    with client.session_transaction() as session:
+        csrf = session["csrf"]
+    for invalid in ("", "wrong", "à"):
+        assert client.post("/_/logout", data={"csrf": invalid}).status_code == 400
+    assert client.get(target).status_code == 200
+    assert client.post("/_/logout", data={"csrf": csrf}).status_code == 303
+    assert client.get(target).status_code == client.get("/trips/norway").status_code == 403
+    assert client.post("/_/logout", data={"csrf": "missing"}).status_code == 400
+
+
+def test_unlock_redirects_only_to_local_paths(deployed, library):
+    app, _, _ = deployed
+    key = library[2]["access"]["outer"]["token"]
+    for target in ("https://example.org", "//example.org", "/\\example.org", "/\n/other"):
+        response = app.test_client().post("/_/unlock", data={"key": key, "next": target})
+        assert response.status_code == 303 and response.location == "/"
+
+
+def test_representing_a_key_keeps_it_when_the_cookie_is_full(deployed, library, monkeypatch):
+    app, _, _ = deployed
+    monkeypatch.setattr("lbx.web.MAX_VIEWER_KEYS", 2)
+    client = app.test_client()
+    keys = library[2]["access"]
+    for label in ("outer", "inner"):
+        client.get("/", query_string={"key": keys[label]["token"]})
+    with client.session_transaction() as session:
+        oldest, latest = session["keys"]
+    client.get("/", query_string={"key": keys["outer"]["token"]})
+    with client.session_transaction() as session:
+        assert session["keys"] == [latest, oldest]
+
+
+def test_invitation_preserves_escaped_photo_path_and_query(deployed, library):
+    app, repo, snapshot = deployed
+    keys = library[2]["access"]
+    item = next(item for item in snapshot["media"] if item["filename"] == "secret.jpg")
+    item["filename"] = "Berg #2? 50%.jpg"
+    repo.commit(snapshot, 1, prune=True)
+    target = "/private/family/Berg%20%232%3F%2050%25.jpg?lang=it"
+    client = app.test_client()
+    assert f'name="next" value="{target}"' in client.get(target).get_data(as_text=True)
+    link = target + "".join("&key=" + keys[label]["token"] for label in ("outer", "inner", "outer"))
+    response = client.get(link)
+    assert response.status_code == 303 and response.location == target
+    assert client.get(response.location).status_code == 200
+    with client.session_transaction() as session:
+        assert len(session["keys"]) == 2
+
+
 def test_size_cap_orientation_and_exif_stripping(deployed, library):
     app, repo, _ = deployed
     root, _, credentials = library
@@ -158,6 +228,7 @@ def test_real_paths_take_priority_over_aliases(deployed, library):
     response = app.test_client().get("/north")
     assert response.status_code == 200
     assert b"Real North" in response.data
+    assert app.test_client().get("/north/fjord.jpg").status_code == 404
 
 
 def test_privacy_headers_robots_and_reserved_routes(deployed):

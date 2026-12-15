@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from .captions import embedded_caption
+from .credentials import token_hash
 from .progress import ProgressEvent
 from .util import LBXError, clean_path, digest, read_json, write_json
 
@@ -429,7 +430,7 @@ def scan_inventory(tree, credentials, *, rehash=False, cache=True, progress=None
                          detail=f"{len(cached_paths):,} cached files", finished=True))
     snapshot = {
         "identity": tree.identity, "site": tree.site, "nodes": tree.nodes, "media": media,
-        "access": [{"label": label, "token_hash": hashlib.sha256(value["token"].encode()).hexdigest(),
+        "access": [{"label": label, "token_hash": token_hash(value["token"]),
                     "expires_at": value.get("expires_at")} for label, value in sorted(keys.items())],
     }
     if cache:
