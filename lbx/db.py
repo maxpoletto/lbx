@@ -3,16 +3,15 @@ import hashlib
 import hmac
 import json
 import os
-import re
 import secrets
 import sqlite3
 import time
 from contextlib import contextmanager
 from pathlib import Path
 
-from .images import inspect_image, source_key
-from .library import SORTS, validate_featured_tags, validate_grid, validate_upload_mode
-from .util import LBXError, all_text, canonical, clean_path, digest
+from .images import MAX_SIZE_LIMIT, inspect_image, source_key
+from .snapshot import validate_snapshot
+from .util import LBXError, all_text, canonical, digest, is_digest
 
 SCHEMA = """
 PRAGMA foreign_keys=ON;
@@ -81,72 +80,6 @@ def allowed_sql(alias="n"):
 
 def can_view(node, labels):
     return node["enabled"] and all(set(group) & set(labels) for group in json.loads(node["acl"]))
-
-
-def validate_snapshot(snapshot):
-    try:
-        identity = snapshot["identity"]
-        if not re.fullmatch(r"[0-9a-f]{32}", identity["site_id"]) or not re.fullmatch(r"[0-9a-f]{64}", identity["secret"]):
-            raise LBXError("Invalid collection identity")
-        nodes = snapshot["nodes"]
-        paths = {n["path"]: n for n in nodes}
-        if len(paths) != len(nodes) or "" not in paths or paths[""]["kind"] != "folder":
-            raise LBXError("Snapshot requires unique paths and a root folder")
-        labels = {k["label"] for k in snapshot["access"]}
-        hashes = set()
-        for key in snapshot["access"]:
-            if not isinstance(key["label"], str) or not re.fullmatch(r"[0-9a-f]{64}", key["token_hash"]):
-                raise LBXError("Invalid access key")
-            if key["token_hash"] in hashes or (key.get("expires_at") is not None and type(key["expires_at"]) not in (int, float)):
-                raise LBXError("Invalid or duplicate access key")
-            hashes.add(key["token_hash"])
-        if len(labels) != len(snapshot["access"]):
-            raise LBXError("Duplicate access labels")
-        aliases = set()
-        for node in nodes:
-            path = clean_path(node["path"], empty=True)
-            if node["kind"] not in ("album", "folder") or node["sort_order"] not in SORTS:
-                raise LBXError("Invalid node type or sort order")
-            validate_grid(node.get("grid", {}))
-            if path:
-                parent_path = path.rpartition("/")[0]
-                if node["parent"] != parent_path or paths[parent_path]["kind"] != "folder":
-                    raise LBXError("Invalid parent folder")
-            elif node["parent"] is not None:
-                raise LBXError("Root may not have a parent")
-            if type(node["enabled"]) is not bool or not isinstance(node["acl"], list):
-                raise LBXError("Invalid enabled flag or ACL")
-            for group in node["acl"]:
-                if not isinstance(group, list) or not group or set(group) - labels:
-                    raise LBXError("Unknown or empty access group")
-            for alias in node["aliases"]:
-                clean_path(alias)
-                if alias in aliases or node["kind"] != "album":
-                    raise LBXError("Duplicate alias or folder alias")
-                aliases.add(alias)
-            all_text(node["title"])
-            all_text(node["description"])
-        seen = set()
-        for item in snapshot["media"]:
-            if paths[item["album"]]["kind"] != "album" or "/" in clean_path(item["filename"]):
-                raise LBXError("Invalid media path")
-            if not re.fullmatch(r"[0-9a-f]{64}", item["source_hash"]):
-                raise LBXError("Invalid source hash")
-            if type(item["mtime"]) not in (float, int):
-                raise LBXError("Invalid modification time")
-            pair = (item["album"], item["filename"])
-            if pair in seen:
-                raise LBXError("Duplicate filename within an album")
-            seen.add(pair)
-            all_text(item["title"])
-            all_text(item["caption"])
-        cap = snapshot["site"]["max_size"]
-        if type(cap) is not int or not 0 <= cap <= 20000:
-            raise LBXError("Invalid max_size")
-        validate_upload_mode(snapshot["site"])
-        validate_featured_tags(snapshot["site"])
-    except (KeyError, TypeError, AttributeError) as exc:
-        raise LBXError("Malformed snapshot") from exc
 
 
 class Repository:
@@ -224,12 +157,13 @@ class Repository:
             return plan
 
     def upload(self, source_hash, stream, byte_size, *, master_hash=None, display_size=None):
-        if not re.fullmatch(r"[0-9a-f]{64}", source_hash):
+        if not is_digest(source_hash):
             raise LBXError("Invalid source hash")
-        if master_hash is not None or display_size is not None:
-            if (not re.fullmatch(r"[0-9a-f]{64}", master_hash or "")
-                    or type(display_size) is not int or not 1 <= display_size <= 20000):
-                raise LBXError("Invalid display upload hash or max_size")
+        display_upload = master_hash is not None or display_size is not None
+        if display_upload and (
+            not is_digest(master_hash) or type(display_size) is not int or not 1 <= display_size <= MAX_SIZE_LIMIT
+        ):
+            raise LBXError("Invalid display upload hash or max_size")
         stream.seek(0)
         if hashlib.file_digest(stream, "sha256").hexdigest() != source_hash:
             raise LBXError("Upload hash does not match its contents")

@@ -9,9 +9,11 @@ from pathlib import Path
 
 from .captions import embedded_caption
 from .credentials import token_hash
+from .images import DEFAULT_MAX_SIZE, MAX_SIZE_LIMIT
 from .progress import ProgressEvent
-from .util import LBXError, clean_path, digest, read_json, write_json
+from .util import LBXError, clean_path, digest, read_json, valid_identity, write_json
 
+LANGUAGE = re.compile(r"[A-Za-z]{2,8}(?:-[A-Za-z0-9]{2,8})*")
 EXTENSIONS = {".jpg", ".jpeg", ".png", ".webp", ".tif", ".tiff"}
 SORTS = {"name", "name:rev", "taken", "taken:rev", "mtime", "mtime:rev"}
 GRID_DEFAULTS = {"thumbnail_shape": "original", "thumbnail_size": 320,
@@ -46,7 +48,7 @@ def localized(value, field):
     if isinstance(value, str):
         return
     if isinstance(value, dict) and value and all(
-        isinstance(k, str) and re.fullmatch(r"[A-Za-z]{2,8}(?:-[A-Za-z0-9]{2,8})*", k)
+        isinstance(k, str) and LANGUAGE.fullmatch(k)
         and isinstance(v, str) for k, v in value.items()
     ):
         return
@@ -85,12 +87,21 @@ def validate_featured_tags(site):
             raise LBXError("featured_tags must contain distinct, nonblank tag names")
 
 
-def validate_upload_mode(site):
+def validate_site(site):
+    if not isinstance(site.get("name"), str):
+        raise LBXError("The root manifest requires a name")
+    for key in ("author", "url"):
+        if key in site and not isinstance(site[key], str):
+            raise LBXError(f"{key} must be text")
+    cap = site.get("max_size", 0)
+    if type(cap) is not int or not 0 <= cap <= MAX_SIZE_LIMIT:
+        raise LBXError(f"max_size must be an integer between 0 and {MAX_SIZE_LIMIT}")
     mode = site.get("upload_mode", "original")
     if mode not in ("original", "display"):
         raise LBXError("upload_mode must be original or display")
-    if mode == "display" and not site.get("max_size"):
-        raise LBXError("Display uploads require a positive max_size, for example 2400")
+    if mode == "display" and not cap:
+        raise LBXError(f"Display uploads require a positive max_size, for example {DEFAULT_MAX_SIZE}")
+    validate_featured_tags(site)
 
 
 def validate_manifest(manifest, *, root, album):
@@ -104,14 +115,14 @@ def validate_manifest(manifest, *, root, album):
         raise LBXError("aliases, media, and cover photos belong in album manifests")
     if root and manifest.get("version") != "1":
         raise LBXError('The root manifest must specify "version": "1"')
-    if root and not isinstance(manifest.get("name"), str):
-        raise LBXError("The root manifest requires a name")
+    if root:
+        validate_site(manifest)
     if album and "title" in manifest and not manifest["title"]:
         raise LBXError("Album title must not be empty")
     for key in ("title", "description"):
         if key in manifest:
             localized(manifest[key], key)
-    for key in ("name", "author", "url", "title_photo", "highlight_photo"):
+    for key in ("title_photo", "highlight_photo"):
         if key in manifest and not isinstance(manifest[key], str):
             raise LBXError(f"{key} must be text")
     if "enabled" in manifest and type(manifest["enabled"]) is not bool:
@@ -121,11 +132,6 @@ def validate_manifest(manifest, *, root, album):
         raise LBXError("visibility must be public or private")
     if "sort_order" in manifest and (not isinstance(manifest["sort_order"], str) or manifest["sort_order"] not in SORTS):
         raise LBXError(f"sort_order must be one of {', '.join(sorted(SORTS))}")
-    cap = manifest.get("max_size", 0)
-    if type(cap) is not int or not 0 <= cap <= 20000:
-        raise LBXError("max_size must be an integer between 0 and 20000")
-    validate_upload_mode(manifest)
-    validate_featured_tags(manifest)
     for key in ("access", "tags", "filter", "aliases"):
         if key in manifest:
             string_list(manifest[key], key)
@@ -174,9 +180,7 @@ def inventory(root, credentials, *, progress=None):
     """Validate the tree and collect included photos without reading their contents."""
     root = Path(root).resolve()
     identity = read_json(root / ".lbx/identity.json")
-    if (not isinstance(identity, dict) or not isinstance(identity.get("site_id"), str)
-            or not re.fullmatch(r"[0-9a-f]{32}", identity["site_id"])
-            or not isinstance(identity.get("secret"), str) or not re.fullmatch(r"[0-9a-f]{64}", identity["secret"])):
+    if not valid_identity(identity):
         raise LBXError("Invalid .lbx/identity.json; restore the original collection identity")
     nodes, warnings = [], []
     errors, hints, albums = [], [], []

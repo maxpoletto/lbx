@@ -8,7 +8,9 @@ from PIL import Image, ImageOps, UnidentifiedImageError
 
 from .util import LBXError
 
-SIZES = {"thumb": 480, "small": 800, "medium": 1600, "large": 2400, "original": 20000}
+DEFAULT_MAX_SIZE = 2400
+MAX_SIZE_LIMIT = 20000
+SIZES = {"thumb": 480, "small": 800, "medium": 1600, "large": DEFAULT_MAX_SIZE, "original": MAX_SIZE_LIMIT}
 MAX_UPLOAD_BYTES = 128 * 1024 * 1024
 UPLOAD_SPOOL_BYTES = 8 * 1024 * 1024
 Image.MAX_IMAGE_PIXELS = 60_000_000

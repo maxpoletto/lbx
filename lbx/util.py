@@ -1,6 +1,7 @@
 import hashlib
 import json
 import os
+import re
 import secrets
 import tempfile
 from pathlib import Path
@@ -16,6 +17,19 @@ def canonical(value):
 
 def digest(value):
     return hashlib.sha256(canonical(value).encode()).hexdigest()
+
+
+def is_digest(value):
+    return isinstance(value, str) and re.fullmatch(r"[0-9a-f]{64}", value) is not None
+
+
+def valid_identity(identity):
+    return (
+        isinstance(identity, dict)
+        and isinstance(identity.get("site_id"), str)
+        and re.fullmatch(r"[0-9a-f]{32}", identity["site_id"]) is not None
+        and is_digest(identity.get("secret"))
+    )
 
 
 def read_json(path):

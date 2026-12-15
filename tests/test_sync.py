@@ -129,6 +129,64 @@ def test_malformed_snapshot_cannot_modify_state(deployed):
     assert repo.state()["revision"] == 1
 
 
+@pytest.mark.parametrize("section, field, value", [
+    ("identity", "secret", "short"),
+    ("site", "max_size", True),
+    ("site", "author", {}),
+    ("site", "featured_tags", ["duplicate", "duplicate"]),
+    ("access", "token_hash", "invalid"),
+    ("access", "expires_at", False),
+    ("album", "title", {"invalid language": "test"}),
+    ("album", "tags", [1]),
+    ("album", "aliases", "instead-of-list"),
+    ("album", "title_photo", []),
+    ("album", "manifest_hash", None),
+    ("album", "parent", "wrong-folder"),
+    ("album", "acl", [["unknown"]]),
+    ("album", "acl", [["inner"]]),  # Drops the parent's required key.
+    ("album", "acl", [["inner", "outer"]]),  # Would let either key satisfy it.
+    ("parent", "enabled", False),  # The child is still enabled.
+    ("photo", "source_hash", "bad"),
+    ("photo", "mtime", None),
+    ("photo", "mtime", 2**64),
+    ("photo", "filename", "sub/photo.jpg"),
+    ("photo", "tags", [""]),
+    ("photo", "caption", {}),
+])
+def test_invalid_snapshot_rejected_before_negotiation_and_publication(deployed, section, field, value):
+    app, repo, snapshot = deployed
+    client = app.test_client()
+    nodes = {node["path"]: node for node in snapshot["nodes"]}
+    parts = {
+        "site": snapshot["site"], "identity": snapshot["identity"], "access": snapshot["access"][0],
+        "parent": nodes["private"], "album": nodes["private/family"], "photo": snapshot["media"][0],
+    }
+    parts[section][field] = value
+    before = repo.state()
+    for endpoint, body in (("negotiate", snapshot), ("commit", {"snapshot": snapshot, "revision": 1})):
+        response = client.post("/_/api/v1/sync/" + endpoint, json=body, headers=OWNER)
+        assert response.status_code == 400 and response.json["error"]
+        assert repo.state() == before
+    assert client.get("/private/family").status_code == 403
+
+
+@pytest.mark.parametrize("field", ["nodes", "access", "media"])
+def test_snapshot_entries_must_be_unique(deployed, field):
+    _, repo, snapshot = deployed
+    snapshot[field].append(snapshot[field][0])
+    with pytest.raises(LBXError, match="unique|Duplicate"):
+        repo.plan(snapshot)
+
+
+def test_stricter_child_access_is_valid_regardless_of_node_order(deployed):
+    _, repo, snapshot = deployed
+    nodes = {node["path"]: node for node in snapshot["nodes"]}
+    nodes["private"]["acl"] = [["outer", "inner"]]
+    nodes["private/family"]["acl"] = [["inner"]]
+    snapshot["nodes"].reverse()
+    assert repo.commit(snapshot, 1)["revision"] == 2
+
+
 def test_cli_sync_dry_run_and_real_publish(library, tmp_path, monkeypatch, capsys):
     root, credentials_path, credentials = library
     app = create_app(tmp_path / "cli-server", api_key=credentials["api_key"])

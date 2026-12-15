@@ -266,6 +266,12 @@ negotiated and uploaded once per distinct hash. A local stat cache avoids
 rehashing unchanged photographs. Include/exclude changes and ancestor metadata
 changes are still discovered by every scan.
 
+The server validates the entire snapshot at both negotiation and commit.
+Each child of a disabled folder must also be disabled. Each private group
+on a parent must still be required by the child, which may narrow the
+accepted keys or add further requirements. An inconsistent snapshot fails
+with HTTP 400 and leaves the published revision unchanged.
+
 The snapshot's `source_hash` is the local master's SHA-256 in both modes.
 In display mode, `display_sources` maps that hash and `max_size` to the hash of
 the stored JPEG. Negotiation returns missing master hashes and confirms the

@@ -8,7 +8,7 @@ from pathlib import Path
 
 from .cli import initialize
 from .db import Repository
-from .images import display_upload
+from .images import DEFAULT_MAX_SIZE, display_upload
 from .library import scan
 from .storage import FilesystemStorage
 from .util import read_json, write_json
@@ -25,7 +25,7 @@ def prepare_demo(directory, *, server=None):
         write_json(credentials_path, credentials, private=True)
         write_json(root / "manifest.json", {
             "version": "1", "name": "LBX demo", "author": "",
-            "title": "Photo library", "max_size": 2400, "sort_order": "name",
+            "title": "Photo library", "max_size": DEFAULT_MAX_SIZE, "sort_order": "name",
             "featured_tags": ["forest", "water", "coast", "mountains", "outdoors", "family"],
             "filter": ["include:*"],
         })

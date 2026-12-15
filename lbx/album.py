@@ -12,6 +12,7 @@ from prompt_toolkit import prompt
 from prompt_toolkit.completion import WordCompleter
 
 from .credentials import active, credential_path, owner_command, read_owner
+from .images import DEFAULT_MAX_SIZE, MAX_SIZE_LIMIT
 from .library import EXTENSIONS, GRID_DEFAULTS, SORTS, included_by_filters, validate_manifest
 from .util import LBXError, clean_path, read_json, write_json
 
@@ -289,11 +290,12 @@ def edit_library_defaults(data):
     if data.get("upload_mode") == "display":
         print("Previous uploads stay on the server. Changing the limit can require new uploads.")
         if not data.get("max_size"):
-            data["max_size"] = 2400
-        edit_number(data, "max_size", "Longest edge for uploads and downloads (1–20000 px, reset to 2400)", 2400)
-        data.setdefault("max_size", 2400)
+            data["max_size"] = DEFAULT_MAX_SIZE
+        label = f"Longest edge for uploads and downloads (1–{MAX_SIZE_LIMIT} px, reset to {DEFAULT_MAX_SIZE})"
+        edit_number(data, "max_size", label, DEFAULT_MAX_SIZE)
+        data.setdefault("max_size", DEFAULT_MAX_SIZE)
     else:
-        edit_number(data, "max_size", "Longest edge including downloads (0–20000 px, 0 removes the cap)", 0)
+        edit_number(data, "max_size", f"Longest edge including downloads (0–{MAX_SIZE_LIMIT} px, 0 removes the cap)", 0)
     edit_number(data, "thumbnail_size", "Maximum thumbnail width in pixels (64–1600)", GRID_DEFAULTS["thumbnail_size"])
     edit_field(data, "thumbnail_shape", "Thumbnail shape (original/square)", GRID_DEFAULTS["thumbnail_shape"],
                ["original", "square"])

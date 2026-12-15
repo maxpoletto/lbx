@@ -12,7 +12,7 @@ from wcwidth import wcswidth
 
 from .credentials import credential_path, read_owner
 from .db import Repository
-from .images import MAX_UPLOAD_BYTES, display_upload
+from .images import DEFAULT_MAX_SIZE, MAX_UPLOAD_BYTES, display_upload
 from .library import LibraryValidationError, inventory, scan, scan_inventory, validate_manifest
 from .progress import ProgressDisplay, ProgressEvent, byte_size
 from .storage import storage_from_environment
@@ -47,7 +47,7 @@ def initialize(root, *, name="My photographs", author="", credentials=None):
     write_json(identity_path, identity, private=True)
     if not has_manifest:
         write_json(manifest_path, {"version": "1", "name": name, "author": author,
-                   "title": name, "max_size": 2400, "sort_order": "taken", "filter": ["include:*"]})
+                   "title": name, "max_size": DEFAULT_MAX_SIZE, "sort_order": "taken", "filter": ["include:*"]})
     return path
 
 

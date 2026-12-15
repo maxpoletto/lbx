@@ -21,7 +21,7 @@ from werkzeug.middleware.proxy_fix import ProxyFix
 from .credentials import token_hash
 from .db import Conflict, Repository, allowed_sql, can_view
 from .images import MAX_UPLOAD_BYTES, SIZES, UPLOAD_SPOOL_BYTES, variant
-from .library import GRID_DEFAULTS, SORTS
+from .library import GRID_DEFAULTS, LANGUAGE, SORTS
 from .storage import storage_from_environment
 from .urls import content_url
 from .util import LBXError, canonical, text_value
@@ -103,7 +103,7 @@ def create_app(data_dir=None, api_key=None, storage=None):
     @app.before_request
     def viewer():
         lang = request.args.get("lang", "en")
-        g.lang = lang if re.fullmatch(r"[A-Za-z]{2,8}(?:-[A-Za-z0-9]{2,8})*", lang) else "en"
+        g.lang = lang if LANGUAGE.fullmatch(lang) else "en"
         if "key" in request.args and not request.path.startswith("/_/api/"):
             remember_keys(request.args.getlist("key"))
             return redirect(viewer_url(), code=303)
