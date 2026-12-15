@@ -1,4 +1,5 @@
 import io
+from urllib.error import HTTPError
 
 import pytest
 from PIL import Image
@@ -7,6 +8,39 @@ from lbx.cli import initialize
 from lbx.library import scan
 from lbx.util import read_json, write_json
 from lbx.web import create_app
+
+
+OWNER_KEY = "owner-" + "x" * 40
+
+
+@pytest.fixture(autouse=True)
+def isolated_settings(monkeypatch):
+    # Keep local deployment settings and credentials out of temporary libraries.
+    for name in ("LBX_API_KEY", "LBX_CREDENTIALS", "LBX_SERVER", "LBX_S3_BUCKET", "LBX_PROXY_HOPS"):
+        monkeypatch.delenv(name, raising=False)
+
+
+def connect_to_test_server(monkeypatch, app, before_upload=None, after_upload=None):
+    """Send real Client requests through Flask's WSGI client without a socket."""
+    client = app.test_client()
+    calls = []
+
+    def open_request(request, *, timeout):
+        assert request.selector.startswith("/_/api/v1/")
+        calls.append(request.selector.removeprefix("/_/api/v1/"))
+        method = request.get_method()
+        if method == "PUT" and before_upload:
+            before_upload()
+        response = client.open(request.selector, method=method, data=request.data, headers=request.header_items())
+        body = io.BytesIO(response.data)
+        if response.status_code >= 400:
+            raise HTTPError(request.full_url, response.status_code, response.status, response.headers, body)
+        if method == "PUT" and after_upload:
+            after_upload(request.data)
+        return body
+
+    monkeypatch.setattr("lbx.cli.urlopen", open_request)
+    return calls
 
 
 def photo(path, color="#476b63", *, orientation=None):
@@ -25,6 +59,7 @@ def library(tmp_path):
     root = tmp_path / "master"
     credentials_path = initialize(root, name="Our photographs", author="A photographer")
     credentials = read_json(credentials_path)
+    credentials["api_key"] = OWNER_KEY
     credentials["access"] = {
         "outer": {"token": "outer-secret-" + "a" * 32, "expires_at": None},
         "inner": {"token": "inner-secret-" + "b" * 32, "expires_at": None},
@@ -45,7 +80,7 @@ def library(tmp_path):
 @pytest.fixture
 def deployed(library, tmp_path):
     root, credentials_path, credentials = library
-    app = create_app(tmp_path / "server", api_key="owner-" + "x" * 40)
+    app = create_app(tmp_path / "server", api_key=credentials["api_key"])
     app.testing = True
     repo = app.extensions["lbx"]
     snapshot, files, _ = scan(root, credentials)

@@ -6,6 +6,7 @@ import shutil
 import pytest
 from PIL import Image
 
+from conftest import connect_to_test_server
 from lbx.cli import Client, main
 from lbx.images import display_copy, display_upload, inspect_image, source_key
 from lbx.library import scan
@@ -100,18 +101,13 @@ def test_client_display_sync_and_retry(library, tmp_path, monkeypatch, capsys):
     client = app.test_client()
     uploads = []
 
-    def request(self, method, endpoint, value=None, *, raw=None):
-        if method == "PUT":
-            assert raw != before
-            with Image.open(io.BytesIO(raw)) as image:
-                assert image.format == "JPEG" and max(image.size) <= read_json(root / "manifest.json")["max_size"]
-            uploads.append(raw)
-        response = client.open("/_/api/v1/" + endpoint, method=method, json=value, data=raw,
-                               headers={"Authorization": "Bearer " + self.api_key})
-        assert response.status_code < 400, response.json
-        return response.json
+    def uploaded(raw):
+        assert raw != before
+        with Image.open(io.BytesIO(raw)) as image:
+            assert image.format == "JPEG" and max(image.size) <= read_json(root / "manifest.json")["max_size"]
+        uploads.append(raw)
 
-    monkeypatch.setattr(Client, "request", request)
+    connect_to_test_server(monkeypatch, app, after_upload=uploaded)
     sync = ["sync", str(root), "--no-progress"]
     assert main([*sync, "--dry-run"]) == 0
     preview = capsys.readouterr().out

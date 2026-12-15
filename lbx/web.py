@@ -10,7 +10,7 @@ import tempfile
 from datetime import timedelta
 from functools import lru_cache, wraps
 from pathlib import Path
-from urllib.parse import quote, urlencode
+from urllib.parse import urlencode
 
 from flask import Flask, abort, g, jsonify, redirect, render_template, request, send_file, session
 from markdown_it import MarkdownIt
@@ -23,6 +23,7 @@ from .db import Conflict, Repository, allowed_sql, can_view
 from .images import MAX_UPLOAD_BYTES, SIZES, UPLOAD_SPOOL_BYTES, variant
 from .library import GRID_DEFAULTS, SORTS
 from .storage import storage_from_environment
+from .urls import content_url
 from .util import LBXError, canonical, text_value
 
 PAGE_SIZE = 48
@@ -34,10 +35,6 @@ SECTIONS = {"collections": "Collections", "tags": "Tags", "albums": "Recent albu
 class ViewerSession(SecureCookieSessionInterface):
     def get_cookie_secure(self, app):
         return request.is_secure or super().get_cookie_secure(app)
-
-
-def content_url(path):
-    return "/" + quote(path, safe="/")
 
 
 def create_app(data_dir=None, api_key=None, storage=None):

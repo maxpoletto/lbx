@@ -9,8 +9,8 @@ from wcwidth import wcswidth
 from lbx.progress import ProgressDisplay, ProgressEvent
 from lbx.library import LibraryValidationError, scan
 from lbx.cli import main
-from lbx.util import LBXError, read_json, write_json
-from conftest import photo
+from lbx.util import read_json, write_json
+from conftest import connect_to_test_server, photo
 
 
 class Terminal(io.StringIO):
@@ -196,29 +196,6 @@ def test_doctor_progress_stays_on_stderr_and_can_be_disabled(library, capsys, di
         assert "Inventory" in output.err and "Hashing" in output.err
 
 
-def connect_to_test_server(monkeypatch, app, before_upload=None, after_upload=None):
-    from lbx.cli import Client
-
-    client = app.test_client()
-    calls = []
-
-    def request(self, method, endpoint, value=None, *, raw=None):
-        calls.append(endpoint)
-        if method == "PUT" and before_upload:
-            before_upload()
-        response = client.open("/_/api/v1/" + endpoint, method=method,
-                               json=value if raw is None else None, data=raw,
-                               headers={"Authorization": "Bearer owner-" + "x" * 40})
-        if response.status_code >= 400:
-            raise LBXError(response.json["error"])
-        if method == "PUT" and after_upload:
-            after_upload(raw)
-        return response.json
-
-    monkeypatch.setattr(Client, "request", request)
-    return calls
-
-
 def record_progress(monkeypatch):
     events = []
     stream = io.StringIO()
@@ -267,7 +244,7 @@ def test_failed_upload_preserves_partial_progress_and_does_not_publish(library, 
 
     def before_upload():
         if accepted:
-            raise LBXError("Simulated upload disconnection")
+            raise TimeoutError("Simulated upload disconnection")
 
     calls = connect_to_test_server(monkeypatch, app, before_upload, accepted.append)
     assert main(["sync", str(root)]) == 1

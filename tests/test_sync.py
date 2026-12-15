@@ -1,19 +1,22 @@
 import copy
+import hashlib
 import io
 import json
 import shutil
 import sqlite3
+from urllib.error import HTTPError
 
 import pytest
 
-from lbx.cli import main
+from lbx.cli import Client, main
 from lbx.db import Conflict, Repository
 from lbx.library import scan
 from lbx.storage import FilesystemStorage
-from lbx.util import LBXError, read_json, write_json
-from conftest import photo
+from lbx.util import LBXError
+from lbx.web import create_app
+from conftest import OWNER_KEY, connect_to_test_server, photo
 
-OWNER = {"Authorization": "Bearer owner-" + "x" * 40}
+OWNER = {"Authorization": "Bearer " + OWNER_KEY}
 
 
 def test_authenticated_api_and_atomic_missing_upload(deployed):
@@ -34,7 +37,6 @@ def test_hash_mismatch_and_bad_image_not_accepted(deployed):
     app, repo, _ = deployed
     response = app.test_client().put("/_/api/v1/sources/" + "0" * 64, data=b"not an image", headers=OWNER)
     assert response.status_code == 400
-    import hashlib
     payload = b"not an image"
     source_hash = hashlib.sha256(payload).hexdigest()
     response = app.test_client().put("/_/api/v1/sources/" + source_hash, data=payload, headers=OWNER)
@@ -128,21 +130,9 @@ def test_malformed_snapshot_cannot_modify_state(deployed):
 
 
 def test_cli_sync_dry_run_and_real_publish(library, tmp_path, monkeypatch, capsys):
-    from lbx.cli import Client
-    from lbx.web import create_app
-    root, credentials_path, _ = library
-    app = create_app(tmp_path / "cli-server", api_key=read_json(credentials_path)["api_key"])
-    client = app.test_client()
-
-    def request(self, method, endpoint, value=None, *, raw=None):
-        response = client.open("/_/api/v1/" + endpoint, method=method,
-                               json=value if raw is None else None, data=raw,
-                               headers={"Authorization": "Bearer " + self.api_key})
-        if response.status_code >= 400:
-            raise LBXError(response.json["error"])
-        return response.json
-
-    monkeypatch.setattr(Client, "request", request)
+    root, credentials_path, credentials = library
+    app = create_app(tmp_path / "cli-server", api_key=credentials["api_key"])
+    connect_to_test_server(monkeypatch, app)
     arguments = ["sync", str(root), "--credentials", str(credentials_path)]
     assert main([*arguments, "--dry-run"]) == 0
     assert app.extensions["lbx"].state()["revision"] == 0
@@ -161,17 +151,51 @@ def test_cli_sync_dry_run_and_real_publish(library, tmp_path, monkeypatch, capsy
 
 
 def test_remote_http_requires_explicit_opt_in():
-    from lbx.cli import Client
     with pytest.raises(LBXError, match="HTTPS"):
         Client("http://example.test", "secret")
+    Client("http://example.test", "secret", allow_http=True)
     Client("https://example.test", "secret")
     Client("http://127.0.0.1:8001", "secret")
+    Client("http://[::1]:8001", "secret")
+
+
+@pytest.mark.parametrize("url", ["http://[::1", "http://localhost:65536", "https://@host", "https://a b"])
+def test_invalid_server_urls_are_cli_errors(library, url, capsys):
+    root, _, _ = library
+    assert main(["status", str(root), "--server", url]) == 1
+    assert "server URL" in capsys.readouterr().err
+
+
+def test_cli_status_uses_owner_credentials_and_reports_rejection(library, deployed, monkeypatch, capsys):
+    root, _, _ = library
+    app, _, _ = deployed
+    connect_to_test_server(monkeypatch, app)
+    assert main(["status", str(root)]) == 0
+    assert json.loads(capsys.readouterr().out)["photos"] == 2
+    monkeypatch.setenv("LBX_API_KEY", "wrong-key")
+    assert main(["status", str(root)]) == 1
+    assert capsys.readouterr().err == "lbx: Owner authentication required\n"
+
+
+@pytest.mark.parametrize("status, body, message", [
+    (200, b"<html>", "Invalid response"),
+    (200, b"[]", "Invalid response"),
+    (502, b"<html>", "HTTP 502"),
+])
+def test_cli_handles_unexpected_server_responses(library, monkeypatch, capsys, status, body, message):
+    def unexpected_response(request, *, timeout):
+        if status >= 400:
+            raise HTTPError(request.full_url, status, "Bad Gateway", {}, io.BytesIO(body))
+        return io.BytesIO(body)
+
+    monkeypatch.setattr("lbx.cli.urlopen", unexpected_response)
+    root, _, _ = library
+    assert main(["status", str(root)]) == 1
+    assert message in capsys.readouterr().err
 
 
 @pytest.mark.parametrize("arguments", [("doctor",), ("sync",), ("sync", "--dry-run"), ("sync", "--prune")])
 def test_invalid_tree_reports_all_problems_without_server_calls(library, deployed, monkeypatch, capsys, arguments):
-    from lbx.cli import Client
-
     root, _, _ = library
     app, repo, _ = deployed
     cache = root / ".lbx/hash-cache.json"

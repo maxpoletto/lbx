@@ -6,7 +6,6 @@ import sys
 from collections import Counter, defaultdict
 from pathlib import Path
 from urllib.error import HTTPError, URLError
-from urllib.parse import urlparse
 from urllib.request import Request, urlopen
 
 from wcwidth import wcswidth
@@ -17,6 +16,7 @@ from .images import MAX_UPLOAD_BYTES, display_upload
 from .library import LibraryValidationError, inventory, scan, scan_inventory, validate_manifest
 from .progress import ProgressDisplay, ProgressEvent, byte_size
 from .storage import storage_from_environment
+from .urls import LOOPBACK_HOSTS, parse_server_url
 from .util import LBXError, canonical, new_identity, read_json, write_json
 
 DEFAULT_PORT = 8001
@@ -57,12 +57,10 @@ def owner_credentials(args):
 
 class Client:
     def __init__(self, server, api_key, *, allow_http=False):
-        parsed = urlparse(server)
-        if parsed.scheme not in ("http", "https") or not parsed.netloc or parsed.query or parsed.fragment or parsed.username:
-            raise LBXError("Server must be an http(s) URL without credentials, query, or fragment")
-        if parsed.scheme == "http" and parsed.hostname not in ("localhost", "127.0.0.1", "::1") and not allow_http:
+        parsed = parse_server_url(server)
+        if parsed.scheme == "http" and parsed.hostname not in LOOPBACK_HOSTS and not allow_http:
             raise LBXError("Remote sync requires HTTPS. For a trusted development network, use --allow-insecure-http")
-        self.server = server.rstrip("/")
+        self.server = parsed.geturl()
         self.api_key = api_key
 
     def request(self, method, endpoint, value=None, *, raw=None):
@@ -72,7 +70,7 @@ class Client:
                                    "Content-Type": "application/octet-stream" if raw is not None else "application/json"})
         try:
             with urlopen(request, timeout=180) as response:
-                return json.load(response)
+                result = json.load(response)
         except HTTPError as exc:
             try:
                 message = json.load(exc).get("error", str(exc))
@@ -81,6 +79,11 @@ class Client:
             raise LBXError(message) from exc
         except (URLError, TimeoutError, OSError) as exc:
             raise LBXError(f"Cannot reach {self.server}: {exc}") from exc
+        except ValueError as exc:
+            raise LBXError(f"Invalid response from {self.server}: expected JSON") from exc
+        if not isinstance(result, dict):
+            raise LBXError(f"Invalid response from {self.server}: expected a JSON object")
+        return result
 
 
 def client_for(args, credentials):

@@ -4,13 +4,13 @@ import os
 import secrets
 import time
 from datetime import datetime
-from urllib.parse import urlencode, urlparse
+from urllib.parse import urlencode
 
 from .album import ask
 from .credentials import active, credential_path, owner_command, read_owner
 from .library import inventory
+from .urls import LOOPBACK_HOSTS, content_url, parse_server_url
 from .util import LBXError, clean_path, read_json, write_json
-from .web import content_url
 
 
 def expiry_text(expiry):
@@ -210,22 +210,14 @@ def choose_labels(groups, available, labels):
 
 
 def link_server(server, prompt):
+    if not prompt:
+        return parse_server_url(server)
     while True:
-        value = server
-        if prompt:
-            value = ask("Server URL for visitors", server) or server
+        value = ask("Server URL for visitors", server) or server
         try:
-            parsed = urlparse(value)
-            if (parsed.scheme in ("http", "https") and parsed.hostname and parsed.username is None
-                    and "?" not in value and "#" not in value and not any(c.isspace() for c in value)
-                    and parsed.port != 0):
-                return value.rstrip("/")
-        except ValueError:
-            pass
-        error = "Enter an HTTP or HTTPS server URL without credentials, query or fragment."
-        if not prompt:
-            raise LBXError(error)
-        print(error)
+            return parse_server_url(value)
+        except LBXError as exc:
+            print(exc)
 
 
 def share_link(args, owner):
@@ -245,7 +237,8 @@ def share_link(args, owner):
         path = clean_path("" if path == "." else path, empty=True)
 
     server = args.server or os.getenv("LBX_SERVER") or owner["server"]
-    destination = link_server(server, guided and not args.server) + content_url(path)
+    parsed = link_server(server, guided and not args.server)
+    destination = parsed.geturl() + content_url(path)
     for label in labels:
         if label not in keys:
             raise LBXError(f"Unknown access label: {label}")
@@ -253,7 +246,7 @@ def share_link(args, owner):
             raise LBXError(f"Access label {label} is revoked or expired")
     if guided:
         print(f"Destination  {destination}")
-        if urlparse(destination).hostname in ("localhost", "127.0.0.1", "::1"):
+        if parsed.hostname in LOOPBACK_HOSTS:
             print("This address works only on the computer running LBX.")
         if labels:
             print("Included keys  " + ", ".join(labels))
