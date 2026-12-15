@@ -148,16 +148,10 @@ if (dataElement && typeof HTMLDialogElement !== "undefined") {
   const image = $("lightbox-image");
   const label = $("lightbox-label");
 
-  function cleanBase() {
-    const result = new URL(data.base, location.origin);
-    const current = new URL(location.href);
-    for (const key of ["q", "tag", "lang"]) {
-      if (current.searchParams.has(key)) result.searchParams.set(key, current.searchParams.get(key));
-    }
-    if (data.page > 1) result.searchParams.set("page", data.page);
-    if (data.sort) result.searchParams.set("sort", data.sort);
-    return result.pathname + result.search;
-  }
+  // Keep the gallery query before show() replaces the URL with a photo link.
+  const galleryURL = new URL(data.base, location.origin);
+  galleryURL.search = location.search;
+  if (data.selected && data.page > 1) galleryURL.searchParams.set("page", data.page);
 
   function detail(label, value) {
     if (!value) return;
@@ -226,7 +220,7 @@ if (dataElement && typeof HTMLDialogElement !== "undefined") {
     if (next >= 0 && next < photos.length) { show(next); return; }
     const nextPage = data.page + delta;
     if (nextPage >= 1 && nextPage <= data.pages) {
-      const target = new URL(cleanBase(), location.origin);
+      const target = new URL(galleryURL);
       target.searchParams.set("page", nextPage);
       target.hash = delta > 0 ? "first-photo" : "last-photo";
       location.assign(target.pathname + target.search + target.hash);
@@ -243,7 +237,7 @@ if (dataElement && typeof HTMLDialogElement !== "undefined") {
   $("previous-photo").addEventListener("click", () => move(-1));
   dialog.addEventListener("close", () => {
     document.body.style.overflow = "";
-    history.replaceState(null, "", cleanBase());
+    history.replaceState(null, "", galleryURL);
     previousFocus?.focus({preventScroll: true});
   });
   dialog.addEventListener("keydown", (event) => {

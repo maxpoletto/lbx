@@ -4,6 +4,14 @@ const fs = require("node:fs");
 const path = require("node:path");
 const {chromium} = require(process.env.LBX_PLAYWRIGHT_MODULE || "playwright");
 
+async function checkReturnToResults(page) {
+  const results = page.url();
+  await page.locator("[data-photo]").first().click();
+  assert.equal(await page.locator("#lightbox").isVisible(), true);
+  await page.keyboard.press("Escape");
+  await page.waitForURL(results, {timeout: 2500});
+}
+
 async function checkPhotoOrder(page, columns) {
   assert.equal(await page.locator("#photo-grid").evaluate(grid =>
     getComputedStyle(grid).gridTemplateColumns.split(" ").length), columns);
@@ -68,7 +76,7 @@ async function checkPhotoOrder(page, columns) {
     await search.fill("water");
     await page.getByRole("option", {name: /water/i}).click();
     await page.waitForURL(/search\?tag=water/);
-    assert.ok(await page.locator("[data-photo]").count() > 0);
+    await checkReturnToResults(page);
     await page.locator(".brand").click();
     await page.locator(".album-card").filter({hasText: "Mountains and rivers"}).click();
     await checkPhotoOrder(page, 5);
@@ -78,6 +86,7 @@ async function checkPhotoOrder(page, columns) {
     assert.ok((await firstTile.boundingBox()).width < normalWidth);
     await page.locator("#density-toggle").click();
     const firstCaption = await page.locator(".photo-text").first().textContent();
+    const albumURL = page.url();
     await page.locator("[data-photo]").first().click();
     assert.equal(await page.locator("#lightbox").evaluate(element => element.open), true);
     assert.equal(await page.locator("#lightbox-caption").textContent(), firstCaption);
@@ -94,6 +103,7 @@ async function checkPhotoOrder(page, columns) {
     assert.match(await page.locator("#details-list").innerText(), /1400 × 1000/);
     await page.screenshot({path: "/tmp/lbx-lightbox.png"});
     await page.keyboard.press("Escape");
+    await page.waitForURL(albumURL);
     assert.equal(await page.locator("#lightbox").evaluate(element => element.open), false);
     await page.selectOption("#sort", "name:rev");
     await page.waitForURL(/sort=name%3Arev/);
@@ -101,7 +111,7 @@ async function checkPhotoOrder(page, columns) {
     await search.fill("mountain");
     await search.press("Enter");
     await page.waitForURL(/search\?q=mountain/);
-    assert.ok(await page.locator("[data-photo]").count() > 0);
+    await checkReturnToResults(page);
     const locked = await page.goto(base + "/keepsakes");
     assert.equal(locked.status(), 403);
     assert.equal(await page.getByRole("heading", {name: "Sharing key required"}).count(), 1);
