@@ -181,3 +181,38 @@ def test_master_change_cannot_poison_the_mapping(library):
     root, _, _ = library
     with pytest.raises(LBXError, match="changed after scanning"):
         display_upload(root / "trips/norway/fjord.jpg", "0" * 64, 480)
+
+
+def test_master_changed_while_converting_is_rejected(library, monkeypatch):
+    path = library[0] / "trips/norway/fjord.jpg"
+    digest = hashlib.sha256(path.read_bytes()).hexdigest()
+
+    def change_master(stream, size):
+        payload = display_copy(stream, size)
+        path.write_bytes(b"new file")
+        return payload
+
+    monkeypatch.setattr("lbx.images.display_copy", change_master)
+    with pytest.raises(LBXError, match="changed during conversion"):
+        display_upload(path, digest, 480)
+
+
+@pytest.mark.parametrize("fmt", ["JPEG", "PNG", "WEBP", "TIFF"])
+def test_supported_inputs_survive_missing_or_invalid_exif_dates(fmt):
+    photo = io.BytesIO()
+    exif = Image.Exif()
+    exif[306] = "not a date"
+    Image.new("RGB", (80, 60)).save(photo, fmt, exif=exif)
+    assert inspect_image(photo) == {"width": 80, "height": 60, "taken": None}
+
+
+def test_format_rejections_explain_the_specific_limitation():
+    image = Image.new("RGB", (80, 60))
+    unsupported = io.BytesIO()
+    image.save(unsupported, "GIF")
+    with pytest.raises(LBXError, match="^Supported formats"):
+        inspect_image(unsupported)
+    multipage = io.BytesIO()
+    image.save(multipage, "TIFF", save_all=True, append_images=[image])
+    with pytest.raises(LBXError, match="^Animated and multi-page"):
+        inspect_image(multipage)

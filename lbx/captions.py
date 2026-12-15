@@ -6,6 +6,8 @@ import warnings
 from defusedxml import ElementTree
 from PIL import ExifTags, Image, IptcImagePlugin
 
+from .images import IMAGE_FORMATS
+
 
 def _text(value):
     if isinstance(value, list):
@@ -71,7 +73,7 @@ def embedded_caption(stream):
     try:
         with warnings.catch_warnings():
             warnings.simplefilter("error", Image.DecompressionBombWarning)
-            with Image.open(stream, formats=("JPEG", "TIFF", "PNG", "WEBP")) as image:
+            with Image.open(stream, formats=IMAGE_FORMATS) as image:
                 try:
                     iptc = IptcImagePlugin.getiptcinfo(image) or {}
                 except (OSError, ValueError, SyntaxError, IndexError, struct.error):

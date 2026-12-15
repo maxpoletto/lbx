@@ -1,13 +1,14 @@
 import hashlib
 import io
 import warnings
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from datetime import datetime
 
 from PIL import Image, ImageOps, UnidentifiedImageError
 
 from .util import LBXError
 
+IMAGE_FORMATS = ("JPEG", "PNG", "WEBP", "TIFF")
 DEFAULT_MAX_SIZE = 2400
 MAX_SIZE_LIMIT = 20000
 SIZES = {"thumb": 480, "small": 800, "medium": 1600, "large": DEFAULT_MAX_SIZE, "original": MAX_SIZE_LIMIT}
@@ -26,11 +27,13 @@ def open_source(stream):
         with warnings.catch_warnings():
             warnings.simplefilter("error", Image.DecompressionBombWarning)
             with Image.open(stream) as image:
-                if image.format not in {"JPEG", "PNG", "WEBP", "TIFF"}:
-                    raise LBXError("Supported formats: JPEG, PNG, WebP, TIFF")
+                if image.format not in IMAGE_FORMATS:
+                    raise LBXError("Supported formats: " + ", ".join(IMAGE_FORMATS))
                 if getattr(image, "n_frames", 1) != 1:
                     raise LBXError("Animated and multi-page images are not supported")
                 yield image
+    except LBXError:
+        raise
     except (UnidentifiedImageError, OSError, Image.DecompressionBombError,
             Image.DecompressionBombWarning, ValueError) as exc:
         raise LBXError(f"Cannot decode image: {exc}") from exc
@@ -56,10 +59,8 @@ def inspect_image(stream, *, display_size=None):
         taken = None
         raw_taken = settings.get(36867) or settings.get(306)
         if isinstance(raw_taken, str):
-            try:
+            with suppress(ValueError):
                 taken = datetime.strptime(raw_taken.strip("\x00"), "%Y:%m:%d %H:%M:%S").isoformat()
-            except ValueError:
-                pass
         result = {"width": width, "height": height, "taken": taken}
         for name, tag in (("camera", 272), ("lens", 42036), ("iso", 34855)):
             value = settings.get(tag)
