@@ -9,7 +9,8 @@ from .progress import ProgressEvent
 from .util import LBXError
 
 # A decoded photo can take hundreds of MiB. Leave room for the gallery and OS.
-DEFAULT_JOBS = min(4, getattr(os, "process_cpu_count", os.cpu_count)() or 1)
+CPU_COUNT = getattr(os, "process_cpu_count", os.cpu_count)() or 1
+DEFAULT_JOBS = min(4, CPU_COUNT)
 
 
 def convert_batch(uploads, bound, jobs, progress, *, phase, on_ready=None):

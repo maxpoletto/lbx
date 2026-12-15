@@ -439,6 +439,26 @@ Run 'lbx help COMMAND' for options, for example 'lbx help sync'.""",
     )
     estimate.add_argument("--no-progress", action="store_true", help="Hide progress output on stderr")
 
+    benchmark = commands.add_parser(
+        "benchmark",
+        help="Compare display JPEG conversion speeds locally",
+        description="Time local reads, hashing and display conversion on the same sample at several worker counts. "
+        "Uses the root max_size (2400 if uncapped). No uploads, writes or server required.",
+    )
+    library_arguments(benchmark)
+    benchmark.add_argument(
+        "--sample", type=int, default=24, metavar="N", help="Number of photos to sample (default 24)"
+    )
+    benchmark.add_argument(
+        "-j",
+        "--jobs",
+        type=job_count,
+        nargs="+",
+        metavar="N",
+        help="Worker counts to compare, e.g. 1 2 4 6 8. Always includes a serial baseline.",
+    )
+    benchmark.add_argument("--no-progress", action="store_true", help="Hide progress output on stderr")
+
     sync = commands.add_parser("sync", help="Validate, negotiate, upload missing sources, then publish atomically")
     library_arguments(sync)
     remote_arguments(sync)
@@ -604,6 +624,11 @@ def main(argv=None):
 
             with ProgressDisplay(enabled=not args.no_progress, compact=True) as progress:
                 estimate_library(args.root, owner_credentials(args), args.sample, progress)
+        elif args.command == "benchmark":
+            from .benchmark import benchmark_library
+
+            with ProgressDisplay(enabled=not args.no_progress, compact=True) as progress:
+                benchmark_library(args.root, owner_credentials(args), args.sample, args.jobs, progress)
         elif args.command == "sync":
             sync_library(args)
         elif args.command == "doctor":

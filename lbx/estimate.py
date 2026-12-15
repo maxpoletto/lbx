@@ -49,24 +49,30 @@ def unique_sources(tree, progress):
     return sources
 
 
-def cache_estimate(sources, bounds, sample_size, progress, *, display_size=None):
-    """Measure one representative per file-size band, weighted by band population."""
+def sample_bands(sources, sample_size):
+    """Yield the middle photo and population of each equal-count file-size band."""
     ordered = sorted(sources, key=lambda item: (item[1].st_size, item[0]))
     count = min(len(ordered), sample_size)
-    totals = {"webp": 0, "jpeg": 0}
-    if display_size:
-        totals.update(upload_bytes=0, largest_upload=0)
     for index in range(count):
         start = index * len(ordered) // count
         end = (index + 1) * len(ordered) // count
-        path, stat = ordered[(start + end) // 2]
+        yield ordered[(start + end) // 2], end - start
+
+
+def cache_estimate(sources, bounds, sample_size, progress, *, display_size=None):
+    """Measure one representative per file-size band, weighted by band population."""
+    count = min(len(sources), sample_size)
+    totals = {"webp": 0, "jpeg": 0}
+    if display_size:
+        totals.update(upload_bytes=0, largest_upload=0)
+    for index, ((path, stat), weight) in enumerate(sample_bands(sources, sample_size)):
         progress(ProgressEvent("Sampling", index, count, detail=path.name))
         try:
             source = path
             if display_size:
                 # The server derives all variants from the uploaded JPEG.
                 payload = display_copy(path, display_size)
-                totals["upload_bytes"] += len(payload) * (end - start)
+                totals["upload_bytes"] += len(payload) * weight
                 totals["largest_upload"] = max(totals["largest_upload"], len(payload))
                 source = io.BytesIO(payload)
             with open_source(source) as original:
@@ -74,7 +80,7 @@ def cache_estimate(sources, bounds, sample_size, progress, *, display_size=None)
                     with resize_variant(original, bound) as image:
                         for fmt in ("webp", "jpeg"):
                             with encode_variant(image, fmt) as output:
-                                totals[fmt] += output.getbuffer().nbytes * (end - start)
+                                totals[fmt] += output.getbuffer().nbytes * weight
             if stamp(path.stat()) != stamp(stat):
                 raise LBXError("file changed while estimating storage")
         except (LBXError, OSError) as exc:

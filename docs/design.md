@@ -313,6 +313,13 @@ consumes completed JPEGs in readiness order, uploading one at a time while
 other workers continue converting. A slow network limits further conversion
 to one pending image per worker. Any failure stops publication. A retry
 reuses already accepted JPEGs. `--jobs 1` runs inline without a thread pool.
+
+`lbx benchmark` uses the same conversion pool, including the pre-conversion
+hash check, and discards each JPEG. It samples by file size like `estimate`
+but takes included files directly from inventory to avoid a full deduplication
+pass. It times initial reading and hashing separately. CPU cores are process
+CPU seconds divided by elapsed seconds for the timed conversion. File caching,
+background load and a slow server can all change the best worker count.
 There is no combined ETA that assumes disk reads, decoding, and server writes
 run at the same speed; each measured phase starts a fresh clock. Negotiation
 and metadata publication are identified but have no fabricated percentages.

@@ -258,6 +258,21 @@ hundreds of MiB for large photos. Set `sync --jobs 1` to run serially or
 `sync -j 6` to try six workers. The same setting applies to `sync --dry-run`.
 Original uploads skip conversion. Both modes send one file at a time.
 
+To choose a worker count on your own machine, run a read-only trial against
+your initialized library.
+
+```sh
+./dev lbx benchmark ./photos --sample 24 --jobs 1 2 4 6 8
+```
+
+LBX times a read and hash pass, then converts the same sample at each worker
+count. It uses the root `max_size` or 2400 if uncapped. The table reports
+photos per second, average CPU cores in use, and speedup over one worker.
+The suggestion picks the smallest pool within 5% of peak throughput. Use
+that count with `sync --jobs N` to try it. The benchmark never contacts a
+server, updates the hash cache, or saves the converted JPEGs. Reads can hit
+the OS cache and sync speed also depends on the network and server.
+
 ### Estimate server storage
 
 Before provisioning a server, run this on the computer with your initialized
