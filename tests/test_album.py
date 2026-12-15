@@ -116,6 +116,8 @@ def test_edit_root_guides_library_and_inherited_settings(library, monkeypatch, c
             "0",
             "20001",
             "1600",
+            "invalid",
+            "both",
             "small",
             "0",
             "240",
@@ -156,6 +158,7 @@ def test_edit_root_guides_library_and_inherited_settings(library, monkeypatch, c
         "featured_tags": ["travel", "summer"],
         "upload_mode": "display",
         "max_size": 1600,
+        "cache_formats": ["jpeg", "webp"],
         "thumbnail_size": 240,
         "thumbnail_shape": "square",
         "show_captions": False,
@@ -183,6 +186,7 @@ def test_edit_root_before_init_preserves_translations_and_resets_overrides(tmp_p
         "visibility": "private",
         "access": ["family"],
         "max_size": 1200,
+        "cache_formats": ["webp"],
         "show_captions": False,
         "thumbnail_size": 300,
         "filter": ["exclude:*.tif"],
@@ -190,12 +194,34 @@ def test_edit_root_before_init_preserves_translations_and_resets_overrides(tmp_p
     write_json(path, original, private=True)
     assert (
         run_editor(
-            monkeypatch, tmp_path, "New", "", "", "", "", "", "", "", "", "", "0", "-", "", "-", "", "", "", "", "", "y"
+            monkeypatch,
+            tmp_path,
+            "New",
+            "",
+            "",
+            "",
+            "",
+            "",
+            "",
+            "",
+            "",
+            "",
+            "0",
+            "-",
+            "-",
+            "",
+            "-",
+            "",
+            "",
+            "",
+            "",
+            "",
+            "y",
         )
         == 0
     )
     expected = dict(original, name="New", max_size=0)
-    del expected["show_captions"], expected["thumbnail_size"]
+    del expected["show_captions"], expected["thumbnail_size"], expected["cache_formats"]
     assert read_json(path) == expected
     assert path.stat().st_mode & 0o777 == 0o600
     assert "lbx init" in capsys.readouterr().out
@@ -205,9 +231,9 @@ def test_root_defaults_and_cancel_leave_bytes_untouched(library, monkeypatch, ca
     root, _, _ = library
     path = root / "manifest.json"
     before = path.read_bytes()
-    assert run_editor(monkeypatch, root, *([""] * 17)) == 0
+    assert run_editor(monkeypatch, root, *([""] * 18)) == 0
     assert "No changes." in capsys.readouterr().out
-    assert run_editor(monkeypatch, root, "New name", *([""] * 16), "n") == 0
+    assert run_editor(monkeypatch, root, "New name", *([""] * 17), "n") == 0
     assert "Cancelled" in capsys.readouterr().out
     assert path.read_bytes() == before
 

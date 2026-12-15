@@ -5,9 +5,12 @@ import sys
 from collections import Counter
 
 from .images import (
+    CACHE_FORMATS,
+    DEFAULT_CACHE_FORMATS,
     MAX_UPLOAD_BYTES,
     SIZES,
     UPLOAD_SPOOL_BYTES,
+    cache_formats,
     display_copy,
     encode_variant,
     open_source,
@@ -59,10 +62,10 @@ def sample_bands(sources, sample_size):
         yield ordered[(start + end) // 2], end - start
 
 
-def cache_estimate(sources, bounds, sample_size, progress, *, display_size=None):
+def cache_estimate(sources, bounds, sample_size, progress, *, display_size=None, formats=DEFAULT_CACHE_FORMATS):
     """Measure one representative per file-size band, weighted by band population."""
     count = min(len(sources), sample_size)
-    totals = {"webp": 0, "jpeg": 0}
+    totals = dict.fromkeys(formats, 0)
     if display_size:
         totals.update(upload_bytes=0, largest_upload=0)
     for index, ((path, stat), weight) in enumerate(sample_bands(sources, sample_size)):
@@ -78,7 +81,7 @@ def cache_estimate(sources, bounds, sample_size, progress, *, display_size=None)
             with open_source(source) as original:
                 for bound in bounds:
                     with resize_variant(original, bound) as image:
-                        for fmt in ("webp", "jpeg"):
+                        for fmt in formats:
                             with encode_variant(image, fmt) as output:
                                 totals[fmt] += output.getbuffer().nbytes * weight
             if stamp(path.stat()) != stamp(stat):
@@ -97,6 +100,7 @@ def estimate_library(root, credentials, sample_size, progress):
     photos = sum(len(items) for _, items, _ in tree.albums)
     originals = sum(stat.st_size for _, stat in sources)
     display_size = tree.site["max_size"] if tree.site.get("upload_mode") == "display" else None
+    formats = cache_formats(tree.site)
     bounds = sorted({variant_bound(size, tree.site["max_size"]) for size in SIZES})
     # A planning allowance for ordinary metadata and indexes, not a size limit.
     database = 1024 * 1024 + 4096 * (photos + len(tree.nodes))
@@ -115,7 +119,7 @@ def estimate_library(root, credentials, sample_size, progress):
         if sources and not sample_size:
             print("Display storage requires sampling. Omit --sample 0 to estimate uploaded JPEGs.")
             return
-        variants = cache_estimate(sources, bounds, sample_size, progress, display_size=display_size)
+        variants = cache_estimate(sources, bounds, sample_size, progress, display_size=display_size, formats=formats)
         progress.clear()
         stored = variants["upload_bytes"]
         largest = variants["largest_upload"]
@@ -139,13 +143,13 @@ def estimate_library(root, credentials, sample_size, progress):
         return
 
     if not display_size:
-        variants = cache_estimate(sources, bounds, sample_size, progress)
+        variants = cache_estimate(sources, bounds, sample_size, progress, formats=formats)
         progress.clear()
     count = min(sample_size, len(sources))
     print(f"\nOn-demand cache · sampled {count:,} of {len(sources):,} originals")
     print("Image bounds in pixels: " + ", ".join(map(str, bounds)))
-    print(f"All sizes in WebP: ~{byte_size(variants['webp'])}")
-    print(f"All sizes in JPEG: ~{byte_size(variants['jpeg'])}")
-    full = stored + database + variants["webp"] + variants["jpeg"]
-    print(f"Stored sources, SQLite and all sizes in both formats: ~{byte_size(full)}")
+    for fmt in formats:
+        print(f"All sizes in {CACHE_FORMATS[fmt]}: ~{byte_size(variants[fmt])}")
+    full = stored + database + sum(variants[fmt] for fmt in formats)
+    print(f"Stored sources, SQLite and all configured image sizes: ~{byte_size(full)}")
     print(f"Suggested capacity with upload space and 20% extra: ~{byte_size((full + scratch) * 1.2)}")

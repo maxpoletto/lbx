@@ -273,6 +273,24 @@ that count with `sync --jobs N` to try it. The benchmark never contacts a
 server, updates the hash cache, or saves the converted JPEGs. Reads can hit
 the OS cache and sync speed also depends on the network and server.
 
+### Choose a viewer format
+
+LBX caches **JPEG only** by default. JPEG is quick to encode when a photo
+is first viewed. To use WebP alone or let browsers choose, run
+`./dev lbx album ./photos` and select `webp` or `both` at the viewer cache
+prompt. You can also set `cache_formats` in the root `manifest.json`.
+
+| Setting | Images served and cached on demand |
+| --- | --- |
+| `["jpeg"]` or omitted | JPEG |
+| `["webp"]` | WebP |
+| `["jpeg", "webp"]` | The browser's preferred format, with JPEG first on a tie |
+
+Sync to publish the change. It requires no new uploads. The server keeps old
+cached files. Display uploads always use JPEG, regardless of the viewer
+format. If existing links explicitly use `?fmt=webp`, enable WebP to keep
+them working after upgrading the server.
+
 ### Estimate server storage
 
 Before provisioning a server, run this on the computer with your initialized
@@ -288,8 +306,8 @@ photo library. It works offline and leaves the library and hash cache unchanged.
   hashes only files of identical size and reuses valid cached hashes.
 - **On-demand cache** estimates what happens if viewers eventually request
   every available size. LBX samples up to 16 originals across the file-size
-  range and measures JPEG and WebP output in memory using your `max_size`.
-  The suggested capacity includes both formats and 20% extra space. Actual
+  range and measures only the configured formats using your `max_size`.
+  The suggested capacity includes the full cache and 20% extra space. Actual
   usage depends on the images and which sizes people request.
 
 Use `--sample 64` for a larger sample. `--sample 0` skips image encoding.
@@ -360,8 +378,9 @@ leaves the previous gallery visible.
 `doctor` and `sync` both start with a recursive inventory and file-size check.
 The terminal shows live file/byte totals while discovering the tree, then a
 byte-weighted hashing bar with a phase-specific ETA. The upload bar counts
-bytes for originals and files for display JPEGs. It includes server validation
-time. `--verify-images` also shows a verification bar. Cached files are excluded from the hashing
+bytes for originals and files for display JPEGs. It shows files per second
+for display uploads when space permits. Timings include server validation.
+`--verify-images` also shows a verification bar. Cached files are excluded from the hashing
 workload, and uploads count only missing unique sources. An upload advances only
 after the server accepts the file. Progress goes to stderr. Use `--no-progress`
 to disable it.
@@ -417,8 +436,8 @@ the image cache. Dry runs skip uploads, publication and local cache updates.
 Sync uses the same HTTP upload protocol for local and remote servers; there is
 currently no local batch-copy/import mode. Uploads are sequential. The server
 checks each file's hash, fully decodes it to detect corruption, extracts image
-metadata, and stores the **uploaded bytes unchanged**. Display mode does the
-resizing locally, one file at a time.
+metadata, and stores the **uploaded bytes unchanged**. Display mode resizes
+photos locally in parallel while the previous upload completes.
 
 The root `max_size` setting limits the longest edge of images delivered to
 viewers, including downloads. It also caps uploads in display mode. `init`

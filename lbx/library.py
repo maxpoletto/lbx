@@ -9,7 +9,7 @@ from pathlib import Path
 
 from .captions import embedded_caption
 from .credentials import token_hash
-from .images import DEFAULT_MAX_SIZE, MAX_SIZE_LIMIT
+from .images import CACHE_FORMATS, DEFAULT_MAX_SIZE, MAX_SIZE_LIMIT
 from .progress import ProgressEvent
 from .util import LBXError, clean_path, digest, is_digest, read_json, valid_identity, write_json
 
@@ -29,7 +29,7 @@ GRID_DEFAULTS = {
     "show_captions": True,
     "show_photo_numbers": True,
 }
-ROOT_FIELDS = {"version", "name", "author", "url", "max_size", "upload_mode", "featured_tags"}
+ROOT_FIELDS = {"version", "name", "author", "url", "max_size", "upload_mode", "featured_tags", "cache_formats"}
 FIELDS = {
     *ROOT_FIELDS,
     "title",
@@ -133,6 +133,11 @@ def validate_site(site):
         raise LBXError("upload_mode must be original or display")
     if mode == "display" and not cap:
         raise LBXError(f"Display uploads require a positive max_size, for example {DEFAULT_MAX_SIZE}")
+    if "cache_formats" in site:
+        formats = site["cache_formats"]
+        string_list(formats, "cache_formats")
+        if not formats or set(formats) - CACHE_FORMATS.keys() or len(set(formats)) != len(formats):
+            raise LBXError('cache_formats must list "jpeg", "webp" or both, without duplicates')
     validate_featured_tags(site)
 
 
@@ -418,8 +423,9 @@ def inventory(root, credentials, *, progress=None):
     }
     if site_manifest.get("upload_mode") == "display":
         site["upload_mode"] = "display"
-    if "featured_tags" in site_manifest:
-        site["featured_tags"] = site_manifest["featured_tags"]
+    for key in ("featured_tags", "cache_formats"):
+        if key in site_manifest:
+            site[key] = site_manifest[key]
     return Inventory(root, identity, site, nodes, albums, warnings)
 
 

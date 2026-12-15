@@ -12,7 +12,7 @@ from prompt_toolkit import prompt
 from prompt_toolkit.completion import WordCompleter
 
 from .credentials import active, credential_path, owner_command, read_owner
-from .images import DEFAULT_MAX_SIZE, MAX_SIZE_LIMIT
+from .images import CACHE_FORMATS, DEFAULT_MAX_SIZE, MAX_SIZE_LIMIT, cache_formats
 from .library import EXTENSIONS, GRID_DEFAULTS, SORTS, included_by_filters, validate_manifest
 from .util import LBXError, clean_path, read_json, write_json
 
@@ -283,6 +283,23 @@ def edit_site_details(data):
     edit_field(data, "url", "Website URL (informational only)", "none")
 
 
+def edit_cache_formats(data):
+    current = cache_formats(data)
+    label = "both" if len(current) == 2 else current[0]
+    print("JPEG encodes quickly. Both formats can use more cache space. Uploads are unaffected.")
+    while True:
+        choice = ask("Viewer cache (jpeg/webp/both)", label, [*CACHE_FORMATS, "both"])
+        if not choice:
+            return
+        if choice == "-":
+            data.pop("cache_formats", None)
+            return
+        if choice == "both" or choice in CACHE_FORMATS:
+            data["cache_formats"] = list(CACHE_FORMATS) if choice == "both" else [choice]
+            return
+        print("Choose jpeg, webp or both. Type - to reset to jpeg.")
+
+
 def edit_library_defaults(data):
     print("\nImage delivery and album layout")
     print("Original uploads keep full files. Display uploads send resized JPEGs and cannot back up your originals.")
@@ -296,6 +313,7 @@ def edit_library_defaults(data):
         data.setdefault("max_size", DEFAULT_MAX_SIZE)
     else:
         edit_number(data, "max_size", f"Longest edge including downloads (0–{MAX_SIZE_LIMIT} px, 0 removes the cap)", 0)
+    edit_cache_formats(data)
     edit_number(data, "thumbnail_size", "Maximum thumbnail width in pixels (64–1600)", GRID_DEFAULTS["thumbnail_size"])
     edit_field(
         data,

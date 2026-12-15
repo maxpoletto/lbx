@@ -77,7 +77,7 @@ are reported without being followed. The top
 validation so a misspelled privacy field cannot quietly become public.
 
 Root-only fields include `version` (must be `"1"`), `name` (required), `author`,
-`url`, `featured_tags`, `max_size` and `upload_mode`. The `url` field is informational. Use CLI
+`url`, `featured_tags`, `max_size`, `cache_formats` and `upload_mode`. The `url` field is informational. Use CLI
 or server configuration to choose where to sync. `max_size` is an integer
 from 0 to 20,000, measuring the
 longest edge in pixels. In the default `"original"` upload mode, omission or
@@ -184,7 +184,7 @@ are filtered by current authorization in SQL before pagination.
 /trips/norway/fjord.jpg
 /norway                          # alias, redirects to canonical album
 /norway/fjord.jpg                # alias + filename, redirects
-/_/m/<stable-source-public-id>?size=medium&fmt=webp
+/_/m/<stable-source-public-id>?size=medium&fmt=jpeg
 /_/search?q=mountain
 /_/search?tag=travel
 /_/static/...
@@ -392,13 +392,13 @@ filesystem allocation vary. These allowances assume one serial upload stream.
 
 For the cache estimate, LBX sorts unique originals by byte size, divides them
 into up to 16 equal-count groups and encodes the middle photo of each group
-at each distinct bound in both formats. It multiplies the measured sizes by
+at each distinct bound in each configured format. It multiplies the measured sizes by
 the corresponding group counts. Display mode first measures each sample's
 upload JPEG and then uses it to generate the variants. Its upload scratch
 allowance uses the largest sampled JPEG. `--sample N` sets the group count,
 and zero skips all decoding, so display upload sizes are unavailable.
 The suggested capacity adds 20% to the initial estimate
-plus the projected cache for every size in both formats. This scenario
+plus the projected cache for every size and enabled format. This scenario
 assumes a fresh server and the current size cap. Older cached sizes, retained
 originals from previous syncs and backups can require additional space.
 
@@ -407,16 +407,20 @@ and `original=20000`. The effective bound is the smaller of that size and the
 site cap (unless the cap is zero). No upscaling occurs. Different sizes that
 resolve to the same bound share a derivative. Variants are generated lazily and
 written atomically. Transparency is flattened to the gallery paper color.
-Browser format negotiation chooses JPEG or WebP; explicit `fmt` is bounded to
-those two choices. Accept and Cookie are included in cache variation. Download
+The root `cache_formats` list permits `"jpeg"`, `"webp"`, or both exactly once.
+The default is `["jpeg"]`, including on servers with older snapshots.
+The browser's Accept header determines the preferred enabled format. List
+order breaks ties and supplies the default when Accept is absent. An explicit
+`fmt` overrides Accept. Unknown formats return 400, disabled formats or no
+acceptable format return 406. Switching formats keeps existing cache entries.
+Accept and Cookie are included in cache variation. Download
 means a processed display copy, not raw original bytes.
 
 Supported inputs: static JPEG, PNG, WebP, single-page TIFF, up to 128 MiB per
 upload and Pillow's 60-million-pixel decode limit. Corrupt, animated, and
 unsupported inputs are rejected. Non-media files are ignored with warnings.
-Video, RAW, HEIC, and AVIF output remain future work. Pillow processing is
-synchronous; this is suitable for an exploratory prototype, not an established
-throughput guarantee. Album photo grids and search use 48 items per page;
+Video, RAW, HEIC, and AVIF output remain future work. Server-side Pillow
+processing runs in the request thread. Album photo grids and search use 48 items per page;
 folder listings use 24 child directories per page.
 SQL indexes and FTS avoid loading the whole media library to render a page.
 Sync still serializes a full metadata snapshot and rebuilds effective metadata

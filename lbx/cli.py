@@ -435,7 +435,7 @@ Run 'lbx help COMMAND' for options, for example 'lbx help sync'.""",
         type=int,
         default=16,
         metavar="N",
-        help="Measure JPEG and WebP variants for N originals (default 16, 0 skips the cache estimate)",
+        help="Measure the configured cache formats for N originals (default 16, 0 skips the cache estimate)",
     )
     estimate.add_argument("--no-progress", action="store_true", help="Hide progress output on stderr")
 

@@ -20,7 +20,7 @@ from werkzeug.middleware.proxy_fix import ProxyFix
 
 from .credentials import token_hash
 from .db import Conflict, Repository, allowed_sql, can_view
-from .images import MAX_UPLOAD_BYTES, SIZES, UPLOAD_SPOOL_BYTES, variant
+from .images import CACHE_FORMATS, MAX_UPLOAD_BYTES, SIZES, UPLOAD_SPOOL_BYTES, cache_formats, variant
 from .library import GRID_DEFAULTS, LANGUAGE, SORTS
 from .storage import storage_from_environment
 from .urls import content_url
@@ -43,6 +43,23 @@ def viewer_url(path=None):
         path = request.path.lstrip("/")
     query = urlencode([(name, value) for name, value in request.args.items(multi=True) if name != "key"])
     return content_url(path) + ("?" + query if query else "")
+
+
+def viewer_format(site):
+    formats = cache_formats(site)
+    explicit = request.args.get("fmt")
+    if explicit:
+        if explicit not in CACHE_FORMATS:
+            abort(400, "Unknown image format")
+        if explicit not in formats:
+            abort(406, "Image format disabled for this library")
+        return explicit
+    if not request.headers.get("Accept"):
+        return formats[0]
+    match = request.accept_mimetypes.best_match([f"image/{fmt}" for fmt in formats])
+    if not match:
+        abort(406, "No acceptable image format")
+    return match.removeprefix("image/")
 
 
 def unlock_target():
@@ -152,6 +169,7 @@ def create_app(data_dir=None, api_key=None, storage=None):
             synced_at=state["synced_at"],
             albums=albums,
             upload_mode=site.get("upload_mode", "original"),
+            cache_formats=cache_formats(site),
             max_size=site.get("max_size", 0),
             photos=photos,
             sources=sources[0],
@@ -205,20 +223,19 @@ def create_app(data_dir=None, api_key=None, storage=None):
     def media_bytes(token):
         with repository.connect() as db:
             source = db.execute(
-                f"""SELECT s.* FROM sources s JOIN media m ON m.source_hash=s.hash
-                    JOIN nodes n ON n.path=m.album WHERE s.public_id=? AND {allowed_sql()} LIMIT 1""",
+                f"""SELECT s.hash, state.site FROM sources s JOIN media m ON m.source_hash=s.hash
+                    JOIN nodes n ON n.path=m.album JOIN state ON state.id=1
+                    WHERE s.public_id=? AND {allowed_sql()} LIMIT 1""",
                 (token, canonical(g.labels)),
             ).fetchone()
         if not source:
             abort(404)
         size = request.args.get("size", "large")
-        fmt = request.args.get("fmt") or (
-            "webp" if request.accept_mimetypes["image/webp"] > request.accept_mimetypes["image/jpeg"] else "jpeg"
-        )
-        if size not in SIZES or fmt not in ("jpeg", "webp"):
-            abort(400, "Unknown image size or format")
-        state = repository.state()
-        cap = json.loads(state["site"]).get("max_size", 0)
+        if size not in SIZES:
+            abort(400, "Unknown image size")
+        site = json.loads(source["site"])
+        fmt = viewer_format(site)
+        cap = site.get("max_size", 0)
         key = variant(repository.storage, source["hash"], size=size, fmt=fmt, cap=cap)
         with repository.storage.open(key) as stream:
             payload = io.BytesIO(stream.read())

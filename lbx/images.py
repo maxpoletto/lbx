@@ -10,6 +10,8 @@ from PIL import Image, ImageOps, UnidentifiedImageError
 from .util import LBXError
 
 IMAGE_FORMATS = ("JPEG", "PNG", "WEBP", "TIFF")
+CACHE_FORMATS = {"jpeg": "JPEG", "webp": "WebP"}
+DEFAULT_CACHE_FORMATS = ("jpeg",)
 DEFAULT_MAX_SIZE = 2400
 MAX_SIZE_LIMIT = 20000
 SIZES = {"thumb": 480, "small": 800, "medium": 1600, "large": DEFAULT_MAX_SIZE, "original": MAX_SIZE_LIMIT}
@@ -17,6 +19,10 @@ MAX_UPLOAD_BYTES = 128 * 1024 * 1024
 UPLOAD_SPOOL_BYTES = 8 * 1024 * 1024
 Image.MAX_IMAGE_PIXELS = 60_000_000
 _open_lock = Lock()
+
+
+def cache_formats(site):
+    return site.get("cache_formats", DEFAULT_CACHE_FORMATS)
 
 
 def source_key(source_hash):

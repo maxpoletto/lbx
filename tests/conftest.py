@@ -42,6 +42,13 @@ def connect_to_test_server(monkeypatch, app, before_upload=None, after_upload=No
     return calls
 
 
+def source_id(repo, filename):
+    with repo.connect() as db:
+        return db.execute(
+            "SELECT s.public_id FROM sources s JOIN media m ON m.source_hash=s.hash WHERE m.filename=?", (filename,)
+        ).fetchone()[0]
+
+
 def photo(path, color="#476b63", *, orientation=None):
     path.parent.mkdir(parents=True, exist_ok=True)
     image = Image.new("RGB", (600, 400), color)

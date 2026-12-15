@@ -109,7 +109,7 @@ def test_sample_matches_actual_distinct_cached_objects(library, tmp_path, cap, e
     sources = unique_sources(tree, events.append)
     bounds = sorted({variant_bound(size, cap) for size in SIZES})
     assert len(bounds) == expected_bounds
-    estimates = cache_estimate(sources, bounds, 16, events.append)
+    estimates = cache_estimate(sources, bounds, 16, events.append, formats=("jpeg", "webp"))
     assert events[-1].finished and events[-1].completed == len(sources)
     store = FilesystemStorage(tmp_path / "objects")
     for path, _ in sources:
@@ -131,7 +131,7 @@ def test_sample_limit_and_weighted_estimate(library, monkeypatch, capsys):
     for i in range(3):
         (album / f"{i}.jpg").write_bytes((album / "fjord.jpg").read_bytes() + bytes(i + 1))
     path = root / "manifest.json"
-    write_json(path, {**read_json(path), "max_size": 128})
+    write_json(path, {**read_json(path), "max_size": 128, "cache_formats": ["webp", "jpeg"]})
     encoded = []
 
     def record(image, fmt):
@@ -155,7 +155,7 @@ def test_sample_limit_and_weighted_estimate(library, monkeypatch, capsys):
 def test_display_estimate_measures_reencoded_sources_and_their_cache(library, tmp_path, capsys):
     root, _, credentials = library
     manifest = root / "manifest.json"
-    write_json(manifest, dict(read_json(manifest), upload_mode="display", max_size=240))
+    write_json(manifest, dict(read_json(manifest), upload_mode="display", max_size=240, cache_formats=["jpeg", "webp"]))
     store = FilesystemStorage(tmp_path / "objects")
     sources = unique_sources(inventory(root, credentials), lambda event: None)
     data = [display_copy(path, 240) for path, _ in sources]

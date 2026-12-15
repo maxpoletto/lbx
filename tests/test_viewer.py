@@ -3,16 +3,9 @@ import io
 
 from PIL import Image
 
-from conftest import photo
+from conftest import photo, source_id
 from lbx.library import scan
 from lbx.util import write_json
-
-
-def source_id(repo, filename):
-    with repo.connect() as db:
-        return db.execute(
-            "SELECT s.public_id FROM sources s JOIN media m ON m.source_hash=s.hash WHERE m.filename=?", (filename,)
-        ).fetchone()[0]
 
 
 def test_gallery_search_alias_and_localization(deployed):
@@ -198,7 +191,7 @@ def test_size_cap_orientation_and_exif_stripping(deployed, library):
             assert not image.getexif()
     assert client.get(f"/_/m/{token}?size=999999").status_code == 400
     assert client.get(f"/_/m/{token}?fmt=html").status_code == 400
-    assert client.get(f"/_/m/{token}?fmt=webp").mimetype == "image/webp"
+    assert client.get(f"/_/m/{token}?fmt=webp").status_code == 406
 
 
 def test_photo_names_with_same_stem_and_escaped_caption(deployed, library):
