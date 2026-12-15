@@ -8,23 +8,19 @@ from .images import (MAX_UPLOAD_BYTES, SIZES, UPLOAD_SPOOL_BYTES, display_copy, 
                      open_source, resize_variant, variant_bound)
 from .library import hash_source, inventory, stamp
 from .progress import ProgressEvent, byte_size
-from .util import LBXError, read_json
+from .util import LBXError
 
 
 def unique_sources(tree, progress):
     """Only same-size files can be duplicates. Hash those on cache misses."""
     counts = Counter(stat.st_size for _, stat in tree.photos())
-    cache_path = tree.root / ".lbx/hash-cache.json"
-    cache = {}
-    if any(n > 1 for n in counts.values()) and cache_path.exists():
-        cache = read_json(cache_path)
+    cache = tree.cached_photos() if any(n > 1 for n in counts.values()) else {}
     sources, pending, by_hash = [], [], {}
     for path, stat in tree.photos():
         if counts[stat.st_size] == 1:
             sources.append((path, stat))
             continue
-        entry = cache.get(path.relative_to(tree.root).as_posix(), {})
-        if entry.get("stamp") == stamp(stat) and entry.get("hash"):
+        if entry := cache.get(path):
             by_hash[entry["hash"]] = (path, stat)
         else:
             pending.append((path, stat))

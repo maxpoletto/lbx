@@ -50,6 +50,34 @@ def test_offline_estimate_filters_and_deduplicates_without_writes(library, monke
     assert cache.read_bytes() == before
 
 
+@pytest.mark.parametrize("damage", ["truncated", "wrong-root", "missing-hash", "bad-hash", "bad-caption"])
+def test_estimate_ignores_bad_cache_data_and_sync_repairs_it(library, damage):
+    root, _, credentials = library
+    album = root / "trips/norway"
+    shutil.copyfile(album / "fjord.jpg", album / "copy.jpg")
+    expected, _, _ = scan(root, credentials)
+    tree = inventory(root, credentials)
+    entries = read_json(tree.cache_path)
+    if damage == "truncated":
+        tree.cache_path.write_text("{")
+    elif damage == "wrong-root":
+        write_json(tree.cache_path, [])
+    else:
+        entry = entries["trips/norway/copy.jpg"]
+        if damage == "missing-hash":
+            del entry["hash"]
+        elif damage == "bad-hash":
+            entry["hash"] = "bad"
+        else:
+            entry["embedded_caption"] = 42
+        write_json(tree.cache_path, entries)
+    damaged = tree.cache_path.read_bytes()
+    assert len(unique_sources(tree, lambda event: None)) == 2
+    assert tree.cache_path.read_bytes() == damaged
+    assert scan(root, credentials)[0] == expected
+    assert len(tree.cached_photos()) == 3
+
+
 def test_only_hash_equal_sizes_and_keep_different_content(library, monkeypatch):
     root, _, credentials = library
     paths = [root / "trips/norway/fjord.jpg", root / "private/family/secret.jpg"]

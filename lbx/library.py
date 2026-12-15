@@ -11,7 +11,7 @@ from .captions import embedded_caption
 from .credentials import token_hash
 from .images import DEFAULT_MAX_SIZE, MAX_SIZE_LIMIT
 from .progress import ProgressEvent
-from .util import LBXError, clean_path, digest, read_json, valid_identity, write_json
+from .util import LBXError, clean_path, digest, is_digest, read_json, valid_identity, write_json
 
 LANGUAGE = re.compile(r"[A-Za-z]{2,8}(?:-[A-Za-z0-9]{2,8})*")
 EXTENSIONS = {".jpg", ".jpeg", ".png", ".webp", ".tif", ".tiff"}
@@ -170,6 +170,32 @@ class Inventory:
     def photos(self):
         for _, photos, _ in self.albums:
             yield from photos
+
+    @property
+    def cache_path(self):
+        return self.root / ".lbx/hash-cache.json"
+
+    def cached_photos(self):
+        """Return reusable entries only. The cache is disposable and may predate captions."""
+        if not self.cache_path.exists():
+            return {}
+        try:
+            cache = read_json(self.cache_path)
+        except LBXError:
+            return {}
+        if not isinstance(cache, dict):
+            return {}
+        valid = {}
+        for photo, stat in self.photos():
+            entry = cache.get(photo.relative_to(self.root).as_posix())
+            if not isinstance(entry, dict) or entry.get("stamp") != stamp(stat):
+                continue
+            if not is_digest(entry.get("hash")):
+                continue
+            if entry.get("embedded_caption") is not None and not isinstance(entry["embedded_caption"], str):
+                continue
+            valid[photo] = entry
+        return valid
 
 
 def stamp(stat):
@@ -356,7 +382,6 @@ def scan(root, credentials, *, rehash=False, cache=True, progress=None):
 def scan_inventory(tree, credentials, *, rehash=False, cache=True, progress=None):
     """Build a sync snapshot from an already validated inventory."""
     root, albums, warnings = tree.root, tree.albums, tree.warnings
-    cache_path = root / ".lbx/hash-cache.json"
     keys = credentials.get("access", {})
     new_cache, media, files, errors = {}, [], {}, []
 
@@ -366,15 +391,12 @@ def scan_inventory(tree, credentials, *, rehash=False, cache=True, progress=None
 
     # Hashing can be expensive for a large archive. Complete the full metadata
     # and hierarchy preflight first, then inspect source bytes only if it passed.
-    old_cache = read_json(cache_path) if cache_path.exists() else {}
-    cached_paths = {}
+    cached_paths = {} if rehash else tree.cached_photos()
     missing_captions = []
     hash_total = hash_bytes = 0
     for _, photos, fields_by_name in albums:
         for photo, stat in photos:
-            previous = old_cache.get(photo.relative_to(root).as_posix(), {})
-            if not rehash and previous.get("stamp") == stamp(stat):
-                cached_paths[photo] = previous
+            if previous := cached_paths.get(photo):
                 if "embedded_caption" not in previous and "caption" not in fields_by_name.get(photo.name, {}):
                     missing_captions.append(photo)
             else:
@@ -438,5 +460,5 @@ def scan_inventory(tree, credentials, *, rehash=False, cache=True, progress=None
                     "expires_at": value.get("expires_at")} for label, value in sorted(keys.items())],
     }
     if cache:
-        write_json(cache_path, new_cache)
+        write_json(tree.cache_path, new_cache)
     return snapshot, files, warnings
