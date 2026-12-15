@@ -10,9 +10,10 @@ from urllib.request import Request, urlopen
 
 from wcwidth import wcswidth
 
+from .conversion import DEFAULT_JOBS, convert_batch
 from .credentials import credential_path, read_owner
 from .db import Repository
-from .images import DEFAULT_MAX_SIZE, MAX_UPLOAD_BYTES, display_upload
+from .images import DEFAULT_MAX_SIZE, MAX_UPLOAD_BYTES
 from .library import LibraryValidationError, inventory, scan, scan_inventory, validate_manifest
 from .progress import ProgressDisplay, ProgressEvent, byte_size
 from .storage import storage_from_environment
@@ -127,40 +128,62 @@ def sync_library(args):
     print(result)
 
 
-def upload_size(uploads, display_size, dry_run, progress):
-    if display_size is None:
-        total = 0
-        for _, photo in uploads:
-            size = photo.stat().st_size
-            if not dry_run and size > MAX_UPLOAD_BYTES:
-                raise LBXError(f"{photo} exceeds the 128 MiB upload limit")
-            total += size
-        return total
-    # A real sync encodes each missing JPEG once, just before its PUT.
-    if not dry_run:
+def job_count(value):
+    count = int(value)
+    if count < 1:
+        raise argparse.ArgumentTypeError("Specify at least one conversion worker")
+    return count
+
+
+def upload_size(uploads, display_size, dry_run, progress, jobs):
+    if display_size is not None:
+        # A real sync encodes each JPEG only once, as the server needs it.
+        if dry_run:
+            return convert_batch(uploads, display_size, jobs, progress, phase="Sizing JPEGs")
         return None
     total = 0
-    for index, (master, photo) in enumerate(uploads):
-        progress(ProgressEvent("Sizing JPEGs", index, len(uploads), detail=photo.name))
-        try:
-            _, payload = display_upload(photo, master, display_size)
-            total += len(payload)
-        except (LBXError, OSError) as exc:
-            raise LBXError(f"{photo}: {exc}") from exc
-    if uploads:
-        progress(ProgressEvent("Sizing JPEGs", len(uploads), len(uploads), finished=True))
+    for _, photo in uploads:
+        size = photo.stat().st_size
+        if not dry_run and size > MAX_UPLOAD_BYTES:
+            raise LBXError(f"{photo} exceeds the 128 MiB upload limit")
+        total += size
     return total
 
 
-def put_source(client, master, photo, display_size):
-    if display_size is None:
-        payload = photo.read_bytes()
-        endpoint = "sources/" + master
-    else:
-        sha, payload = display_upload(photo, master, display_size)
-        endpoint = f"sources/{sha}?master={master}&max_size={display_size}"
-    client.request("PUT", endpoint, raw=payload)
-    return len(payload)
+def send_uploads(client, uploads, bound, total_bytes, progress, args):
+    def send(master, photo, sha, payload):
+        if args.verbose:
+            progress.clear()
+            print(f"Uploading {photo}", file=sys.stderr)
+        endpoint = "sources/" + sha
+        if bound is not None:
+            endpoint += f"?master={master}&max_size={bound}"
+        try:
+            client.request("PUT", endpoint, raw=payload)
+        except (LBXError, OSError) as exc:
+            raise LBXError(f"{photo}: upload failed: {exc}") from exc
+
+    if bound is not None:
+        sent = convert_batch(uploads, bound, args.jobs, progress, phase="Uploading", on_ready=send)
+        if args.verbose:
+            print(f"Uploaded display JPEGs: {byte_size(sent)} ({sent:,} bytes)")
+        return
+
+    sent = 0
+    for index, (master, photo) in enumerate(uploads):
+        progress(
+            ProgressEvent(
+                "Uploading", index, len(uploads), sent, total_bytes, detail="" if args.verbose else photo.name
+            )
+        )
+        try:
+            payload = photo.read_bytes()
+        except OSError as exc:
+            raise LBXError(f"{photo}: upload failed: {exc}") from exc
+        send(master, photo, master, payload)
+        sent += len(payload)
+        del payload
+    progress(ProgressEvent("Uploading", len(uploads), len(uploads), sent, total_bytes, finished=True))
 
 
 def _sync_library(args, progress):
@@ -194,7 +217,7 @@ def _sync_library(args, progress):
         )
     removals = plan["remove"] or plan["remove_nodes"]
     uploads = [(h, files[h]) for h in plan["missing"]]
-    total_bytes = upload_size(uploads, bound, args.dry_run, progress)
+    total_bytes = upload_size(uploads, bound, args.dry_run, progress, args.jobs)
     if args.verbose or args.dry_run or removals:
         progress.clear()
         print(f"{plan['albums']} albums · {plan['photos']} photographs · {len(plan['missing'])} source uploads")
@@ -203,6 +226,8 @@ def _sync_library(args, progress):
         )
         if display:
             print(f"Display uploads: JPEG, longest edge up to {bound} px. Full originals stay local.")
+            if uploads:
+                print(f"Conversion workers: {min(args.jobs, len(uploads))}")
         if total_bytes is not None:
             kind = "Display JPEGs" if display else "Originals"
             print(f"{kind} to upload: {byte_size(total_bytes)} ({total_bytes:,} bytes)")
@@ -216,24 +241,8 @@ def _sync_library(args, progress):
         raise LBXError("Content would be removed. Review --dry-run, then use --prune to apply deletions")
     if plan["unchanged"]:
         return f"Already up to date (revision {plan['revision']})."
-    sent_bytes = 0
-    for index, (master, photo) in enumerate(uploads):
-        if args.verbose:
-            progress.clear()
-            print(f"Uploading {photo}", file=sys.stderr)
-        progress(
-            ProgressEvent(
-                "Uploading", index, len(uploads), sent_bytes, total_bytes, detail="" if args.verbose else photo.name
-            )
-        )
-        try:
-            sent_bytes += put_source(client, master, photo, bound)
-        except (LBXError, OSError) as exc:
-            raise LBXError(f"{photo}: upload failed: {exc}") from exc
     if uploads:
-        progress(ProgressEvent("Uploading", len(uploads), len(uploads), sent_bytes, total_bytes, finished=True))
-        if display and args.verbose:
-            print(f"Uploaded display JPEGs: {byte_size(sent_bytes)} ({sent_bytes:,} bytes)")
+        send_uploads(client, uploads, bound, total_bytes, progress, args)
     progress.message("Publishing metadata...")
     result = client.request(
         "POST", "sync/commit", {"snapshot": snapshot, "revision": plan["revision"], "prune": args.prune}
@@ -433,6 +442,14 @@ Run 'lbx help COMMAND' for options, for example 'lbx help sync'.""",
     sync = commands.add_parser("sync", help="Validate, negotiate, upload missing sources, then publish atomically")
     library_arguments(sync)
     remote_arguments(sync)
+    sync.add_argument(
+        "-j",
+        "--jobs",
+        type=job_count,
+        default=DEFAULT_JOBS,
+        metavar="N",
+        help="Parallel display JPEG conversions, also for dry runs (default %(default)s, 1 for serial)",
+    )
     sync.add_argument("--dry-run", action="store_true", help="Preview changes and upload bytes without publishing")
     sync.add_argument("--prune", action="store_true", help="Apply deletions detected in the master tree")
     sync.add_argument("--rehash", action="store_true", help="Hash every file rather than trusting the local stat cache")

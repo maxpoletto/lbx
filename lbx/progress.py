@@ -124,6 +124,10 @@ class ProgressDisplay:
                 timing = f", elapsed {duration(elapsed)}"
             elif elapsed >= 1 and work > 0 and total > work:
                 timing = f", ETA {duration((total - work) * elapsed / work)}"
+            if event.bytes_total is None and elapsed >= 1 and event.completed:
+                rate = f", {event.completed / elapsed:.1f} files/s"
+                if not self.interactive or len(line + rate + timing) + (18 if event.detail else 0) < width:
+                    timing = rate + timing
             if self.interactive and event.detail and not event.finished:
                 # Reserve space for the current file, even on an 80-column terminal.
                 if len(line + sizes + timing) + 24 >= width:

@@ -170,7 +170,7 @@ def test_client_display_sync_and_retry(library, tmp_path, monkeypatch, capsys):
 
     # A warm sync, even after a rename, doesn't render or transmit the JPEG again.
     with monkeypatch.context() as mp:
-        mp.setattr("lbx.cli.display_upload", lambda *_: pytest.fail("Re-encoded a known source"))
+        mp.setattr("lbx.conversion.display_upload", lambda *_: pytest.fail("Re-encoded a known source"))
         assert main(sync) == 0
         assert repo.state()["revision"] == 1
         path.rename(album / "renamed.jpg")

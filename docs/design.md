@@ -307,6 +307,12 @@ progress. Display uploads count files because encoded sizes become known
 as uploads proceed. A file is credited after the
 server has checked its hash, decoded it, and stored it, so the upload phase's
 rate/ETA includes that work. Image verification uses its own progress phase.
+Display sync and dry runs share a bounded thread pool on the master. Each
+worker verifies the master's hash and prepares a JPEG. The main thread
+consumes completed JPEGs in readiness order, uploading one at a time while
+other workers continue converting. A slow network limits further conversion
+to one pending image per worker. Any failure stops publication. A retry
+reuses already accepted JPEGs. `--jobs 1` runs inline without a thread pool.
 There is no combined ETA that assumes disk reads, decoding, and server writes
 run at the same speed; each measured phase starts a fresh clock. Negotiation
 and metadata publication are identified but have no fabricated percentages.

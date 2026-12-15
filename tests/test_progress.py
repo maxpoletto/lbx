@@ -378,3 +378,15 @@ def test_sync_redirected_output_and_verbose_details(library, deployed, monkeypat
     assert main(["sync", str(root)]) == 1
     output = capsys.readouterr()
     assert "-1 photographs" in output.out and "--prune" in output.err
+
+
+def test_display_upload_rate_and_eta_share_one_line():
+    stream = Terminal()
+    now = [0.0]
+    display = ProgressDisplay(stream=stream, columns=100, clock=lambda: now[0])
+    display(ProgressEvent("Uploading", total=100))
+    now[0] = 2.0
+    display(ProgressEvent("Uploading", completed=16, total=100, detail="photo.jpg"))
+    line = stream.getvalue().split("\033[2K")[-1]
+    assert "8.0 files/s" in line and "ETA 00:11" in line and "photo.jpg" in line
+    assert len(line) < 100 and "\n" not in line

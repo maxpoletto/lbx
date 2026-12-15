@@ -252,6 +252,12 @@ images remain on the server even after `--prune`. To start with only display
 copies, use a fresh server data directory and, for S3, an empty prefix.
 Restart the server with the updated code before your first display sync.
 
+LBX converts missing display JPEGs in parallel on the master machine. The
+default is one worker per available CPU, up to four. Each worker can use
+hundreds of MiB for large photos. Set `sync --jobs 1` to run serially or
+`sync -j 6` to try six workers. The same setting applies to `sync --dry-run`.
+Original uploads skip conversion. Both modes send one file at a time.
+
 ### Estimate server storage
 
 Before provisioning a server, run this on the computer with your initialized
