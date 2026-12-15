@@ -8,7 +8,7 @@ from PIL import Image
 
 from conftest import connect_to_test_server
 from lbx.cli import Client, main
-from lbx.images import display_copy, display_upload, inspect_image, source_key
+from lbx.images import display_copy, display_upload, inspect_image, resize_variant, source_key
 from lbx.library import scan
 from lbx.util import LBXError, read_json, write_json
 from lbx.web import create_app
@@ -57,6 +57,26 @@ def test_display_copy_normalizes_pixels_and_keeps_only_gallery_exif(tmp_path):
     small = display_copy(path, 2400)
     assert small != before
     assert inspect_image(io.BytesIO(small))["height"] == 1200
+
+
+@pytest.mark.parametrize("mode,orientation", [("RGB", 1), ("RGB", 6), ("RGBA", 8), ("L", 3)])
+def test_single_size_resize_matches_reusable_estimate(mode, orientation):
+    with Image.new(mode, (110, 80)) as original:
+        original.paste("white", (0, 0, 25, 50))
+        original.getexif()[274] = orientation
+        with resize_variant(original, 60) as expected:
+            assert original.size == (110, 80)
+            with resize_variant(original, 60, in_place=True) as actual:
+                assert actual.size == expected.size
+                assert actual.tobytes() == expected.tobytes()
+
+
+def test_oversized_image_rejected_before_decoding(monkeypatch):
+    image = io.BytesIO()
+    Image.new("RGB", (12, 10)).save(image, "JPEG")
+    monkeypatch.setattr(Image, "MAX_IMAGE_PIXELS", 100)
+    with pytest.raises(LBXError, match="exceeds limit"):
+        inspect_image(image)
 
 
 def test_display_mapping_survives_retry_and_respects_the_bound(deployed, library):

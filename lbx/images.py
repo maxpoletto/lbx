@@ -3,6 +3,7 @@ import io
 import warnings
 from contextlib import contextmanager, suppress
 from datetime import datetime
+from threading import Lock
 
 from PIL import Image, ImageOps, UnidentifiedImageError
 
@@ -15,23 +16,30 @@ SIZES = {"thumb": 480, "small": 800, "medium": 1600, "large": DEFAULT_MAX_SIZE, 
 MAX_UPLOAD_BYTES = 128 * 1024 * 1024
 UPLOAD_SPOOL_BYTES = 8 * 1024 * 1024
 Image.MAX_IMAGE_PIXELS = 60_000_000
+_open_lock = Lock()
 
 
 def source_key(source_hash):
     return f"sources/{source_hash[:2]}/{source_hash}"
 
 
+def open_image(stream, *, formats=None):
+    # Python 3.11–3.13 share the warnings filter across threads. Keep this
+    # scope to the header check so pixel decoding and resizing can overlap.
+    with _open_lock, warnings.catch_warnings():
+        warnings.simplefilter("error", Image.DecompressionBombWarning)
+        return Image.open(stream, formats=formats)
+
+
 @contextmanager
 def open_source(stream):
     try:
-        with warnings.catch_warnings():
-            warnings.simplefilter("error", Image.DecompressionBombWarning)
-            with Image.open(stream) as image:
-                if image.format not in IMAGE_FORMATS:
-                    raise LBXError("Supported formats: " + ", ".join(IMAGE_FORMATS))
-                if getattr(image, "n_frames", 1) != 1:
-                    raise LBXError("Animated and multi-page images are not supported")
-                yield image
+        with open_image(stream) as image:
+            if image.format not in IMAGE_FORMATS:
+                raise LBXError("Supported formats: " + ", ".join(IMAGE_FORMATS))
+            if getattr(image, "n_frames", 1) != 1:
+                raise LBXError("Animated and multi-page images are not supported")
+            yield image
     except LBXError:
         raise
     except (
@@ -86,8 +94,14 @@ def variant_bound(size, cap):
     return min(SIZES[size], cap or SIZES["original"])
 
 
-def resize_variant(original, bound):
-    image = ImageOps.exif_transpose(original)
+def resize_variant(original, bound, *, in_place=False):
+    # A sync or a cache miss needs just one size. Avoid a second full-resolution
+    # buffer per worker. The estimator keeps the original for subsequent sizes.
+    if in_place:
+        ImageOps.exif_transpose(original, in_place=True)
+        image = original
+    else:
+        image = ImageOps.exif_transpose(original)
     image.thumbnail((bound, bound), Image.Resampling.LANCZOS)
     # Flatten transparency against the same warm paper used by the gallery.
     if image.mode in ("RGBA", "LA") or "transparency" in image.info:
@@ -95,7 +109,7 @@ def resize_variant(original, bound):
         image = Image.new("RGB", rgba.size, (246, 245, 241))
         image.paste(rgba, mask=rgba.getchannel("A"))
         return image
-    return image.convert("RGB")
+    return image if image.mode == "RGB" else image.convert("RGB")
 
 
 def display_copy(stream, bound):
@@ -108,7 +122,7 @@ def display_copy(stream, bound):
         for tag in (272, 306, 36867, 42036, 34855, 33437, 33434, 37386):
             if tag in tags:
                 selected[tag] = tags[tag]
-        with resize_variant(original, bound) as image:
+        with resize_variant(original, bound, in_place=True) as image:
             image.info.clear()
             output = io.BytesIO()
             image.save(output, format="JPEG", quality=92, exif=selected)
@@ -143,7 +157,11 @@ def variant(storage, source_hash, *, size, fmt, cap):
     bound = variant_bound(size, cap)
     key = f"variants/v1/{source_hash}/{bound}.{fmt}"
     if not storage.exists(key):
-        with storage.open(source_key(source_hash)) as raw, Image.open(raw) as original:
-            image = resize_variant(original, bound)
-            storage.put(key, encode_variant(image, fmt))
+        with (
+            storage.open(source_key(source_hash)) as raw,
+            open_source(raw) as original,
+            resize_variant(original, bound, in_place=True) as image,
+            encode_variant(image, fmt) as payload,
+        ):
+            storage.put(key, payload)
     return key

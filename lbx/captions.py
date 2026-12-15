@@ -1,12 +1,11 @@
 """Read authored captions and titles without decoding the photo for display."""
 
 import struct
-import warnings
 
 from defusedxml import ElementTree
 from PIL import ExifTags, Image, IptcImagePlugin
 
-from .images import IMAGE_FORMATS
+from .images import IMAGE_FORMATS, open_image
 
 
 def _text(value):
@@ -71,28 +70,26 @@ def _exif(image):
 def embedded_caption(stream):
     """Return None for missing or unreadable metadata. Upload validation is separate."""
     try:
-        with warnings.catch_warnings():
-            warnings.simplefilter("error", Image.DecompressionBombWarning)
-            with Image.open(stream, formats=IMAGE_FORMATS) as image:
-                try:
-                    iptc = IptcImagePlugin.getiptcinfo(image) or {}
-                except (OSError, ValueError, SyntaxError, IndexError, struct.error):
-                    iptc = {}
-                if caption := _text(iptc.get((2, 120))):  # Caption-Abstract
-                    return caption
-                description, title = _xmp(image.info.get("xmp"))
-                if description:
-                    return description
-                exif_description, xp_title = _exif(image)
-                return (
-                    exif_description
-                    or _text(image.info.get("Description"))
-                    or title
-                    or _text(iptc.get((2, 5)))  # Object Name
-                    or xp_title
-                    or _text(image.info.get("Title"))
-                    or None
-                )
+        with open_image(stream, formats=IMAGE_FORMATS) as image:
+            try:
+                iptc = IptcImagePlugin.getiptcinfo(image) or {}
+            except (OSError, ValueError, SyntaxError, IndexError, struct.error):
+                iptc = {}
+            if caption := _text(iptc.get((2, 120))):  # Caption-Abstract
+                return caption
+            description, title = _xmp(image.info.get("xmp"))
+            if description:
+                return description
+            exif_description, xp_title = _exif(image)
+            return (
+                exif_description
+                or _text(image.info.get("Description"))
+                or title
+                or _text(iptc.get((2, 5)))  # Object Name
+                or xp_title
+                or _text(image.info.get("Title"))
+                or None
+            )
     except (
         OSError,
         ValueError,
