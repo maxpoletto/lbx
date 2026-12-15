@@ -250,12 +250,15 @@ def create_app(data_dir=None, api_key=None, storage=None):
         response.vary.add("Accept")
         return response
 
+    def grid_settings(row):
+        return GRID_DEFAULTS | json.loads(row["grid"]) if row else GRID_DEFAULTS
+
     def node_dict(row):
         node = dict(row)
         for field in ("title", "description"):
             node[field] = text_value(json.loads(node[field]), g.lang)
         node["tags"] = json.loads(node["tags"])
-        node["grid"] = GRID_DEFAULTS | json.loads(node["grid"])
+        node["grid"] = grid_settings(row)
         node["private"] = bool(json.loads(node["acl"]))
         node["url"] = content_url(node["path"])
         return node
@@ -447,7 +450,7 @@ def create_app(data_dir=None, api_key=None, storage=None):
                 **context,
                 view="search",
                 node=None,
-                grid=GRID_DEFAULTS,
+                grid=grid_settings(db.execute("SELECT grid FROM nodes WHERE path=''").fetchone()),
                 breadcrumbs=[],
                 albums=cards(db, map(node_dict, album_rows)),
                 folders=[],

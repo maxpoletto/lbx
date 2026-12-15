@@ -212,6 +212,9 @@ the library, add these fields to the existing root `manifest.json`.
 Each setting inherits independently. For example, a folder or album with
 `{"show_captions": false}` under that root gets a grid of squares with no
 labels. The defaults are `"original"` proportions and both labels visible.
+Search and tag results use the root grid settings so photos from different
+albums share one layout. When enabled, labels show the caption and the
+photo's position in the results. Album overrides apply inside that album.
 
 `thumbnail_size` sets the maximum displayed width in CSS pixels (64–1600,
 default 320). LBX fits equal columns across the page, with at least two on

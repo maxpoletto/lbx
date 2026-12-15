@@ -123,7 +123,9 @@ tag search. Submitting plain text still runs a full-text search.
 
 Each album grid option inherits independently from the closest manifest that
 sets it. They apply at both grid densities. The lightbox has its own caption
-and counter. Search results keep their own titles and numbering.
+and counter. Search and tag results follow the root grid, including thumbnail
+size, shape, captions and numbering. Numbers refer to the position in the
+result set. A nested layout override affects only that part of the library.
 
 Album-only fields: `aliases` (unique relative paths), `title_photo` (an included
 filename), `highlight_photo` (fallback cover if title_photo is absent), and

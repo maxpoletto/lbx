@@ -30,7 +30,7 @@ def test_thumbnail_size_follows_closest_manifest(library, deployed):
         page = client.get("/trips/norway").data
         assert f'data-thumbnail-size="{size}"'.encode() in page
         assert f'sizes="min(50vw, {size}px)"'.encode() in page
-    assert b'data-thumbnail-size="320"' in client.get("/_/search?q=mountain").data
+    assert b'data-thumbnail-size="240"' in client.get("/_/search?q=mountain").data
 
 
 @pytest.mark.parametrize("size", [True, "320", 128.5, None, 0, 63, 1601])
@@ -56,7 +56,7 @@ def test_thumbnail_shape_cascades_and_can_be_reset(library, deployed):
     set_options(root, thumbnail_shape="square")
     publish_settings(library, repo)
     assert square in client.get("/trips/norway").data
-    assert square not in client.get("/_/search?q=mountain").data
+    assert square in client.get("/_/search?q=mountain").data
 
     set_options(album.parent, thumbnail_shape="original")
     publish_settings(library, repo)
@@ -124,6 +124,28 @@ def test_caption_and_number_visibility_inherit_independently(library, deployed):
     page = client.get(url).data
     assert caption in page and number not in page
     assert b'class="photo-grid square"' in page
+
+
+@pytest.mark.parametrize("search", ["q=mountain", "tag=summer"])
+def test_search_uses_the_root_grid_and_localized_captions(library, deployed, search):
+    root, _, _ = library
+    app, repo, _ = deployed
+    client = app.test_client()
+    url = f"/_/search?{search}&lang=it"
+    set_options(root, thumbnail_shape="square", thumbnail_size=220, show_captions=False, show_photo_numbers=False)
+    set_options(root / "trips", thumbnail_shape="original", show_captions=True, show_photo_numbers=True)
+    publish_settings(library, repo)
+    page = client.get(url).data
+    assert b'class="photo-grid square"' in page and b'data-thumbnail-size="220"' in page
+    assert b'class="photo-caption"' not in page
+    assert b'"caption": "Sopra il fiordo"' in page
+
+    set_options(root, show_captions=True)
+    publish_settings(library, repo)
+    page = client.get(url).data
+    assert b'class="photo-text">Sopra il fiordo</span>' in page
+    assert b'class="photo-index"' not in page
+    assert b'class="photo-index"' in client.get("/trips/norway").data
 
 
 def test_empty_caption_never_reverts_to_title(library, deployed):

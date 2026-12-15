@@ -132,7 +132,7 @@
     {% if photos %}
     <div class="photo-grid{% if grid.thumbnail_shape == 'square' %} square{% endif %}" id="photo-grid" data-thumbnail-size="{{ grid.thumbnail_size }}">
       {% for photo in photos %}
-      {% set label = photo.title if view == 'search' else (photo.caption if grid.show_captions else '') %}
+      {% set label = photo.caption if grid.show_captions else '' %}
       <a class="photo-tile" href="{{ photo.url }}" data-photo="{{ loop.index0 }}">
         <div class="photo-frame">
           <img src="{{ photo.image }}?size=small"
