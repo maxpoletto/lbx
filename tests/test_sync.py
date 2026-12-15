@@ -8,13 +8,13 @@ from urllib.error import HTTPError
 
 import pytest
 
+from conftest import OWNER_KEY, connect_to_test_server, photo
 from lbx.cli import Client, main
 from lbx.db import Conflict, Repository
 from lbx.library import scan
 from lbx.storage import FilesystemStorage
 from lbx.util import LBXError
 from lbx.web import create_app
-from conftest import OWNER_KEY, connect_to_test_server, photo
 
 OWNER = {"Authorization": "Bearer " + OWNER_KEY}
 

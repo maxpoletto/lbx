@@ -12,9 +12,9 @@ from pathlib import Path
 from urllib.parse import urlencode
 
 from flask import Flask, abort, g, jsonify, redirect, render_template, request, send_file, session
+from flask.sessions import SecureCookieSessionInterface
 from markdown_it import MarkdownIt
 from markupsafe import Markup
-from flask.sessions import SecureCookieSessionInterface
 from werkzeug.exceptions import HTTPException
 from werkzeug.middleware.proxy_fix import ProxyFix
 

@@ -9,7 +9,6 @@ from lbx.library import scan
 from lbx.util import read_json, write_json
 from lbx.web import create_app
 
-
 OWNER_KEY = "owner-" + "x" * 40
 
 
@@ -79,7 +78,7 @@ def library(tmp_path):
 
 @pytest.fixture
 def deployed(library, tmp_path):
-    root, credentials_path, credentials = library
+    root, _, credentials = library
     app = create_app(tmp_path / "server", api_key=credentials["api_key"])
     app.testing = True
     repo = app.extensions["lbx"]

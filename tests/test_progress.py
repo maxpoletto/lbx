@@ -1,16 +1,16 @@
-import io
 import hashlib
+import io
 import os
 import shutil
 
 import pytest
 from wcwidth import wcswidth
 
-from lbx.progress import ProgressDisplay, ProgressEvent
-from lbx.library import LibraryValidationError, scan
-from lbx.cli import main
-from lbx.util import read_json, write_json
 from conftest import connect_to_test_server, photo
+from lbx.cli import main
+from lbx.library import LibraryValidationError, scan
+from lbx.progress import ProgressDisplay, ProgressEvent
+from lbx.util import read_json, write_json
 
 
 class Terminal(io.StringIO):
@@ -59,10 +59,9 @@ def test_disabled_progress_writes_nothing():
 
 def test_failed_phase_is_stopped_without_claiming_completion():
     stream = Terminal()
-    with pytest.raises(OSError):
-        with ProgressDisplay(stream=stream, columns=160) as display:
-            display(ProgressEvent("Hashing", 2, 10, 20, 100))
-            raise OSError("Disk disconnected")
+    with pytest.raises(OSError), ProgressDisplay(stream=stream, columns=160) as display:
+        display(ProgressEvent("Hashing", 2, 10, 20, 100))
+        raise OSError("Disk disconnected")
     assert "[stopped]" in stream.getvalue()
     assert "100.0%" not in stream.getvalue()
     assert stream.getvalue().endswith("\n")

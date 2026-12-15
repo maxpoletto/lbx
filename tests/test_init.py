@@ -1,9 +1,9 @@
 import pytest
 
+from conftest import photo
 from lbx.cli import initialize, main
 from lbx.library import scan
 from lbx.util import LBXError, read_json, write_json
-from conftest import photo
 
 
 @pytest.mark.parametrize("command", [[], ["sync"], ["access", "create"]])

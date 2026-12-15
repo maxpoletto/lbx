@@ -7,7 +7,7 @@ import sys
 import time
 from dataclasses import dataclass
 
-from wcwidth import wcwidth, wcswidth
+from wcwidth import wcswidth, wcwidth
 
 
 @dataclass(frozen=True)

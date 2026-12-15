@@ -20,7 +20,7 @@ dependencies = [
 [project.optional-dependencies]
 server = ["gunicorn>=23,<27"]
 s3 = ["boto3>=1.35,<2"]
-dev = ["pytest>=8,<10"]
+dev = ["coverage>=7.10,<8", "pytest>=8,<10", "ruff>=0.17,<0.18"]
 
 [project.scripts]
 lbx = "lbx.cli:main"
@@ -34,3 +34,16 @@ lbx = ["templates/*.html", "static/*", "demo_assets/*.jpg", "demo_assets/*.json"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+
+[tool.coverage.run]
+branch = true
+source = ["lbx"]
+
+[tool.ruff]
+line-length = 120
+
+[tool.ruff.lint]
+extend-select = ["B", "C4", "I", "SIM", "UP"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["conftest", "lbx"]

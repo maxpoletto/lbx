@@ -4,8 +4,16 @@ import io
 import sys
 from collections import Counter
 
-from .images import (MAX_UPLOAD_BYTES, SIZES, UPLOAD_SPOOL_BYTES, display_copy, encode_variant,
-                     open_source, resize_variant, variant_bound)
+from .images import (
+    MAX_UPLOAD_BYTES,
+    SIZES,
+    UPLOAD_SPOOL_BYTES,
+    display_copy,
+    encode_variant,
+    open_source,
+    resize_variant,
+    variant_bound,
+)
 from .library import hash_source, inventory, stamp
 from .progress import ProgressEvent, byte_size
 from .util import LBXError

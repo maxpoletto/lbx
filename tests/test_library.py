@@ -1,10 +1,9 @@
-import shutil
 
 import pytest
 
+from conftest import photo
 from lbx.library import LibraryValidationError, scan
 from lbx.util import LBXError, read_json, write_json
-from conftest import photo
 
 
 @pytest.mark.parametrize("value", ["summer", [" "], ["a", "a"], [42], None])

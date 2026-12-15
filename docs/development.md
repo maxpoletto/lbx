@@ -10,6 +10,24 @@ testing. Set `LBX_BASE_URL=http://127.0.0.1:9000` when running the browser smoke
 test against that port. Demo credentials record the chosen URL so generated
 invitation links point to the same server.
 
+## Checking changes
+
+Ruff and coverage.py are development dependencies. Run these checks from the
+repository root. The coverage run executes pytest and records Python statements
+and branches in the `lbx` package.
+
+```sh
+./dev ruff check
+./dev ruff format --check
+./dev coverage run -m pytest -q
+./dev coverage report -m
+```
+
+Use `./dev ruff format` to apply the formatter. The optional Chromium check
+below exercises the JavaScript and responsive layouts separately.
+
+## Development environment
+
 `dev` is a POSIX shell launcher for macOS and Linux. It runs `uv` with locked
 dependencies and all development extras. Its `UV_PROJECT_ENVIRONMENT` is in
 the host's cache, separated by OS, architecture, and checkout path. The default
@@ -25,10 +43,14 @@ packages, so copying it or repointing its Python symlink does not make it
 portable. Recreate environments on each host; share `pyproject.toml` and
 `uv.lock`. The README also provides a pip setup outside the shared tree.
 
+## Code layout
+
 The runtime is entirely Python plus browser-native JavaScript. `lbx/library.py`
-validates and projects manifests; `db.py` owns schema/transactions; `storage.py`
-abstracts portable object keys; `images.py` inspects and renders photographs;
-`web.py` serves pages and the owner API; `cli.py` implements the owner workflow.
+validates manifests and builds snapshots. `snapshot.py` checks the projected
+tree at negotiation and commit, including inherited access rules. `db.py`
+owns the schema and transactions. `storage.py` handles portable object keys
+and `images.py` inspects and renders photographs. `web.py` serves pages and
+the owner API. `cli.py` implements the owner workflow.
 `album.py` and `sharing.py` use prompt_toolkit for interactive completion
 and plain prompts for redirected input. The editor and scanner share
 filename filter matching. `credentials.py` reads the owner file and checks
@@ -39,6 +61,8 @@ to estimate storage locally. Tests compare the estimates for a complete
 sample against the actual sizes of distinct objects in the filesystem store.
 Templates and static assets ship in the Python package.
 
+## Test coverage
+
 The pytest suite uses isolated temporary libraries and SQLite databases. It
 exercises initialization with existing configuration, protected credentials,
 optional album manifests, filename defaults, inheritance/validation, upload
@@ -47,6 +71,10 @@ checks, deletion previews, batched preflight diagnostics before hashing/upload,
 the sync CLI, empty-server setup, safe Markdown, nested privacy and revocation, variants/EXIF,
 FTS updates, aliases, pagination, backups, and storage contracts. The optional
 S3 test uses a fake SDK client, with no cloud credentials or network calls.
+The sync tests send the CLI's HTTP requests through Flask's test client so
+they exercise headers, request bodies and response handling without a socket.
+Demo tests seed the bundled photos in a temporary directory and check that
+restarting preserves edits and credentials.
 
 An optional browser smoke test uses Playwright against the running demo:
 

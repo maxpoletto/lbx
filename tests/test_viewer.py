@@ -3,9 +3,9 @@ import io
 
 from PIL import Image
 
+from conftest import photo
 from lbx.library import scan
 from lbx.util import write_json
-from conftest import photo
 
 
 def source_id(repo, filename):
