@@ -166,6 +166,8 @@ album manifest.
 The home page previews up to two rows each of top-level collections, tags
 and recent albums. **More** opens a paginated list for that section. Recent
 albums are ordered by the most recently modified photo in each album.
+Collection, tag and album covers use a 16:10 crop. An incomplete final
+row keeps the same column widths as the rows above.
 The Collections and Tags menus are available throughout the gallery.
 
 Visitors see a collection only when they can open at least one album

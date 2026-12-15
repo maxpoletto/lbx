@@ -12,6 +12,17 @@ async function checkReturnToResults(page) {
   await page.waitForURL(results, {timeout: 2500});
 }
 
+async function checkCovers(page) {
+  const tiles = await page.locator(".cover:visible").evaluateAll(items => items.map(item => {
+    const {width, height} = item.getBoundingClientRect();
+    return {width, height};
+  }));
+  assert.ok(tiles.length);
+  for (const {width, height} of tiles) {
+    assert.ok(Math.abs(width - height * 1.6) < 1, `Expected a 16:10 cover, got ${width} × ${height}`);
+  }
+}
+
 async function checkPhotoOrder(page, columns) {
   assert.equal(await page.locator("#photo-grid").evaluate(grid =>
     getComputedStyle(grid).gridTemplateColumns.split(" ").length), columns);
@@ -51,6 +62,12 @@ async function checkPhotoOrder(page, columns) {
     assert.match(await page.title(), /Photo library/);
     await page.locator(".folder-card img").first().waitFor();
     await page.screenshot({path: "/tmp/lbx-desktop.png", fullPage: true});
+    await checkCovers(page);
+    await page.setViewportSize({width: 1024, height: 768});
+    await checkCovers(page);
+    const albums = page.locator(".album-card");
+    assert.equal((await albums.first().boundingBox()).width, (await albums.last().boundingBox()).width);
+    await page.setViewportSize({width: 1440, height: 1100});
     await page.locator("#collections-menu summary").click();
     assert.ok(await page.locator("#collections-menu .dropdown").isVisible());
     await page.locator("#tags-menu summary").click();
@@ -73,6 +90,7 @@ async function checkPhotoOrder(page, columns) {
     await search.press("ArrowDown");
     await search.press("Enter");
     await page.waitForURL(base + "/journeys");
+    await checkCovers(page);
     await search.fill("water");
     await page.getByRole("option", {name: /water/i}).click();
     await page.waitForURL(/search\?tag=water/);
@@ -132,6 +150,7 @@ async function checkPhotoOrder(page, columns) {
     await mobile.waitForLoadState("networkidle");
     assert.equal(await mobile.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
     await mobile.screenshot({path: "/tmp/lbx-home-mobile.png", fullPage: true});
+    await checkCovers(mobile);
     await mobile.locator("#search").fill("mount");
     await mobile.getByRole("option", {name: /mountains/i}).tap();
     await mobile.waitForURL(/search\?tag=mountains/);
@@ -141,6 +160,7 @@ async function checkPhotoOrder(page, columns) {
     await mobile.getByRole("link", {name: "More recent albums"}).tap();
     await mobile.waitForURL(/section=albums/);
     assert.equal(await mobile.locator(".album-card:visible").count(), 5);
+    await checkCovers(mobile);
     await mobile.locator("#collections-menu summary").tap();
     await mobile.locator("#collections-menu a").filter({hasText: "Travel"}).tap();
     await mobile.locator(".album-card").filter({hasText: "Mountains and rivers"}).click();
