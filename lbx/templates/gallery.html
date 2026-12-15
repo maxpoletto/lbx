@@ -108,30 +108,66 @@
     {{ shelf('albums', 'Albums', albums, albums|length) }}
   {% endif %}
 
-    {% if view == 'album' or photos or view == 'search' %}
-    <section class="collection-section photo-section">
-      <div class="section-heading photo-toolbar"><h2>Photographs <span>{{ total }}</span></h2><div class="view-controls">{% if view == 'album' %}<form method="get" class="sort-form">{% if locale %}<input type="hidden" name="lang" value="{{ language }}">{% endif %}<label for="sort">Sort by</label><select name="sort" id="sort">{% for value, label in [('taken','Date taken'),('taken:rev','Newest first'),('name','Filename'),('name:rev','Filename, reverse'),('mtime','File date'),('mtime:rev','File date, newest')] %}<option value="{{ value }}" {% if sort == value %}selected{% endif %}>{{ label }}</option>{% endfor %}</select><button class="sort-submit" type="submit">Apply</button></form>{% endif %}<button class="icon-button density-toggle" id="density-toggle" title="Toggle smaller photographs" aria-label="Toggle smaller photographs" aria-pressed="false">{{ icon('grid') }}</button></div></div>
-      {% if photos %}
-      <div class="photo-grid{% if grid.thumbnail_shape == 'square' %} square{% endif %}" id="photo-grid" data-thumbnail-size="{{ grid.thumbnail_size }}">
-        {% for photo in photos %}
-        {% set label = photo.title if view == 'search' else (photo.caption if grid.show_captions else '') %}
-        <a class="photo-tile" href="{{ photo.url }}" data-photo="{{ loop.index0 }}">
-          <div class="photo-frame">
-            <img src="{{ photo.image }}?size=small" srcset="{{ photo.image }}?size=thumb 480w, {{ photo.image }}?size=small 800w, {{ photo.image }}?size=medium 1600w" sizes="min(50vw, {{ grid.thumbnail_size }}px)" alt="{{ photo.title }}" width="{{ photo.metadata.width }}" height="{{ photo.metadata.height }}" loading="{{ 'eager' if loop.index <= 3 else 'lazy' }}" decoding="async">
-            <span class="photo-hover">{{ icon('image') }}</span>
-          </div>
-          {% if label or grid.show_photo_numbers %}
-          <div class="photo-caption">
-            {% if label %}<span class="photo-text">{{ label }}</span>{% endif %}
-            {% if grid.show_photo_numbers %}<span class="photo-index">{{ '%02d'|format(photo.number) }}</span>{% endif %}
-          </div>
-          {% endif %}
-        </a>
-        {% endfor %}
+  {% if view in ('album', 'search') %}
+  <section class="collection-section photo-section">
+    <div class="section-heading photo-toolbar">
+      <h2>Photographs <span>{{ total }}</span></h2>
+      <div class="view-controls">
+        {% if view == 'album' %}
+        <form method="get" class="sort-form">
+          {% if locale %}<input type="hidden" name="lang" value="{{ language }}">{% endif %}
+          <label for="sort">Sort by</label>
+          <select name="sort" id="sort">
+            {% for value, label in sort_options.items() %}
+            <option value="{{ value }}"{% if sort == value %} selected{% endif %}>{{ label }}</option>
+            {% endfor %}
+          </select>
+          <button class="sort-submit" type="submit">Apply</button>
+        </form>
+        {% endif %}
+        <button class="icon-button density-toggle" id="density-toggle" title="Toggle smaller photographs"
+                aria-label="Toggle smaller photographs" aria-pressed="false">{{ icon('grid') }}</button>
       </div>
-      {% else %}<div class="empty-state">{{ icon('image') }}<h3>{% if view == 'search' %}No photographs found{% else %}No photographs yet{% endif %}</h3><p>{% if view == 'search' %}Try a different search or tag.{% else %}Photographs appear here after the next sync.{% endif %}</p></div>{% endif %}
-    </section>
+    </div>
+    {% if photos %}
+    <div class="photo-grid{% if grid.thumbnail_shape == 'square' %} square{% endif %}" id="photo-grid" data-thumbnail-size="{{ grid.thumbnail_size }}">
+      {% for photo in photos %}
+      {% set label = photo.title if view == 'search' else (photo.caption if grid.show_captions else '') %}
+      <a class="photo-tile" href="{{ photo.url }}" data-photo="{{ loop.index0 }}">
+        <div class="photo-frame">
+          <img src="{{ photo.image }}?size=small"
+               srcset="{{ photo.image }}?size=thumb {{ sizes.thumb }}w,
+                       {{ photo.image }}?size=small {{ sizes.small }}w,
+                       {{ photo.image }}?size=medium {{ sizes.medium }}w"
+               sizes="min(50vw, {{ grid.thumbnail_size }}px)" alt="{{ photo.title }}"
+               width="{{ photo.metadata.width }}" height="{{ photo.metadata.height }}"
+               loading="{{ 'eager' if loop.index <= 3 else 'lazy' }}" decoding="async">
+          <span class="photo-hover">{{ icon('image') }}</span>
+        </div>
+        {% if label or grid.show_photo_numbers %}
+        <div class="photo-caption">
+          {% if label %}<span class="photo-text">{{ label }}</span>{% endif %}
+          {% if grid.show_photo_numbers %}<span class="photo-index">{{ '%02d'|format(photo.number) }}</span>{% endif %}
+        </div>
+        {% endif %}
+      </a>
+      {% endfor %}
+    </div>
+    {% else %}
+    <div class="empty-state">
+      {{ icon('image') }}
+      {% if view == 'search' %}
+      <h3>No photographs found</h3>
+      <p>Try a different search or tag.</p>
+      {% else %}
+      <h3>No photographs yet</h3>
+      <p>Photographs appear here after the next sync.</p>
+      {% endif %}
+    </div>
     {% endif %}
+  </section>
+  {% endif %}
+
   {% if pages > 1 %}
   {% set filters = {'section': section} if section else {'sort': sort} if view == 'album' else {'q': query, 'tag': tag} if view == 'search' else {} %}
   <nav class="pagination" aria-label="Pages">
@@ -150,9 +186,27 @@
   </footer>
 </main>
 {% if photos %}
-<script type="application/json" id="photo-data">{{ {'photos': photos, 'selected': selected, 'base': base_url, 'page': page, 'pages': pages, 'total': total, 'sort': sort, 'lang': language}|tojson }}</script>
+{% set photo_data = {
+  'photos': photos, 'selected': selected, 'base': base_url, 'page': page,
+  'pages': pages, 'total': total, 'sort': sort, 'lang': language
+} %}
+<script type="application/json" id="photo-data">{{ photo_data|tojson }}</script>
 <dialog class="lightbox" id="lightbox" aria-label="Photograph viewer">
-  <div class="lightbox-top"><div class="lightbox-location"><span class="lightbox-brand">lbx</span><span id="lightbox-counter"></span></div><div class="lightbox-actions"><button class="icon-button" id="info-toggle" aria-label="Show photograph details" aria-pressed="false">{{ icon('info') }}</button><button class="icon-button" id="share-photo" aria-label="Copy photograph link">{{ icon('share') }}</button><a class="icon-button" id="download-photo" href="#" aria-label="Download photograph">{{ icon('download') }}</a><span class="action-divider"></span><button class="icon-button" id="close-lightbox" aria-label="Close photograph">{{ icon('close') }}</button></div></div>
+  <div class="lightbox-top">
+    <div class="lightbox-location">
+      <span class="lightbox-brand">lbx</span>
+      <span id="lightbox-counter"></span>
+    </div>
+    <div class="lightbox-actions">
+      <button class="icon-button" id="info-toggle" aria-label="Show photograph details" aria-pressed="false">
+        {{ icon('info') }}
+      </button>
+      <button class="icon-button" id="share-photo" aria-label="Copy photograph link">{{ icon('share') }}</button>
+      <a class="icon-button" id="download-photo" href="#" aria-label="Download photograph">{{ icon('download') }}</a>
+      <span class="action-divider"></span>
+      <button class="icon-button" id="close-lightbox" aria-label="Close photograph">{{ icon('close') }}</button>
+    </div>
+  </div>
   <div class="lightbox-stage">
     <button class="lightbox-prev icon-button" id="previous-photo" aria-label="Previous photograph">{{ icon('chevron') }}</button>
     <figure>
@@ -160,9 +214,17 @@
       <figcaption id="lightbox-label"><h2 id="lightbox-title"></h2><p id="lightbox-caption"></p></figcaption>
     </figure>
     <button class="lightbox-next icon-button" id="next-photo" aria-label="Next photograph">{{ icon('chevron') }}</button>
-    <aside class="photo-details" id="photo-details" hidden><p class="eyebrow">DETAILS</p><h3 id="details-name"></h3><dl id="details-list"></dl><div id="details-tags" class="tags"></div></aside>
+    <aside class="photo-details" id="photo-details" hidden>
+      <p class="eyebrow">DETAILS</p>
+      <h3 id="details-name"></h3>
+      <dl id="details-list"></dl>
+      <div id="details-tags" class="tags"></div>
+    </aside>
   </div>
-  <div class="lightbox-bottom"><span>Photo viewer</span><span>← → to explore <span class="keyboard-separator">/</span> esc to return</span></div>
+  <div class="lightbox-bottom">
+    <span>Photo viewer</span>
+    <span>← → to explore <span class="keyboard-separator">/</span> esc to return</span>
+  </div>
 </dialog>
 {% if selected %}<noscript>{% for photo in photos if photo.filename == selected %}
   <div class="noscript-photo">

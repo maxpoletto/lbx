@@ -15,7 +15,14 @@ from .util import LBXError, clean_path, digest, is_digest, read_json, valid_iden
 
 LANGUAGE = re.compile(r"[A-Za-z]{2,8}(?:-[A-Za-z0-9]{2,8})*")
 EXTENSIONS = {".jpg", ".jpeg", ".png", ".webp", ".tif", ".tiff"}
-SORTS = {"name", "name:rev", "taken", "taken:rev", "mtime", "mtime:rev"}
+SORTS = {
+    "taken": "Date taken",
+    "taken:rev": "Newest first",
+    "name": "Filename",
+    "name:rev": "Filename, reverse",
+    "mtime": "File date",
+    "mtime:rev": "File date, newest",
+}
 GRID_DEFAULTS = {"thumbnail_shape": "original", "thumbnail_size": 320,
                  "show_captions": True, "show_photo_numbers": True}
 ROOT_FIELDS = {"version", "name", "author", "url", "max_size", "upload_mode", "featured_tags"}

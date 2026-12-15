@@ -77,7 +77,7 @@ def create_app(data_dir=None, api_key=None, storage=None):
         app.wsgi_app = ProxyFix(app.wsgi_app, x_for=hops, x_proto=hops, x_host=hops)
     markdown = MarkdownIt("commonmark", {"html": False})
     app.jinja_env.filters["markdown"] = lambda value: Markup(markdown.render(value))
-    app.jinja_env.globals["content_url"] = content_url
+    app.jinja_env.globals.update(sort_options=SORTS, sizes=SIZES)
 
     def owner(function):
         @wraps(function)
