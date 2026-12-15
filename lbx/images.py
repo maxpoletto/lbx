@@ -1,5 +1,6 @@
 import hashlib
 import io
+import json
 import re
 import warnings
 from contextlib import contextmanager, suppress
@@ -99,6 +100,17 @@ def inspect_image(stream, *, display_size=None):
 
 def variant_bound(size, cap):
     return min(SIZES[size], cap or SIZES["original"])
+
+
+def variant_bounds(site):
+    return sorted({variant_bound(size, site.get("max_size", 0)) for size in SIZES})
+
+
+def stored_display_edge(site, metadata):
+    if site.get("upload_mode") == "display":
+        dimensions = json.loads(metadata)
+        return max(dimensions["width"], dimensions["height"])
+    return None
 
 
 def resize_variant(original, bound, *, in_place=False):

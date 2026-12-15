@@ -1,0 +1,119 @@
+"""Inspect local server storage against the last published snapshot."""
+
+import json
+import os
+import re
+import sys
+from collections import Counter
+from pathlib import Path
+
+from .db import published_catalog
+from .images import cache_formats, reuse_display_jpeg, source_key, stored_display_edge, variant_bounds
+from .progress import ProgressDisplay, ProgressEvent, byte_size
+from .util import LBXError, is_digest
+
+
+def object_files(base, directory_pattern):
+    if not base.exists():
+        return
+    with os.scandir(base) as folders:
+        for folder in folders:
+            if not folder.is_dir(follow_symlinks=False) or not re.fullmatch(directory_pattern, folder.name):
+                continue
+            with os.scandir(folder.path) as files:
+                for entry in files:
+                    if entry.is_file(follow_symlinks=False):
+                        yield folder.name, entry
+
+
+def disk_objects(root):
+    """Only recognize regular files in LBX's current object layout."""
+    sources = root / "sources"
+    variants = root / "variants/v1"
+    for directory in (root, sources, variants.parent, variants):
+        if directory.is_symlink():
+            raise LBXError(f"Cannot audit a symlinked object directory: {directory}")
+    for shard, entry in object_files(sources, "[0-9a-f]{2}"):
+        if is_digest(entry.name) and entry.name.startswith(shard):
+            yield entry, entry.name, None
+    for sha, entry in object_files(variants, "[0-9a-f]{64}"):
+        match = re.fullmatch(r"([1-9][0-9]{0,4})\.(jpeg|webp)", entry.name)
+        if match:
+            yield entry, sha, (int(match[1]), match[2])
+
+
+def audit(data, *, purge=False, include_sources=False, verbose=False):
+    if os.getenv("LBX_S3_BUCKET"):
+        raise LBXError("Audit supports filesystem storage only. S3 objects were not inspected.")
+    root = data / "objects"
+    with published_catalog(data, writable=purge) as (db, state):
+        site = json.loads(state["site"])
+        formats, bounds = cache_formats(site), variant_bounds(site)
+        # All media protect their uploads, including disabled and private albums.
+        live = {row[0] for row in db.execute("SELECT DISTINCT source_hash FROM media")}
+        expected, edges = {}, {}
+        for sha, size, metadata in db.execute("SELECT hash,byte_size,metadata FROM sources"):
+            expected[sha] = size
+            if sha in live:
+                edges[sha] = stored_display_edge(site, metadata)
+        if live - expected.keys():
+            raise LBXError("The database has photos without source records. Repair the library before purging.")
+
+        counts, sizes = Counter(), Counter()
+        missing = live.copy()
+        wrong_size, selected = [], []
+        with ProgressDisplay(compact=True, enabled=not verbose) as progress:
+            for entry, sha, variant in disk_objects(root):
+                size = entry.stat(follow_symlinks=False).st_size
+                if variant:
+                    bound, fmt = variant
+                    needed = sha in live and fmt in formats and bound in bounds
+                    if needed and not reuse_display_jpeg(fmt, bound, edges[sha]):
+                        group = "Current cache"
+                    else:
+                        group = "Obsolete cache"
+                elif sha in live:
+                    missing.remove(sha)
+                    if size != expected[sha]:
+                        wrong_size.append(sha)
+                    group = "Live uploads"
+                elif sha in expected:
+                    group = "Unused uploads"
+                else:
+                    group = "Untracked uploads"
+                counts[group] += 1
+                sizes[group] += size
+                if group == "Obsolete cache" or (include_sources and group == "Unused uploads"):
+                    selected.append(Path(entry.path))
+                if verbose and group not in ("Live uploads", "Current cache"):
+                    print(f"{group}  {byte_size(size):>11}  {Path(entry.path).relative_to(root)}")
+                progress(ProgressEvent("Checking", counts.total(), bytes_done=sizes.total()))
+
+        print(f"Server revision {state['revision']} · {root}")
+        for group in ("Live uploads", "Current cache", "Obsolete cache", "Unused uploads", "Untracked uploads"):
+            print(f"{group:<18} {counts[group]:>8,} files  {byte_size(sizes[group]):>11}")
+        if counts["Untracked uploads"]:
+            print("Untracked uploads have no database record and are always preserved.")
+        if counts["Unused uploads"] and not include_sources:
+            print("Unused uploads are preserved. Review --include-sources before deleting possible originals.")
+        for sha in sorted(missing):
+            print(f"Missing upload: {source_key(sha)}", file=sys.stderr)
+        for sha in sorted(wrong_size):
+            print(f"Wrong upload size: {source_key(sha)}", file=sys.stderr)
+        if missing or wrong_size:
+            raise LBXError("Live uploads need repair. No files were removed.")
+
+        total = sizes["Obsolete cache"] + (sizes["Unused uploads"] if include_sources else 0)
+        summary = f"{len(selected):,} files ({byte_size(total)})"
+        if not purge:
+            print(f"Would remove {summary}. Preview only. Use --purge to apply.")
+            return
+        with ProgressDisplay(compact=True) as progress:
+            for index, path in enumerate(selected):
+                progress(ProgressEvent("Purging", index, len(selected)))
+                path.unlink()
+        if include_sources:
+            # Also retire mappings for files already absent after an interrupted purge.
+            db.execute("DELETE FROM display_sources WHERE source_hash NOT IN (SELECT source_hash FROM media)")
+            db.execute("DELETE FROM sources WHERE hash NOT IN (SELECT source_hash FROM media)")
+    print(f"Removed {summary}.")

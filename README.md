@@ -256,8 +256,9 @@ a separate backup of your originals.**
 Display mode requires a positive `max_size`. Raising the limit lets the next
 sync create larger copies from your local files. Changing the mode or size
 can require a whole new set of uploads. Previously stored sources and cached
-images remain on the server even after `--prune`. To start with only display
-copies, use a fresh server data directory and, for S3, an empty prefix.
+images remain on the server even after `--prune`. Use [the disk audit](#audit-server-storage)
+to review them, or start with a fresh server data directory and, for S3,
+an empty prefix.
 Restart the server with the updated code before your first display sync.
 
 LBX converts missing display JPEGs in parallel on the master machine. The
@@ -551,7 +552,38 @@ Back up three things:
 
 A fresh server can be rebuilt from the first two. Human paths stay stable if
 you retain their directories, and album aliases preserve paths after moves.
-Unreferenced objects are retained after deletion; garbage collection is deferred.
+Sync keeps unreferenced objects until you explicitly clean up server storage.
+
+### Audit server storage
+
+Run these on the server, using the same data directory as `serve`. The first
+command previews the cleanup. Add `-v` to list individual files.
+
+```sh
+./dev lbx audit --data ./data
+./dev lbx audit --data ./data --purge
+```
+
+`--purge` alone clears obsolete cached images. That includes redundant
+full-size display JPEGs, sizes and formats no longer in use, and thumbnails
+of photos that have left the library. It keeps current cache entries and all
+uploads. The audit checks live file presence and byte counts without reading
+image contents. Missing or wrong-sized live uploads block cleanup.
+
+After a mode change or a sync with `--prune`, unused uploads might include
+your only full-resolution originals. Pause sync and verify your backups
+before removing them. Review the expanded preview first.
+
+```sh
+./dev lbx audit --data ./data --include-sources -v
+./dev lbx audit --data ./data --include-sources --purge
+```
+
+Only uploads registered in SQLite and unused by **every** album qualify.
+Private and disabled albums count. Untracked uploads are reported and left
+alone. Audit works with filesystem storage only.
+
+### Running the server
 
 For development, the launcher also includes Gunicorn. On a deployed server,
 install `.[server]` in a virtual environment local to that server and invoke
@@ -584,7 +616,7 @@ and rotation, bounded JPEG/WebP variants, search, pagination, downloads, and
 consistent database backups.
 
 Deferred: video/HEIC/RAW/animated media, AVIF output, background image workers,
-subtree sync, garbage collection, statistics, and browser-based administration.
+subtree sync, S3 cleanup, statistics, and browser-based administration.
 The upload limit is 128 MiB and the decode limit is 60 megapixels. Full-library
 metadata negotiation is O(collection size); this prototype is not yet validated
 at the original 100,000-photo target. Image derivatives are generated on first

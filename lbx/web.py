@@ -20,7 +20,15 @@ from werkzeug.middleware.proxy_fix import ProxyFix
 
 from .credentials import token_hash
 from .db import Conflict, Repository, allowed_sql, can_view
-from .images import CACHE_FORMATS, MAX_UPLOAD_BYTES, SIZES, UPLOAD_SPOOL_BYTES, cache_formats, variant
+from .images import (
+    CACHE_FORMATS,
+    MAX_UPLOAD_BYTES,
+    SIZES,
+    UPLOAD_SPOOL_BYTES,
+    cache_formats,
+    stored_display_edge,
+    variant,
+)
 from .library import GRID_DEFAULTS, LANGUAGE, SORTS
 from .storage import storage_from_environment
 from .urls import content_url
@@ -237,10 +245,7 @@ def create_app(data_dir=None, api_key=None, storage=None):
         site = json.loads(source["site"])
         fmt = viewer_format(site)
         cap = site.get("max_size", 0)
-        display_edge = None
-        if site.get("upload_mode") == "display":
-            metadata = json.loads(source["metadata"])
-            display_edge = max(metadata["width"], metadata["height"])
+        display_edge = stored_display_edge(site, source["metadata"])
         payload = variant(repository.storage, source["hash"], size=size, fmt=fmt, cap=cap, display_edge=display_edge)
         response = send_file(
             io.BytesIO(payload),

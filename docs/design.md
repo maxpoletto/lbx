@@ -455,9 +455,17 @@ changing deployment environment. No absolute storage URIs are stored in SQLite.
 
 Pause sync for `lbx backup` plus object copying. The SQLite backup API handles
 the database consistently even in WAL mode. Derived variants can be omitted
-and regenerated. Never copy a live WAL database's main file alone. There is no
-automatic source deletion or garbage collector, so removed references do not
-jeopardize an existing metadata backup. Both backends retain orphaned objects.
+and regenerated. Never copy a live WAL database's main file alone. Both
+backends retain uploads after a photo or album leaves the gallery.
+
+`lbx audit --data DIR` compares local object names and sizes with a published
+SQLite snapshot. It follows the same size, format and display JPEG rules as
+the renderer. A purge reserves the SQLite writer while checking references
+and removing files. Uploads write objects under the same lock. Only
+`--purge --include-sources` removes registered uploads with no media references,
+along with their display mappings. An older database backup can depend on
+those files, so keep its object backup too. File deletion cannot be rolled
+back. After interruption, run the audit again to finish cleanup.
 
 Deferred features also include view statistics, automatic pruning, browser
 administration, background jobs, and rate limiting (terminate/limit requests at

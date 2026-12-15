@@ -8,7 +8,6 @@ from .images import (
     CACHE_FORMATS,
     DEFAULT_CACHE_FORMATS,
     MAX_UPLOAD_BYTES,
-    SIZES,
     UPLOAD_SPOOL_BYTES,
     cache_formats,
     display_copy,
@@ -16,7 +15,7 @@ from .images import (
     open_source,
     resize_variant,
     reuse_display_jpeg,
-    variant_bound,
+    variant_bounds,
 )
 from .library import hash_source, inventory, stamp
 from .progress import ProgressEvent, byte_size
@@ -106,7 +105,7 @@ def estimate_library(root, credentials, sample_size, progress):
     originals = sum(stat.st_size for _, stat in sources)
     display_size = tree.site["max_size"] if tree.site.get("upload_mode") == "display" else None
     formats = cache_formats(tree.site)
-    bounds = sorted({variant_bound(size, tree.site["max_size"]) for size in SIZES})
+    bounds = variant_bounds(tree.site)
     # A planning allowance for ordinary metadata and indexes, not a size limit.
     database = 1024 * 1024 + 4096 * (photos + len(tree.nodes))
     progress.clear()

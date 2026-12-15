@@ -13,7 +13,8 @@ The root manifest defaults to `"upload_mode": "original"`. Choose
 `"upload_mode": "display"` with a positive `max_size` before the first sync
 to store only display JPEGs. Keep full-resolution backups separately.
 Existing deployments retain previously uploaded files even after a mode
-change. To rebuild with a smaller footprint, sync to a fresh data directory
+change. For local storage, [audit the old files](../README.md#audit-server-storage).
+To rebuild with a smaller footprint, sync to a fresh data directory
 and an empty S3 prefix if applicable. Verify the new gallery and your
 backups before retiring the old storage.
 
@@ -53,6 +54,16 @@ Copy the SQLite backup when moving servers. The reverse operation copies the
 prefix contents into the new filesystem object root. Derivatives are disposable;
 source objects and the identity/credentials backups are essential.
 
+## Server disk cleanup
+
+For filesystem storage, pause owner syncs and run
+`docker compose exec lbx lbx audit --data /data` to preview obsolete files.
+Use `--purge` for cache cleanup. A separate `--include-sources` option also
+selects registered uploads with no remaining album references. Verify your
+master and backup copies before combining it with `--purge`. A purge holds
+the SQLite write lock, so schedule it outside uploads and backups. The
+command never contacts S3.
+
 ## Backups and recovery
 
 Keep the master tree (including `.lbx/identity.json`) and owner credentials
@@ -86,5 +97,4 @@ the owner token in a header, never the URL.
 
 Use `docker compose logs` for startup errors and `/_/health` for a minimal
 liveness check. Authenticated `lbx status` reports the revision, counts, and
-last sync time. Garbage collection and schema upgrade tooling are not yet
-implemented; retain backups when changing prototype versions.
+last sync time. Retain backups when changing prototype versions.

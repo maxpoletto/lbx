@@ -6,7 +6,7 @@ import os
 import secrets
 import sqlite3
 import time
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
 from pathlib import Path
 
 from .images import MAX_SIZE_LIMIT, inspect_image, source_key
@@ -80,6 +80,24 @@ def allowed_sql(alias="n"):
 
 def can_view(node, labels):
     return node["enabled"] and all(set(group) & set(labels) for group in json.loads(node["acl"]))
+
+
+@contextmanager
+def published_catalog(data_dir, *, writable=False):
+    """Inspect one published revision without creating or migrating a server."""
+    path = Path(data_dir).resolve() / "lbx.sqlite3"
+    mode = "rw" if writable else "ro"
+    try:
+        with closing(sqlite3.connect(f"{path.as_uri()}?mode={mode}", uri=True, timeout=30)) as db, db:
+            db.row_factory = sqlite3.Row
+            db.execute("PRAGMA foreign_keys=ON")
+            db.execute("BEGIN IMMEDIATE" if writable else "BEGIN")
+            state = db.execute("SELECT revision,site FROM state WHERE id=1").fetchone()
+            if not state or not state["revision"] or not db.execute("SELECT 1 FROM nodes WHERE path=''").fetchone():
+                raise LBXError(f"No library published in {path}. Run sync first.")
+            yield db, state
+    except sqlite3.Error as exc:
+        raise LBXError(f"Cannot use server database {path}: {exc}") from exc
 
 
 class Repository:
@@ -180,7 +198,6 @@ class Repository:
         stream.seek(0)
         metadata = inspect_image(stream, display_size=display_size)
         stream.seek(0)
-        self.storage.put(source_key(source_hash), stream)
         with self.connect() as db:
             state = db.execute("SELECT identity FROM state WHERE id=1").fetchone()
             identity = json.loads(state[0]) if state[0] else None
@@ -196,6 +213,9 @@ class Repository:
                     "ON CONFLICT(master_hash,max_size) DO UPDATE SET source_hash=excluded.source_hash",
                     (master_hash, display_size, source_hash),
                 )
+            # Serialize the object replacement with maintenance. A failed
+            # storage write rolls back both rows before they become visible.
+            self.storage.put(source_key(source_hash), stream)
 
     def commit(self, snapshot, revision, *, prune=False):
         validate_snapshot(snapshot)

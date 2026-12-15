@@ -591,6 +591,18 @@ private level, including parent folders.""",
     share.add_argument("--label", action="append", help="Key label to include. Repeat for multiple keys.")
     share.add_argument("--server", help="Base URL visitors can reach (default LBX_SERVER or owner file)")
 
+    audit = commands.add_parser(
+        "audit",
+        help="Check server disk usage and optionally purge obsolete files",
+        description="Compare local server files with the published library. The default is a read-only preview. "
+        "Pause sync before purging. Back up originals before including unreferenced uploads.",
+    )
+    audit.add_argument("--data", type=Path, required=True, help="Server data directory used by serve (filesystem only)")
+    audit.add_argument("--purge", action="store_true", help="Delete obsolete cached images after checking live uploads")
+    audit.add_argument(
+        "--include-sources", action="store_true", help="Also select unused uploads, possibly full-resolution originals"
+    )
+    audit.add_argument("-v", "--verbose", action="store_true", help="List obsolete files and their sizes")
     backup = commands.add_parser("backup", help="Make a consistent SQLite backup (copy object storage separately)")
     backup.add_argument("--data", type=Path, default=Path("data"))
     backup.add_argument("--output", type=Path, required=True)
@@ -657,6 +669,10 @@ def main(argv=None):
             from .sharing import share_link
 
             share_link(args, owner_credentials(args))
+        elif args.command == "audit":
+            from .audit import audit
+
+            audit(args.data, purge=args.purge, include_sources=args.include_sources, verbose=args.verbose)
         elif args.command == "backup":
             Repository(args.data, storage_from_environment(args.data)).backup(args.output)
             print(
