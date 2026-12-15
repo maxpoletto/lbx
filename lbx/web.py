@@ -223,7 +223,7 @@ def create_app(data_dir=None, api_key=None, storage=None):
     def media_bytes(token):
         with repository.connect() as db:
             source = db.execute(
-                f"""SELECT s.hash, state.site FROM sources s JOIN media m ON m.source_hash=s.hash
+                f"""SELECT s.hash, s.metadata, state.site FROM sources s JOIN media m ON m.source_hash=s.hash
                     JOIN nodes n ON n.path=m.album JOIN state ON state.id=1
                     WHERE s.public_id=? AND {allowed_sql()} LIMIT 1""",
                 (token, canonical(g.labels)),
@@ -236,7 +236,11 @@ def create_app(data_dir=None, api_key=None, storage=None):
         site = json.loads(source["site"])
         fmt = viewer_format(site)
         cap = site.get("max_size", 0)
-        payload = variant(repository.storage, source["hash"], size=size, fmt=fmt, cap=cap)
+        display_edge = None
+        if site.get("upload_mode") == "display":
+            metadata = json.loads(source["metadata"])
+            display_edge = max(metadata["width"], metadata["height"])
+        payload = variant(repository.storage, source["hash"], size=size, fmt=fmt, cap=cap, display_edge=display_edge)
         response = send_file(
             io.BytesIO(payload),
             mimetype="image/webp" if fmt == "webp" else "image/jpeg",

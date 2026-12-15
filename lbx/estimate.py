@@ -15,6 +15,7 @@ from .images import (
     encode_variant,
     open_source,
     resize_variant,
+    reuse_display_jpeg,
     variant_bound,
 )
 from .library import hash_source, inventory, stamp
@@ -79,9 +80,13 @@ def cache_estimate(sources, bounds, sample_size, progress, *, display_size=None,
                 totals["largest_upload"] = max(totals["largest_upload"], len(payload))
                 source = io.BytesIO(payload)
             with open_source(source) as original:
+                display_edge = max(original.size) if display_size else None
                 for bound in bounds:
+                    needed = [fmt for fmt in formats if not reuse_display_jpeg(fmt, bound, display_edge)]
+                    if not needed:
+                        continue
                     with resize_variant(original, bound) as image:
-                        for fmt in formats:
+                        for fmt in needed:
                             with encode_variant(image, fmt) as output:
                                 totals[fmt] += output.getbuffer().nbytes * weight
             if stamp(path.stat()) != stamp(stat):
@@ -148,8 +153,10 @@ def estimate_library(root, credentials, sample_size, progress):
     count = min(sample_size, len(sources))
     print(f"\nOn-demand cache · sampled {count:,} of {len(sources):,} originals")
     print("Image bounds in pixels: " + ", ".join(map(str, bounds)))
+    if display_size and "jpeg" in formats:
+        print("JPEGs that fit the requested size reuse the display upload and need no extra cache space.")
     for fmt in formats:
-        print(f"All sizes in {CACHE_FORMATS[fmt]}: ~{byte_size(variants[fmt])}")
+        print(f"Additional {CACHE_FORMATS[fmt]} cache: ~{byte_size(variants[fmt])}")
     full = stored + database + sum(variants[fmt] for fmt in formats)
     print(f"Stored sources, SQLite and all configured image sizes: ~{byte_size(full)}")
     print(f"Suggested capacity with upload space and 20% extra: ~{byte_size((full + scratch) * 1.2)}")

@@ -280,7 +280,7 @@ does not confirm it. The client checks each missing master's hash again,
 applies EXIF orientation, resizes without upscaling and flattens transparency
 against the gallery background. It encodes a quality-92 JPEG with only
 capture time, camera, lens and exposure fields. Captions still come from
-the master or manifest. The client makes one copy at a time in memory.
+the master or manifest. Each conversion worker prepares one JPEG at a time.
 
 For a display PUT the URL hash identifies the JPEG bytes. Query parameters
 `master` and `max_size` identify the conversion. The server checks the uploaded
@@ -394,7 +394,9 @@ For the cache estimate, LBX sorts unique originals by byte size, divides them
 into up to 16 equal-count groups and encodes the middle photo of each group
 at each distinct bound in each configured format. It multiplies the measured sizes by
 the corresponding group counts. Display mode first measures each sample's
-upload JPEG and then uses it to generate the variants. Its upload scratch
+upload JPEG and then uses it to generate the variants. JPEG bounds at or
+above that sample's actual longest edge require no additional storage.
+Its upload scratch
 allowance uses the largest sampled JPEG. `--sample N` sets the group count,
 and zero skips all decoding, so display upload sizes are unavailable.
 The suggested capacity adds 20% to the initial estimate
@@ -407,6 +409,12 @@ and `original=20000`. The effective bound is the smaller of that size and the
 site cap (unless the cap is zero). No upscaling occurs. Different sizes that
 resolve to the same bound share a derivative. Variants are generated lazily and
 written atomically. Transparency is flattened to the gallery paper color.
+In display mode, JPEG requests that fit the uploaded image at its current
+dimensions reuse its compressed pixels. LBX removes metadata segments and
+trailing data from its single-scan JPEGs in memory. Other JPEG encodings
+and images needing rotation go through the renderer without a cache write
+at that size. This also applies to downloads and existing display uploads.
+Original-mode sources always go through the renderer.
 The root `cache_formats` list permits `"jpeg"`, `"webp"`, or both exactly once.
 The default is `["jpeg"]`, including on servers with older snapshots.
 The browser's Accept header determines the preferred enabled format. List

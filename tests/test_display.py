@@ -8,8 +8,9 @@ from PIL import Image
 
 from conftest import connect_to_test_server
 from lbx.cli import Client, main
-from lbx.images import display_copy, display_upload, inspect_image, resize_variant, source_key
+from lbx.images import display_copy, display_upload, inspect_image, resize_variant, source_key, variant
 from lbx.library import scan
+from lbx.storage import FilesystemStorage
 from lbx.util import LBXError, read_json, write_json
 from lbx.web import create_app
 
@@ -162,7 +163,11 @@ def test_client_display_sync_and_retry(library, tmp_path, monkeypatch, capsys):
     assert "Gross" in json.loads(record["caption"])
     assert not repo.storage.exists(source_key(hashlib.sha256(before).hexdigest()))
     assert b"mountain.jpg" in client.get("/_/search?q=mountain").data
-    response = client.get(f"/_/m/{record['public_id']}?size=original&download=1")
+    with monkeypatch.context() as mp:
+        mp.setattr("lbx.images.encode_variant", lambda *_: pytest.fail("Re-encoded the display JPEG"))
+        response = client.get(f"/_/m/{record['public_id']}?size=original&download=1")
+        assert client.get(f"/_/m/{record['public_id']}?size=large").data == response.data
+    assert not list(repo.storage.root.rglob("*.jpeg"))
     with Image.open(io.BytesIO(response.data)) as image:
         assert image.size == (200, 300) and not image.getexif()
     assert main(["status", str(root)]) == 0
@@ -183,6 +188,33 @@ def test_client_display_sync_and_retry(library, tmp_path, monkeypatch, capsys):
     set_mode(root, 300)
     assert main(sync) == 0
     assert len(uploads) == 6
+
+
+@pytest.mark.parametrize("progressive,orientation", [(False, 1), (True, 1), (False, 6)])
+def test_display_jpeg_reuse_strips_metadata_and_handles_other_encodings(tmp_path, progressive, orientation):
+    store = FilesystemStorage(tmp_path)
+    exif = Image.Exif()
+    exif[274] = orientation
+    exif[272] = "Sensitive camera"
+    raw = io.BytesIO()
+    image = Image.effect_noise((640, 480), 90).convert("RGB")
+    image.save(raw, "JPEG", exif=exif, progressive=progressive, comment=b"Sensitive comment")
+    data = raw.getvalue() + b"Sensitive trailer"
+    store.put(source_key("abc"), io.BytesIO(data))
+
+    result = variant(store, "abc", size="small", fmt="jpeg", cap=2400, display_edge=640)
+    assert b"Sensitive" not in result
+    with Image.open(io.BytesIO(result)) as rendered, Image.open(io.BytesIO(data)) as source:
+        assert not rendered.getexif()
+        assert rendered.size == ((640, 480) if orientation == 1 else (480, 640))
+        if not progressive and orientation == 1:
+            assert rendered.tobytes() == source.tobytes()
+    assert not (store.root / "variants").exists()
+    thumb = variant(store, "abc", size="thumb", fmt="jpeg", cap=2400, display_edge=640)
+    assert len(list(store.root.rglob("*.jpeg"))) == 1
+    assert b"Sensitive" not in thumb
+    with Image.open(io.BytesIO(thumb)) as rendered:
+        assert max(rendered.size) == 480
 
 
 def test_display_mode_fails_closed_on_an_older_server(library, monkeypatch, capsys):

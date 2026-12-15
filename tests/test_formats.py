@@ -89,5 +89,5 @@ def test_single_format_estimate_encodes_only_selected_output(library, fmt, monke
     assert main(["estimate", str(root), "--sample", "1"]) == 0
     assert calls == [fmt] * 4
     report = capsys.readouterr().out
-    assert ("All sizes in JPEG" in report) == (fmt == "jpeg")
-    assert ("All sizes in WebP" in report) == (fmt == "webp")
+    assert ("Additional JPEG cache" in report) == (fmt == "jpeg")
+    assert ("Additional WebP cache" in report) == (fmt == "webp")

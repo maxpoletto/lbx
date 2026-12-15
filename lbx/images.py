@@ -1,5 +1,6 @@
 import hashlib
 import io
+import re
 import warnings
 from contextlib import contextmanager, suppress
 from datetime import datetime
@@ -151,6 +152,7 @@ def display_upload(path, master_hash, bound):
 
 
 def encode_variant(image, fmt):
+    image.info.clear()
     out = io.BytesIO()
     image.save(
         out, format="WEBP" if fmt == "webp" else "JPEG", quality=86, **({"progressive": True} if fmt == "jpeg" else {})
@@ -159,24 +161,62 @@ def encode_variant(image, fmt):
     return out
 
 
-def variant(storage, source_hash, *, size, fmt, cap):
+def reuse_display_jpeg(fmt, bound, display_edge):
+    return fmt == "jpeg" and display_edge is not None and display_edge <= bound
+
+
+def display_pixels(data):
+    """Keep the compressed pixels of LBX's single-scan baseline JPEGs.
+
+    Copy only coding tables, the frame, and the scan. Skip APP segments
+    (including EXIF, XMP and IPTC), comments and any bytes after EOI.
+    Other encodings fall back to the regular image renderer.
+    """
+    if not data.startswith(b"\xff\xd8"):
+        return None
+    parts = [b"\xff\xd8"]
+    pos = 2
+    while pos + 4 <= len(data) and data[pos] == 0xFF:
+        marker = data[pos + 1]
+        length = int.from_bytes(data[pos + 2 : pos + 4], "big")
+        end = pos + 2 + length
+        if length < 2 or end > len(data):
+            return None
+        if marker == 0xDA:  # Start of scan. Escaped FF bytes are FF 00.
+            stop = re.compile(b"\xff[^\x00]").search(data, end)
+            if not stop or stop.group() != b"\xff\xd9":
+                return None
+            parts.append(data[pos : stop.end()])
+            return b"".join(parts)
+        if marker in (0xC0, 0xC4, 0xDB):  # Baseline frame, Huffman and quantization tables.
+            parts.append(data[pos:end])
+        elif not (0xE0 <= marker <= 0xEF or marker == 0xFE):
+            return None
+        pos = end
+    return None
+
+
+def variant(storage, source_hash, *, size, fmt, cap, display_edge=None):
     """Return the processed bytes, using a single object read on a cache hit."""
     bound = variant_bound(size, cap)
+    reuse = reuse_display_jpeg(fmt, bound, display_edge)
     key = f"variants/v1/{source_hash}/{bound}.{fmt}"
-    try:
-        with storage.open(key) as cached:
-            return cached.read()
-    except FileNotFoundError:
-        pass
+    if not reuse:
+        try:
+            with storage.open(key) as cached:
+                return cached.read()
+        except FileNotFoundError:
+            pass
 
-    with (
-        storage.open(source_key(source_hash)) as raw,
-        open_source(raw) as original,
-        resize_variant(original, bound, in_place=True) as image,
-        encode_variant(image, fmt) as payload,
-    ):
-        # An object-store client can close its input. Keep the bytes for
-        # this response instead of fetching the JPEG or WebP we just wrote.
-        data = payload.getvalue()
-        storage.put(key, payload)
-        return data
+    with storage.open(source_key(source_hash)) as raw, open_source(raw) as original:
+        if reuse and max(original.size) <= bound and original.getexif().get(274, 1) == 1:
+            raw.seek(0)
+            if cleaned := display_pixels(raw.read()):
+                return cleaned
+        with resize_variant(original, bound, in_place=True) as image, encode_variant(image, fmt) as payload:
+            # Keep the bytes for this response before an object-store client
+            # can close the stream. A full-size display JPEG needs no cache.
+            data = payload.getvalue()
+            if not reuse:
+                storage.put(key, payload)
+            return data

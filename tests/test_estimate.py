@@ -146,10 +146,28 @@ def test_sample_limit_and_weighted_estimate(library, monkeypatch, capsys):
     report = capsys.readouterr().out
     for fmt, label in [("webp", "WebP"), ("jpeg", "JPEG")]:
         first, second = [size for name, size in encoded if name == fmt]
-        assert f"All sizes in {label}: ~{byte_size(2 * first + 3 * second)}" in report
+        assert f"Additional {label} cache: ~{byte_size(2 * first + 3 * second)}" in report
     assert "sampled 2 of 5" in report and "Image bounds in pixels: 128" in report
     assert "Suggested capacity" in report
     assert not (root / ".lbx/hash-cache.json").exists()
+
+
+def test_display_estimate_counts_only_smaller_jpegs(tmp_path):
+    store = FilesystemStorage(tmp_path / "objects")
+    sources = []
+    for width in (600, 2600):
+        path = tmp_path / f"{width}.jpg"
+        Image.new("RGB", (width, 900 if width > 600 else 400)).save(path)
+        sources.append((path, path.stat()))
+        upload = display_copy(path, 2400)
+        sha = hashlib.sha256(upload).hexdigest()
+        store.put(source_key(sha), io.BytesIO(upload))
+        for size in SIZES:
+            variant(store, sha, size=size, fmt="jpeg", cap=2400, display_edge=min(width, 2400))
+    cached = list(store.root.rglob("*.jpeg"))
+    assert sorted(int(path.stem) for path in cached) == [480, 480, 800, 1600]
+    estimates = cache_estimate(sources, [480, 800, 1600, 2400], 2, lambda event: None, display_size=2400)
+    assert estimates["jpeg"] == sum(path.stat().st_size for path in cached)
 
 
 def test_display_estimate_measures_reencoded_sources_and_their_cache(library, tmp_path, capsys):
@@ -163,8 +181,10 @@ def test_display_estimate_measures_reencoded_sources_and_their_cache(library, tm
         sha = hashlib.sha256(payload).hexdigest()
         store.put(source_key(sha), io.BytesIO(payload))
         for fmt in ("jpeg", "webp"):
-            variant(store, sha, size="large", cap=240, fmt=fmt)
+            variant(store, sha, size="large", cap=240, fmt=fmt, display_edge=240)
 
+    assert not list(store.root.rglob("*.jpeg"))
+    assert list(store.root.rglob("*.webp"))
     args = ["estimate", str(root)]
     assert main(args) == 0
     report = capsys.readouterr().out
@@ -172,7 +192,7 @@ def test_display_estimate_measures_reencoded_sources_and_their_cache(library, tm
     assert f"Estimated display JPEGs to store: {byte_size(sum(map(len, data)))}" in report
     for fmt, label in [("webp", "WebP"), ("jpeg", "JPEG")]:
         size = sum(obj.stat().st_size for obj in store.root.rglob(f"*.{fmt}"))
-        assert f"All sizes in {label}: ~{byte_size(size)}" in report
+        assert f"Additional {label} cache: ~{byte_size(size)}" in report
     assert main([*args, "--sample", "0"]) == 0
     assert "requires sampling" in capsys.readouterr().out
 

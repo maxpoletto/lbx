@@ -307,8 +307,12 @@ photo library. It works offline and leaves the library and hash cache unchanged.
 - **On-demand cache** estimates what happens if viewers eventually request
   every available size. LBX samples up to 16 originals across the file-size
   range and measures only the configured formats using your `max_size`.
+  In display mode, a JPEG that already fits the requested size serves
+  directly from the upload with metadata removed. For a 2400 px upload,
+  only the 480, 800 and 1600 px JPEGs need extra storage.
   The suggested capacity includes the full cache and 20% extra space. Actual
-  usage depends on the images and which sizes people request.
+  usage depends on the images and which sizes people request. Existing
+  cache entries from older versions remain on disk.
 
 Use `--sample 64` for a larger sample. `--sample 0` skips image encoding.
 In display mode that leaves only local original sizes to report. Budget
