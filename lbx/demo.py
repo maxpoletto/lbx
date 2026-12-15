@@ -51,7 +51,7 @@ def prepare_demo(directory, *, server=None):
             destination = root / path
             destination.mkdir(parents=True, exist_ok=True)
             metadata = {}
-            for index, (photo_id, photo_title) in enumerate(zip(ids, titles)):
+            for index, (photo_id, photo_title) in enumerate(zip(ids, titles, strict=True)):
                 filename = f"{index + 1:02d}-{photo_title.lower().replace('?', '').replace(' ', '-')}.jpg"
                 shutil.copyfile(assets / f"{photo_id}.jpg", destination / filename)
                 # Fixed dates keep initial ordering deterministic across reinstalls.

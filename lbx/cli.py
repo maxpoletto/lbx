@@ -380,15 +380,13 @@ Run 'lbx help COMMAND' for options, for example 'lbx help sync'.""",
     server.add_argument("--data", type=Path, default=Path("data"),
                         help="Server database and object directory, outside the master photo tree")
     server.add_argument("--credentials", type=Path, default=os.getenv("LBX_CREDENTIALS"))
-    server.add_argument("--host", default="127.0.0.1")
-    server.add_argument("--port", default=DEFAULT_PORT, type=int, help="Listen on this port (default: %(default)s)")
 
     demo = commands.add_parser("demo", help="Create an offline demo collection and start its server")
     demo.add_argument("--directory", type=Path, default=Path(".demo"))
-    demo.add_argument("--port", type=int, default=DEFAULT_PORT, help="Listen on this port (default: %(default)s)")
-    demo.add_argument("--host", default="127.0.0.1")
     demo.add_argument("--no-serve", action="store_true", help="Prepare the demo without starting the server")
     for command in (server, demo):
+        command.add_argument("--host", default="127.0.0.1")
+        command.add_argument("--port", default=DEFAULT_PORT, type=int, help="Listen on this port (default: %(default)s)")
         command.add_argument("-v", "--verbose", action="store_true", help="Also log successful sync requests")
 
     access = commands.add_parser(
