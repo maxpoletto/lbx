@@ -173,6 +173,13 @@ or the root for direct leaf albums. Disabled takes precedence over private,
 then public. Private means at least one effective access requirement,
 regardless of whether a matching key is currently valid.
 
+`tree ROOT` uses the same inventory to print the complete hierarchy.
+`tree --data DIR` reads one published revision directly from SQLite. Both
+count album entries after filtering, include hidden directories and show
+effective access groups. Each private ancestor adds an AND requirement,
+with OR between the alternatives at that level. Expiry and revocation
+come from the selected library's key records.
+
 `?lang=xx` selects a translation, then English, then the first supplied language.
 Titles, descriptions, captions, and tags are escaped in HTML. All localized
 media text contributes to search; album title text is included with each media

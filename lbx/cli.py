@@ -395,11 +395,14 @@ Run 'lbx help COMMAND' for options, for example 'lbx help sync'.""",
     )
     commands = result.add_subparsers(dest="command", required=True, metavar="COMMAND")
 
-    def library_arguments(command):
-        command.add_argument("root", type=Path, help="Master library directory")
+    def credential_argument(command):
         command.add_argument(
             "--credentials", type=Path, help="Owner JSON (default: <root>.owner.json, outside the library)"
         )
+
+    def library_arguments(command):
+        command.add_argument("root", type=Path, help="Master library directory")
+        credential_argument(command)
 
     def remote_arguments(command):
         command.add_argument("--server", help="Server URL (or LBX_SERVER / owner credentials)")
@@ -497,6 +500,16 @@ Run 'lbx help COMMAND' for options, for example 'lbx help sync'.""",
     )
     doctor.add_argument("--no-progress", action="store_true", help="Hide progress output on stderr")
 
+    tree = commands.add_parser(
+        "tree",
+        help="Show all folders, albums, photo counts and inherited permissions",
+        description="List the full master tree or a published server revision, including private and disabled albums. "
+        "Folder totals include descendants. Each AND group requires one active key.",
+    )
+    source = tree.add_mutually_exclusive_group(required=True)
+    source.add_argument("root", type=Path, nargs="?", help="Master library to inventory without hashing photos")
+    source.add_argument("--data", type=Path, help="Read the SQLite database in a server data directory")
+    credential_argument(tree)
     status = commands.add_parser("status", help="Read authenticated server statistics")
     library_arguments(status)
     remote_arguments(status)
@@ -646,6 +659,13 @@ def main(argv=None):
             sync_library(args)
         elif args.command == "doctor":
             doctor_library(args)
+        elif args.command == "tree":
+            from .tree import master_tree, server_tree
+
+            if args.data:
+                server_tree(args.data)
+            else:
+                master_tree(args.root, owner_credentials(args))
         elif args.command == "status":
             print(json.dumps(client_for(args, owner_credentials(args)).request("GET", "status"), indent=2))
         elif args.command == "serve":

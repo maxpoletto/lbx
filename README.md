@@ -414,6 +414,7 @@ when redirected.
 | --- | --- | --- |
 | `estimate` | Validate the tree, deduplicate originals and sample cached image sizes. | None. |
 | `benchmark` | Time reads, hashing and local display JPEG conversion at several worker counts. | None. |
+| `tree` | Print every directory, photo count and access rule without hashing. | With `--data`, read the published database instead. |
 | `doctor --visibility-only` | Validate the tree and report visibility without reading photo contents or updating the cache. | None. |
 | `doctor` | Validate the whole tree and rehash every supported photo; `--verify-images` also decodes each unique source. Refreshes the local hash cache. | None. |
 | `sync` | Validate the tree, hash changed files and prepare missing display JPEGs if selected. `--rehash` forces all hashes. | Negotiate missing sources, validate and store uploads, and publish metadata. |
@@ -464,6 +465,32 @@ sets it to 2400 pixels in a new manifest. Allowed values are 1–20,000.
 In original mode, 0 removes the site cap. The largest generated version still
 has a 20,000-pixel bound. See the [image pipeline](docs/design.md#storage-image-pipeline-and-operating-limits)
 for variant sizes and processing details.
+
+### Inspect the hierarchy
+
+Use `tree` to check a master before sync or see what a server actually
+published. The server command runs on the host with the SQLite database.
+
+```sh
+./dev lbx tree ./photos
+./dev lbx tree --data ./data
+```
+
+```text
+Directory         Photos  Access
+./                   127  Public
+├── 2025/             12  Disabled
+│   └── Winter        12  Disabled
+└── 2026/            115  Private · (family OR friends)
+    ├── Alps          45  Private · (family OR friends) AND hiking
+    └── Coast         70  Private · (family OR friends)
+```
+
+A trailing slash marks a folder. Its count includes every photo in its
+subtree after filename filters, including repeat copies and disabled albums.
+Access includes all inherited restrictions. Expired and revoked keys are
+marked next to their labels. The report contains private names but no keys
+or invitation links.
 
 ## Private sharing
 
