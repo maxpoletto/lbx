@@ -117,7 +117,10 @@ def estimate_library(root, credentials, sample_size, progress):
     else:
         for path, stat in sources:
             if stat.st_size > MAX_UPLOAD_BYTES:
-                print(f"Warning: {path} exceeds the 128 MiB upload limit and is included in the estimate.", file=sys.stderr)
+                print(
+                    f"Warning: {path} exceeds the 128 MiB upload limit and is included in the estimate.",
+                    file=sys.stderr,
+                )
         stored = originals
         largest = max((stat.st_size for _, stat in sources), default=0)
     scratch = largest if largest > UPLOAD_SPOOL_BYTES else 0

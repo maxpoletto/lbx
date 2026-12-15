@@ -195,8 +195,9 @@ def choose_labels(groups, available, labels):
             continue
         choices = sorted(available.intersection(group))
         if not choices:
-            raise LBXError("No active key for private access through " + ", ".join(group)
-                           + ". Check lbx access and the manifest.")
+            raise LBXError(
+                "No active key for private access through " + ", ".join(group) + ". Check lbx access and the manifest."
+            )
         if len(choices) == 1:
             labels.append(choices[0])
             continue

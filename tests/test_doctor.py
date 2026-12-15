@@ -16,9 +16,14 @@ def test_visibility_counts_effective_settings_and_included_files(library, capsys
     photo(root / "2002/winter/ski/b.jpg")  # Identical bytes still count twice.
     (root / "2002/summer").mkdir()
     # Keep one public album and add a private branch with a filename filter.
-    write_json(root / "trips/asia/manifest.json", {
-        "visibility": "private", "access": ["outer"], "filter": ["exclude:skip*"],
-    })
+    write_json(
+        root / "trips/asia/manifest.json",
+        {
+            "visibility": "private",
+            "access": ["outer"],
+            "filter": ["exclude:skip*"],
+        },
+    )
     photo(root / "trips/asia/tokyo/train.jpg")
     photo(root / "trips/asia/tokyo/skip.jpg")
     photo(root / "portraits/group.jpg")

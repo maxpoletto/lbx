@@ -66,6 +66,10 @@ class S3Storage:
 def storage_from_environment(data_dir):
     bucket = os.getenv("LBX_S3_BUCKET")
     if bucket:
-        return S3Storage(bucket, prefix=os.getenv("LBX_S3_PREFIX", "lbx"),
-                         endpoint=os.getenv("LBX_S3_ENDPOINT"), region=os.getenv("AWS_DEFAULT_REGION"))
+        return S3Storage(
+            bucket,
+            prefix=os.getenv("LBX_S3_PREFIX", "lbx"),
+            endpoint=os.getenv("LBX_S3_ENDPOINT"),
+            region=os.getenv("AWS_DEFAULT_REGION"),
+        )
     return FilesystemStorage(Path(data_dir) / "objects")

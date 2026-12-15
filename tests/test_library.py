@@ -1,4 +1,3 @@
-
 import pytest
 
 from conftest import photo
@@ -64,11 +63,19 @@ def test_manifestless_album_inherits_parent_controls(library, enabled):
     root, _, credentials = library
     (root / "private/family/manifest.json").unlink()
     photo(root / "private/family/skip.jpg")
-    write_json(root / "private/manifest.json", {
-        "title": "Private", "description": "Parent description", "tags": ["family"],
-        "visibility": "private", "access": ["outer"], "enabled": enabled,
-        "sort_order": "name:rev", "filter": ["exclude:skip*"],
-    })
+    write_json(
+        root / "private/manifest.json",
+        {
+            "title": "Private",
+            "description": "Parent description",
+            "tags": ["family"],
+            "visibility": "private",
+            "access": ["outer"],
+            "enabled": enabled,
+            "sort_order": "name:rev",
+            "filter": ["exclude:skip*"],
+        },
+    )
     site = read_json(root / "manifest.json")
     write_json(root / "manifest.json", dict(site, max_size=128))
     snapshot, _, _ = scan(root, credentials)
@@ -102,10 +109,14 @@ def test_manifestless_album_can_have_readme_description(library):
 @pytest.mark.parametrize("caption", ["Sunrise", {"en": "Sunrise", "it": "Alba"}, ""])
 def test_album_metadata_can_override_defaults_without_title(library, caption):
     root, _, credentials = library
-    write_json(root / "trips/norway/manifest.json", {
-        "description": "Album description", "tags": ["local"],
-        "media": {"fjord.jpg": {"title": "Custom title", "caption": caption, "tags": ["photo"]}},
-    })
+    write_json(
+        root / "trips/norway/manifest.json",
+        {
+            "description": "Album description",
+            "tags": ["local"],
+            "media": {"fjord.jpg": {"title": "Custom title", "caption": caption, "tags": ["photo"]}},
+        },
+    )
     snapshot, _, _ = scan(root, credentials)
     node = next(n for n in snapshot["nodes"] if n["path"] == "trips/norway")
     item = next(m for m in snapshot["media"] if m["album"] == node["path"])
@@ -147,11 +158,20 @@ def test_duplicate_json_keys_rejected(library):
         scan(root, credentials)
 
 
-@pytest.mark.parametrize("change", [
-    {"visibility": "private", "access": []}, {"sort_order": "exif_time"},
-    {"filter": ["ignore:*"]}, {"unknown": True}, {"aliases": ["../escape"]},
-    {"enabled": "false"}, {"access": ["missing-key"]}, {"title_photo": "missing.jpg"}, {"sort_order": []},
-])
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"visibility": "private", "access": []},
+        {"sort_order": "exif_time"},
+        {"filter": ["ignore:*"]},
+        {"unknown": True},
+        {"aliases": ["../escape"]},
+        {"enabled": "false"},
+        {"access": ["missing-key"]},
+        {"title_photo": "missing.jpg"},
+        {"sort_order": []},
+    ],
+)
 def test_bad_manifest_rejected(library, change):
     root, _, credentials = library
     path = root / "trips/norway/manifest.json"
@@ -196,9 +216,16 @@ def test_preflight_collects_errors_and_warnings_before_hashing(library, monkeypa
     message = str(result.value)
     assert len(result.value.errors) == 8
     assert len(result.value.warnings) == 2
-    for path in ("1900/Lettere e documenti", "1900/Lettere e documenti/nested", "2000/Trip",
-                 "2001/Broken/manifest.json", "2002/Restricted/manifest.json",
-                 "2002/Restricted/child/manifest.json", "2003/Alias/manifest.json", "2005/Cover/manifest.json"):
+    for path in (
+        "1900/Lettere e documenti",
+        "1900/Lettere e documenti/nested",
+        "2000/Trip",
+        "2001/Broken/manifest.json",
+        "2002/Restricted/manifest.json",
+        "2002/Restricted/child/manifest.json",
+        "2003/Alias/manifest.json",
+        "2005/Cover/manifest.json",
+    ):
         assert str(root / path) in message
     assert "Warnings (do not block sync)" in message
     assert str(root / "notes.txt") in message

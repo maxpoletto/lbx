@@ -26,7 +26,7 @@ def jpeg(*, iptc=b"", xmp=b"", description="", title=""):
 
 
 def dataset(tag, data):
-    return struct.pack(">BBBH", 0x1c, 2, tag, len(data)) + data
+    return struct.pack(">BBBH", 0x1C, 2, tag, len(data)) + data
 
 
 def test_iptc_caption_beats_title_and_description_without_pixel_decode(monkeypatch):
@@ -37,16 +37,19 @@ def test_iptc_caption_beats_title_and_description_without_pixel_decode(monkeypat
     assert embedded_caption(io.BytesIO(raw)) == caption
 
 
-@pytest.mark.parametrize("options,expected", [
-    ({"iptc": dataset(120, b" Panixerpassh\xfctte.\0 ")}, "Panixerpasshütte."),
-    ({"iptc": dataset(120, b" ") + dataset(120, b"Second caption")}, "Second caption"),
-    ({"iptc": dataset(5, b"Hausstock")}, "Hausstock"),
-    ({"description": "Muttenstock ridge.", "title": "Ridge"}, "Muttenstock ridge."),
-    ({"title": "Tödi and Gross Düssi."}, "Tödi and Gross Düssi."),
-    ({"description": " \t ", "iptc": dataset(120, b"\0")}, None),
-    ({"iptc": b"broken", "xmp": b"<invalid", "title": "Fallback"}, "Fallback"),
-    ({}, None),
-])
+@pytest.mark.parametrize(
+    "options,expected",
+    [
+        ({"iptc": dataset(120, b" Panixerpassh\xfctte.\0 ")}, "Panixerpasshütte."),
+        ({"iptc": dataset(120, b" ") + dataset(120, b"Second caption")}, "Second caption"),
+        ({"iptc": dataset(5, b"Hausstock")}, "Hausstock"),
+        ({"description": "Muttenstock ridge.", "title": "Ridge"}, "Muttenstock ridge."),
+        ({"title": "Tödi and Gross Düssi."}, "Tödi and Gross Düssi."),
+        ({"description": " \t ", "iptc": dataset(120, b"\0")}, None),
+        ({"iptc": b"broken", "xmp": b"<invalid", "title": "Fallback"}, "Fallback"),
+        ({}, None),
+    ],
+)
 def test_embedded_caption_fallbacks(options, expected):
     assert embedded_caption(io.BytesIO(jpeg(**options))) == expected
 

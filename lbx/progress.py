@@ -139,7 +139,7 @@ class ProgressDisplay:
             elif width - len(line) > 4:
                 line += " — " + fit_detail(event.detail, width - len(line) - 4)
         if self.interactive:
-            line = line[:max(1, width - 1)]
+            line = line[: max(1, width - 1)]
         return line
 
     def _draw(self, line):
@@ -159,7 +159,7 @@ class ProgressDisplay:
     def message(self, text):
         if self.enabled:
             if self.compact:
-                self._draw(text[:max(1, self._width() - 1)])
+                self._draw(text[: max(1, self._width() - 1)])
             else:
                 self._newline()
                 self.stream.write(text + "\n")

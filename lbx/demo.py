@@ -23,12 +23,19 @@ def prepare_demo(directory, *, server=None):
         credentials = read_json(credentials_path)
         credentials["access"]["family"] = {"token": secrets.token_urlsafe(32), "expires_at": None}
         write_json(credentials_path, credentials, private=True)
-        write_json(root / "manifest.json", {
-            "version": "1", "name": "LBX demo", "author": "",
-            "title": "Photo library", "max_size": DEFAULT_MAX_SIZE, "sort_order": "name",
-            "featured_tags": ["forest", "water", "coast", "mountains", "outdoors", "family"],
-            "filter": ["include:*"],
-        })
+        write_json(
+            root / "manifest.json",
+            {
+                "version": "1",
+                "name": "LBX demo",
+                "author": "",
+                "title": "Photo library",
+                "max_size": DEFAULT_MAX_SIZE,
+                "sort_order": "name",
+                "featured_tags": ["forest", "water", "coast", "mountains", "outdoors", "family"],
+                "filter": ["include:*"],
+            },
+        )
         assets = Path(__file__).parent / "demo_assets"
         credits = {entry["file"]: entry for entry in read_json(assets / "credits.json")}
         folders = {
@@ -40,12 +47,54 @@ def prepare_demo(directory, *, server=None):
         for path, manifest in folders.items():
             write_json(root / path / "manifest.json", manifest)
         albums = [
-            ("journeys/norway", "Mountains and rivers", "Fjords, mountain ridges, and waterfalls.", [1015, 29, 15], ["Fjord", "Mountain ridge", "Waterfall"], ["mountains", "water"]),
-            ("journeys/the-long-way-home", "Coast", "Coastal views and lakes.", [37, 16, 10], ["Rocky coastline", "Coastal view", "Lake and forest"], ["coast"]),
-            ("closer-to-home/quiet-mornings", "Lakes", "Water and woodland.", [10, 16, 28], ["Lake shore", "Waterfront", "Woodland"], ["water"]),
-            ("closer-to-home/forest-walks", "Forest walks", "Forests and rivers.", [28, 15, 10], ["Forest", "Waterfall", "Lake"], ["forest"]),
-            ("wild-places/above-the-clouds", "Mountain views", "Mountain and coastal landscapes.", [29, 1015, 37], ["Mountain valley", "Fjord overlook", "Coast"], ["mountains"]),
-            ("keepsakes/a-weekend-away", "Family weekend", "A private sample album.", [57], ["Private photo"], ["family"]),
+            (
+                "journeys/norway",
+                "Mountains and rivers",
+                "Fjords, mountain ridges, and waterfalls.",
+                [1015, 29, 15],
+                ["Fjord", "Mountain ridge", "Waterfall"],
+                ["mountains", "water"],
+            ),
+            (
+                "journeys/the-long-way-home",
+                "Coast",
+                "Coastal views and lakes.",
+                [37, 16, 10],
+                ["Rocky coastline", "Coastal view", "Lake and forest"],
+                ["coast"],
+            ),
+            (
+                "closer-to-home/quiet-mornings",
+                "Lakes",
+                "Water and woodland.",
+                [10, 16, 28],
+                ["Lake shore", "Waterfront", "Woodland"],
+                ["water"],
+            ),
+            (
+                "closer-to-home/forest-walks",
+                "Forest walks",
+                "Forests and rivers.",
+                [28, 15, 10],
+                ["Forest", "Waterfall", "Lake"],
+                ["forest"],
+            ),
+            (
+                "wild-places/above-the-clouds",
+                "Mountain views",
+                "Mountain and coastal landscapes.",
+                [29, 1015, 37],
+                ["Mountain valley", "Fjord overlook", "Coast"],
+                ["mountains"],
+            ),
+            (
+                "keepsakes/a-weekend-away",
+                "Family weekend",
+                "A private sample album.",
+                [57],
+                ["Private photo"],
+                ["family"],
+            ),
         ]
         for album_index, (path, title, description, ids, titles, tags) in enumerate(albums):
             destination = root / path
@@ -58,13 +107,21 @@ def prepare_demo(directory, *, server=None):
                 stamp = 1750000000 - album_index * 86400 + index * 60
                 os.utime(destination / filename, (stamp, stamp))
                 credit = credits[f"{photo_id}.jpg"]
-                metadata[filename] = {"title": photo_title,
-                                      "caption": f"Demo photograph by {credit['author']}. {credit['url']}"}
-            write_json(destination / "manifest.json", {
-                "title": title, "description": description, "tags": tags, "media": metadata,
-                "aliases": ["norway"] if path == "journeys/norway" else [],
-                "title_photo": next(iter(metadata)),
-            })
+                metadata[filename] = {
+                    "title": photo_title,
+                    "caption": f"Demo photograph by {credit['author']}. {credit['url']}",
+                }
+            write_json(
+                destination / "manifest.json",
+                {
+                    "title": title,
+                    "description": description,
+                    "tags": tags,
+                    "media": metadata,
+                    "aliases": ["norway"] if path == "journeys/norway" else [],
+                    "title_photo": next(iter(metadata)),
+                },
+            )
     credentials = read_json(credentials_path)
     if server is not None and credentials.get("server") != server:
         credentials["server"] = server

@@ -10,7 +10,9 @@ from lbx.util import write_json
 
 def source_id(repo, filename):
     with repo.connect() as db:
-        return db.execute("SELECT s.public_id FROM sources s JOIN media m ON m.source_hash=s.hash WHERE m.filename=?", (filename,)).fetchone()[0]
+        return db.execute(
+            "SELECT s.public_id FROM sources s JOIN media m ON m.source_hash=s.hash WHERE m.filename=?", (filename,)
+        ).fetchone()[0]
 
 
 def test_gallery_search_alias_and_localization(deployed):
@@ -262,7 +264,9 @@ def test_album_pagination_and_photo_deep_link(deployed, library):
 def test_markdown_is_safe(deployed):
     app, repo, snapshot = deployed
     changed = copy.deepcopy(snapshot)
-    next(n for n in changed["nodes"] if n["path"] == "trips/norway")["description"] = '<img src=x onerror=alert(1)>\n\n[Click](javascript:alert(1))'
+    next(n for n in changed["nodes"] if n["path"] == "trips/norway")["description"] = (
+        "<img src=x onerror=alert(1)>\n\n[Click](javascript:alert(1))"
+    )
     repo.commit(changed, 1)
     response = app.test_client().get("/trips/norway")
     assert b"<img src=x" not in response.data

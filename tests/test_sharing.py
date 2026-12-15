@@ -55,8 +55,10 @@ def test_explicit_access_commands_and_custom_credentials(library, tmp_path, monk
     assert f"lbx sync {root} --credentials '{custom}'" in capsys.readouterr().out
     album = root / "new"
     album.mkdir()
-    assert guided(monkeypatch, ["album", album, "--credentials", custom],
-                  "", "", "", "", "", "private", "other", "", "y") == 0
+    assert (
+        guided(monkeypatch, ["album", album, "--credentials", custom], "", "", "", "", "", "private", "other", "", "y")
+        == 0
+    )
     assert read_json(album / "manifest.json")["access"] == ["other"]
     assert f"lbx sync {root} --credentials '{custom}'" in capsys.readouterr().out
 
@@ -95,8 +97,12 @@ def test_guided_photo_link_unlocks_nested_levels_without_editing(library, deploy
     before = owner.read_bytes()
     cache = root / ".lbx/hash-cache.json"
     cached = cache.read_bytes()
-    assert guided(monkeypatch, ["share", root], "?", "private/family", "?", "secret.jpg",
-                  "https://photos.example.org/", "yes") == 0
+    assert (
+        guided(
+            monkeypatch, ["share", root], "?", "private/family", "?", "secret.jpg", "https://photos.example.org/", "yes"
+        )
+        == 0
+    )
     output, link = capsys.readouterr().out.rstrip().rsplit("\n", 1)
     assert "private/family" in output and "secret.jpg" in output
     assert "Included keys  outer, inner" in output
@@ -118,8 +124,10 @@ def test_guided_public_link_handles_spaces_and_skips_hashing(library, monkeypatc
     directory = root / "trips/lac été"
     directory.mkdir()
     (directory / "01 #1.jpg").write_bytes(b"no decoding needed")
-    assert guided(monkeypatch, ["share", root], "bad", "trips/lac été", "01 #1.jpg", "bad URL",
-                  "https://example.org", "y") == 0
+    assert (
+        guided(monkeypatch, ["share", root], "bad", "trips/lac été", "01 #1.jpg", "bad URL", "https://example.org", "y")
+        == 0
+    )
     output = capsys.readouterr().out
     assert "No such folder" in output and "Enter an HTTP" in output
     assert output.endswith("https://example.org/trips/lac%20%C3%A9t%C3%A9/01%20%231.jpg\n")
@@ -133,8 +141,18 @@ def test_guided_folder_requires_visible_album_and_suggests_only_active_keys(libr
     write_json(owner, credentials, private=True)
     write_json(root / "private/manifest.json", {})
     write_json(root / "private/family/manifest.json", {"visibility": "private", "access": ["old", "outer", "inner"]})
-    assert guided(monkeypatch, ["share", root, "private", "--server", "https://photos.example.org"],
-                  "?", "private/family", "old", "outer", "y") == 0
+    assert (
+        guided(
+            monkeypatch,
+            ["share", root, "private", "--server", "https://photos.example.org"],
+            "?",
+            "private/family",
+            "old",
+            "outer",
+            "y",
+        )
+        == 0
+    )
     output = capsys.readouterr().out
     assert "Choose one matching label from inner, outer" in output
     assert "Choose a listed label" in output

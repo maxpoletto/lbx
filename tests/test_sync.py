@@ -64,7 +64,9 @@ def test_dedup_and_stable_identity_across_move_and_rebuild(library, deployed, tm
     root, _, credentials = library
     _, repo, _ = deployed
     with repo.connect() as db:
-        original = db.execute("SELECT public_id FROM sources s JOIN media m ON m.source_hash=s.hash WHERE m.filename='fjord.jpg'").fetchone()[0]
+        original = db.execute(
+            "SELECT public_id FROM sources s JOIN media m ON m.source_hash=s.hash WHERE m.filename='fjord.jpg'"
+        ).fetchone()[0]
     shutil.copyfile(root / "trips/norway/fjord.jpg", root / "trips/norway/duplicate.jpg")
     (root / "trips/norway/fjord.jpg").rename(root / "trips/norway/moved.jpg")
     snapshot, files, _ = scan(root, credentials)
@@ -77,7 +79,12 @@ def test_dedup_and_stable_identity_across_move_and_rebuild(library, deployed, tm
     with rebuilt.connect() as db:
         assert db.execute("SELECT count(*) FROM sources").fetchone()[0] == 2
         assert db.execute("SELECT count(*) FROM media").fetchone()[0] == 3
-        assert db.execute("SELECT public_id FROM sources s JOIN media m ON m.source_hash=s.hash WHERE m.filename='moved.jpg'").fetchone()[0] == original
+        assert (
+            db.execute(
+                "SELECT public_id FROM sources s JOIN media m ON m.source_hash=s.hash WHERE m.filename='moved.jpg'"
+            ).fetchone()[0]
+            == original
+        )
 
 
 def test_metadata_only_no_upload_and_fts_updated(deployed):
@@ -95,7 +102,9 @@ def test_removing_album_manifest_applies_defaults_without_upload(library, deploy
     root, _, credentials = library
     app, repo, _ = deployed
     with repo.connect() as db:
-        token = db.execute("SELECT s.public_id FROM sources s JOIN media m ON m.source_hash=s.hash WHERE m.filename='fjord.jpg'").fetchone()[0]
+        token = db.execute(
+            "SELECT s.public_id FROM sources s JOIN media m ON m.source_hash=s.hash WHERE m.filename='fjord.jpg'"
+        ).fetchone()[0]
     (root / "trips/norway/manifest.json").unlink()
     snapshot, _, _ = scan(root, credentials)
     plan = repo.plan(snapshot)
@@ -129,37 +138,44 @@ def test_malformed_snapshot_cannot_modify_state(deployed):
     assert repo.state()["revision"] == 1
 
 
-@pytest.mark.parametrize("section, field, value", [
-    ("identity", "secret", "short"),
-    ("site", "max_size", True),
-    ("site", "author", {}),
-    ("site", "featured_tags", ["duplicate", "duplicate"]),
-    ("access", "token_hash", "invalid"),
-    ("access", "expires_at", False),
-    ("album", "title", {"invalid language": "test"}),
-    ("album", "tags", [1]),
-    ("album", "aliases", "instead-of-list"),
-    ("album", "title_photo", []),
-    ("album", "manifest_hash", None),
-    ("album", "parent", "wrong-folder"),
-    ("album", "acl", [["unknown"]]),
-    ("album", "acl", [["inner"]]),  # Drops the parent's required key.
-    ("album", "acl", [["inner", "outer"]]),  # Would let either key satisfy it.
-    ("parent", "enabled", False),  # The child is still enabled.
-    ("photo", "source_hash", "bad"),
-    ("photo", "mtime", None),
-    ("photo", "mtime", 2**64),
-    ("photo", "filename", "sub/photo.jpg"),
-    ("photo", "tags", [""]),
-    ("photo", "caption", {}),
-])
+@pytest.mark.parametrize(
+    "section, field, value",
+    [
+        ("identity", "secret", "short"),
+        ("site", "max_size", True),
+        ("site", "author", {}),
+        ("site", "featured_tags", ["duplicate", "duplicate"]),
+        ("access", "token_hash", "invalid"),
+        ("access", "expires_at", False),
+        ("album", "title", {"invalid language": "test"}),
+        ("album", "tags", [1]),
+        ("album", "aliases", "instead-of-list"),
+        ("album", "title_photo", []),
+        ("album", "manifest_hash", None),
+        ("album", "parent", "wrong-folder"),
+        ("album", "acl", [["unknown"]]),
+        ("album", "acl", [["inner"]]),  # Drops the parent's required key.
+        ("album", "acl", [["inner", "outer"]]),  # Would let either key satisfy it.
+        ("parent", "enabled", False),  # The child is still enabled.
+        ("photo", "source_hash", "bad"),
+        ("photo", "mtime", None),
+        ("photo", "mtime", 2**64),
+        ("photo", "filename", "sub/photo.jpg"),
+        ("photo", "tags", [""]),
+        ("photo", "caption", {}),
+    ],
+)
 def test_invalid_snapshot_rejected_before_negotiation_and_publication(deployed, section, field, value):
     app, repo, snapshot = deployed
     client = app.test_client()
     nodes = {node["path"]: node for node in snapshot["nodes"]}
     parts = {
-        "site": snapshot["site"], "identity": snapshot["identity"], "access": snapshot["access"][0],
-        "parent": nodes["private"], "album": nodes["private/family"], "photo": snapshot["media"][0],
+        "site": snapshot["site"],
+        "identity": snapshot["identity"],
+        "access": snapshot["access"][0],
+        "parent": nodes["private"],
+        "album": nodes["private/family"],
+        "photo": snapshot["media"][0],
     }
     parts[section][field] = value
     before = repo.state()
@@ -235,11 +251,14 @@ def test_cli_status_uses_owner_credentials_and_reports_rejection(library, deploy
     assert capsys.readouterr().err == "lbx: Owner authentication required\n"
 
 
-@pytest.mark.parametrize("status, body, message", [
-    (200, b"<html>", "Invalid response"),
-    (200, b"[]", "Invalid response"),
-    (502, b"<html>", "HTTP 502"),
-])
+@pytest.mark.parametrize(
+    "status, body, message",
+    [
+        (200, b"<html>", "Invalid response"),
+        (200, b"[]", "Invalid response"),
+        (502, b"<html>", "HTTP 502"),
+    ],
+)
 def test_cli_handles_unexpected_server_responses(library, monkeypatch, capsys, status, body, message):
     def unexpected_response(request, *, timeout):
         if status >= 400:

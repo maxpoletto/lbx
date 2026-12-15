@@ -84,9 +84,23 @@ def embedded_caption(stream):
                 if description:
                     return description
                 exif_description, xp_title = _exif(image)
-                return (exif_description or _text(image.info.get("Description"))
-                        or title or _text(iptc.get((2, 5)))  # Object Name
-                        or xp_title or _text(image.info.get("Title")) or None)
-    except (OSError, ValueError, TypeError, SyntaxError, IndexError, struct.error,
-            Image.DecompressionBombError, Image.DecompressionBombWarning):
+                return (
+                    exif_description
+                    or _text(image.info.get("Description"))
+                    or title
+                    or _text(iptc.get((2, 5)))  # Object Name
+                    or xp_title
+                    or _text(image.info.get("Title"))
+                    or None
+                )
+    except (
+        OSError,
+        ValueError,
+        TypeError,
+        SyntaxError,
+        IndexError,
+        struct.error,
+        Image.DecompressionBombError,
+        Image.DecompressionBombWarning,
+    ):
         return None

@@ -65,13 +65,25 @@ def library(tmp_path):
     }
     write_json(credentials_path, credentials, private=True)
     write_json(root / "trips/manifest.json", {"title": "Journeys", "tags": ["travel"]})
-    write_json(root / "trips/norway/manifest.json", {
-        "title": {"en": "Norway", "it": "Norvegia"}, "tags": ["summer"], "aliases": ["north"],
-        "media": {"fjord.jpg": {"title": "A mountain morning", "caption": {"en": "Above the fjord", "it": "Sopra il fiordo"}}},
-    })
+    write_json(
+        root / "trips/norway/manifest.json",
+        {
+            "title": {"en": "Norway", "it": "Norvegia"},
+            "tags": ["summer"],
+            "aliases": ["north"],
+            "media": {
+                "fjord.jpg": {
+                    "title": "A mountain morning",
+                    "caption": {"en": "Above the fjord", "it": "Sopra il fiordo"},
+                }
+            },
+        },
+    )
     photo(root / "trips/norway/fjord.jpg")
     write_json(root / "private/manifest.json", {"title": "Secret folder", "visibility": "private", "access": ["outer"]})
-    write_json(root / "private/family/manifest.json", {"title": "Secret album", "visibility": "private", "access": ["inner"]})
+    write_json(
+        root / "private/family/manifest.json", {"title": "Secret album", "visibility": "private", "access": ["inner"]}
+    )
     photo(root / "private/family/secret.jpg", "#9b4463")
     return root, credentials_path, credentials
 

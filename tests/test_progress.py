@@ -91,10 +91,9 @@ def test_eta_is_visible_on_an_80_column_terminal(phase):
     stream = Terminal()
     now = [0.0]
     display = ProgressDisplay(stream=stream, columns=80, clock=lambda: now[0])
-    display(ProgressEvent(phase, total=30645, bytes_total=200 * 1024 ** 3))
+    display(ProgressEvent(phase, total=30645, bytes_total=200 * 1024**3))
     now[0] = 5400.0
-    display(ProgressEvent(phase, 15300, 30645, 100 * 1024 ** 3, 200 * 1024 ** 3,
-                          detail="a very long filename" * 20))
+    display(ProgressEvent(phase, 15300, 30645, 100 * 1024**3, 200 * 1024**3, detail="a very long filename" * 20))
     line = stream.getvalue().split("\033[2K")[-1]
     assert "ETA 1:30:00" in line
     assert len(line) < 80
@@ -321,6 +320,7 @@ def test_dry_run_counts_missing_and_retained_originals(library, deployed, monkey
     check(0)
     # The database still knows this source, but its object needs to be replaced.
     from lbx.images import source_key
+
     source = next(item for item in snapshot["media"] if item["filename"] == "fjord.jpg")
     (repo.storage.root / source_key(source["source_hash"])).unlink()
     check(existing)

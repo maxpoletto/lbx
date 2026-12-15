@@ -75,12 +75,16 @@ def test_nested_empty_collections_are_removed_before_pagination(deployed):
 def test_suggestions_include_nested_localized_collections_and_photo_tags(deployed):
     app, repo, snapshot = deployed
     folder = next(n for n in snapshot["nodes"] if n["path"] == "trips")
-    snapshot["nodes"].append(dict(folder, path="trips/città & laghi", parent="trips",
-                                  title={"en": "Cities and lakes", "it": "Città e laghi"}))
+    snapshot["nodes"].append(
+        dict(
+            folder, path="trips/città & laghi", parent="trips", title={"en": "Cities and lakes", "it": "Città e laghi"}
+        )
+    )
     # A visible album can have no photographs yet.
     album = next(n for n in snapshot["nodes"] if n["path"] == "trips/norway")
-    snapshot["nodes"].append(dict(album, path="trips/città & laghi/como", parent="trips/città & laghi",
-                                  title="Como", aliases=[]))
+    snapshot["nodes"].append(
+        dict(album, path="trips/città & laghi/como", parent="trips/città & laghi", title="Como", aliases=[])
+    )
     name = "Lacs & rivières </script> #1"
     next(m for m in snapshot["media"] if m["album"] == "trips/norway")["tags"].append(name)
     repo.commit(snapshot, 1)
@@ -114,7 +118,7 @@ def test_tag_menu_uses_visible_photos_and_manifest_order(deployed, library):
             assert "unpublished" not in result and token not in result
             assert "missing" not in result
             assert result.index("?tag=travel") < result.index("?tag=summer")
-            assert 'summer<span>1</span>' in result
+            assert "summer<span>1</span>" in result
 
     public_results()
     shared = app.test_client()
@@ -122,7 +126,7 @@ def test_tag_menu_uses_visible_photos_and_manifest_order(deployed, library):
         shared.get("/?key=" + library[2]["access"][label]["token"])
     home = shared.get("/").get_data(as_text=True)
     assert home.index("?tag=travel") < home.index("?tag=unpublished") < home.index("?tag=summer")
-    assert 'summer<span>2</span>' in home and token in home
+    assert "summer<span>2</span>" in home and token in home
     public_results()
 
     private_node = next(n for n in snapshot["nodes"] if n["path"] == "private/family")
@@ -171,8 +175,8 @@ def test_each_more_link_paginates_its_own_section(deployed):
         assert f'href="/?section={kind}"' in home
         first = client.get(f"/?section={kind}").get_data(as_text=True)
         assert first.count('class="cover ') == first.count(f'class="cover {card}-card"') == 24
-        assert f'?section={kind}&amp;page=2' in first
+        assert f"?section={kind}&amp;page=2" in first
         second = client.get(f"/?section={kind}&page=2").get_data(as_text=True)
         assert second.count(f'class="cover {card}-card"') == remaining
-        assert f'?section={kind}&amp;page=1' in second
+        assert f"?section={kind}&amp;page=1" in second
     assert client.get("/?section=unknown").status_code == 404

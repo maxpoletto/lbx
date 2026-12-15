@@ -34,8 +34,13 @@ def open_source(stream):
                 yield image
     except LBXError:
         raise
-    except (UnidentifiedImageError, OSError, Image.DecompressionBombError,
-            Image.DecompressionBombWarning, ValueError) as exc:
+    except (
+        UnidentifiedImageError,
+        OSError,
+        Image.DecompressionBombError,
+        Image.DecompressionBombWarning,
+        ValueError,
+    ) as exc:
         raise LBXError(f"Cannot decode image: {exc}") from exc
 
 
@@ -127,8 +132,9 @@ def display_upload(path, master_hash, bound):
 
 def encode_variant(image, fmt):
     out = io.BytesIO()
-    image.save(out, format="WEBP" if fmt == "webp" else "JPEG", quality=86,
-               **({"progressive": True} if fmt == "jpeg" else {}))
+    image.save(
+        out, format="WEBP" if fmt == "webp" else "JPEG", quality=86, **({"progressive": True} if fmt == "jpeg" else {})
+    )
     out.seek(0)
     return out
 

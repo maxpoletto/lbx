@@ -23,12 +23,29 @@ SORTS = {
     "mtime": "File date",
     "mtime:rev": "File date, newest",
 }
-GRID_DEFAULTS = {"thumbnail_shape": "original", "thumbnail_size": 320,
-                 "show_captions": True, "show_photo_numbers": True}
+GRID_DEFAULTS = {
+    "thumbnail_shape": "original",
+    "thumbnail_size": 320,
+    "show_captions": True,
+    "show_photo_numbers": True,
+}
 ROOT_FIELDS = {"version", "name", "author", "url", "max_size", "upload_mode", "featured_tags"}
-FIELDS = {*ROOT_FIELDS, "title", "description", "enabled",
-          "visibility", "access", "tags", "sort_order", "filter", "aliases", "title_photo",
-          "highlight_photo", "media", *GRID_DEFAULTS}
+FIELDS = {
+    *ROOT_FIELDS,
+    "title",
+    "description",
+    "enabled",
+    "visibility",
+    "access",
+    "tags",
+    "sort_order",
+    "filter",
+    "aliases",
+    "title_photo",
+    "highlight_photo",
+    "media",
+    *GRID_DEFAULTS,
+}
 ALBUM_FIELDS = {"aliases", "title_photo", "highlight_photo", "media"}
 
 
@@ -36,8 +53,10 @@ class LibraryValidationError(LBXError):
     def __init__(self, errors, warnings=(), hints=()):
         self.errors = list(errors)
         self.warnings = list(warnings)
-        summary = (f"Library validation failed: {len(self.errors)} error{'s' if len(self.errors) != 1 else ''}, "
-                   f"{len(self.warnings)} warning{'s' if len(self.warnings) != 1 else ''}.")
+        summary = (
+            f"Library validation failed: {len(self.errors)} error{'s' if len(self.errors) != 1 else ''}, "
+            f"{len(self.warnings)} warning{'s' if len(self.warnings) != 1 else ''}."
+        )
         lines = [summary, "", "Errors (must be fixed):"]
         lines.extend(f"  {index}. {error}" for index, error in enumerate(self.errors, 1))
         if self.warnings:
@@ -46,17 +65,23 @@ class LibraryValidationError(LBXError):
         if hints:
             lines.append("")
             lines.extend(dict.fromkeys(hints))
-        lines.extend(("", "Sync is blocked until these errors are fixed. No files were uploaded or published.",
-                      "Any existing server gallery is unchanged. Fix the errors, then rerun lbx doctor."))
+        lines.extend(
+            (
+                "",
+                "Sync is blocked until these errors are fixed. No files were uploaded or published.",
+                "Any existing server gallery is unchanged. Fix the errors, then rerun lbx doctor.",
+            )
+        )
         super().__init__("\n".join(lines))
 
 
 def localized(value, field):
     if isinstance(value, str):
         return
-    if isinstance(value, dict) and value and all(
-        isinstance(k, str) and LANGUAGE.fullmatch(k)
-        and isinstance(v, str) for k, v in value.items()
+    if (
+        isinstance(value, dict)
+        and value
+        and all(isinstance(k, str) and LANGUAGE.fullmatch(k) and isinstance(v, str) for k, v in value.items())
     ):
         return
     raise LBXError(f"{field} must be text or an object keyed by language")
@@ -137,7 +162,9 @@ def validate_manifest(manifest, *, root, album):
     validate_grid(manifest)
     if manifest.get("visibility", "public") not in ("public", "private"):
         raise LBXError("visibility must be public or private")
-    if "sort_order" in manifest and (not isinstance(manifest["sort_order"], str) or manifest["sort_order"] not in SORTS):
+    if "sort_order" in manifest and (
+        not isinstance(manifest["sort_order"], str) or manifest["sort_order"] not in SORTS
+    ):
         raise LBXError(f"sort_order must be one of {', '.join(sorted(SORTS))}")
     for key in ("access", "tags", "filter", "aliases"):
         if key in manifest:
@@ -234,8 +261,9 @@ def inventory(root, credentials, *, progress=None):
     def walk(directory, parent=None):
         nonlocal site_manifest, found_files, found_bytes, found_directories
         found_directories += 1
-        report(ProgressEvent("Inventory", found_files, bytes_done=found_bytes,
-                             detail=f"{found_directories:,} directories"))
+        report(
+            ProgressEvent("Inventory", found_files, bytes_done=found_bytes, detail=f"{found_directories:,} directories")
+        )
         relative = directory.relative_to(root).as_posix()
         relative = "" if relative == "." else relative
         try:
@@ -254,15 +282,21 @@ def inventory(root, credentials, *, progress=None):
         directories = [p for p in entries if p.is_dir()]
         photos = [p for p in entries if p.is_file() and p.suffix.lower() in EXTENSIONS]
         if directories and photos:
-            errors.append(f"{directory}: contains both photos ({len(photos)}) and subdirectories "
-                          f"({len(directories)}); photos belong only in leaf album directories.")
+            errors.append(
+                f"{directory}: contains both photos ({len(photos)}) and subdirectories "
+                f"({len(directories)}); photos belong only in leaf album directories."
+            )
         elif not relative and photos:
-            errors.append(f"{directory}: the library root contains photos ({len(photos)}); "
-                          "photos belong only in leaf album directories below the root.")
+            errors.append(
+                f"{directory}: the library root contains photos ({len(photos)}); "
+                "photos belong only in leaf album directories below the root."
+            )
         if photos and (directories or not relative):
-            hints.append("LBX folders hold subdirectories; albums hold photos. Move loose photos into "
-                         "an album subdirectory, or move nested albums out alongside the photo album. "
-                         "Both arrangements preserve the clean hierarchy.")
+            hints.append(
+                "LBX folders hold subdirectories; albums hold photos. Move loose photos into "
+                "an album subdirectory, or move nested albums out alongside the photo album. "
+                "Both arrangements preserve the clean hierarchy."
+            )
         album = bool(relative) and not directories
         manifest_path = directory / "manifest.json"
         manifest = {}
@@ -300,10 +334,13 @@ def inventory(root, credentials, *, progress=None):
                 errors.append(f"{readme}: cannot read description: {exc}")
         parent_grid = parent["grid"] if parent else GRID_DEFAULTS
         node = {
-            "path": relative, "parent": parent["path"] if parent else None,
+            "path": relative,
+            "parent": parent["path"] if parent else None,
             "kind": "album" if album else "folder",
             "title": manifest.get("title", manifest.get("name", directory.name)),
-            "description": description, "tags": tags, "acl": acl,
+            "description": description,
+            "tags": tags,
+            "acl": acl,
             "enabled": manifest.get("enabled", True) and (parent["enabled"] if parent else True),
             "sort_order": manifest.get("sort_order", parent["sort_order"] if parent else "taken"),
             "grid": {key: manifest.get(key, default) for key, default in parent_grid.items()},
@@ -315,8 +352,10 @@ def inventory(root, credentials, *, progress=None):
         inherited = dict(node, filters=filters)
         for alias in node["aliases"]:
             if alias in aliases:
-                errors.append(f"{manifest_path}: Duplicate alias {alias!r}; also declared in "
-                              f"{root / aliases[alias] / 'manifest.json'}")
+                errors.append(
+                    f"{manifest_path}: Duplicate alias {alias!r}; also declared in "
+                    f"{root / aliases[alias] / 'manifest.json'}"
+                )
             else:
                 aliases[alias] = relative
         included, selected = set(), []
@@ -337,8 +376,11 @@ def inventory(root, credentials, *, progress=None):
             selected.append((photo, stat))
             found_files += 1
             found_bytes += stat.st_size
-            report(ProgressEvent("Inventory", found_files, bytes_done=found_bytes,
-                                 detail=f"{found_directories:,} directories"))
+            report(
+                ProgressEvent(
+                    "Inventory", found_files, bytes_done=found_bytes, detail=f"{found_directories:,} directories"
+                )
+            )
         if node["title_photo"] and node["title_photo"] not in included:
             errors.append(f"{manifest_path}: title_photo must name an included photo")
         if set(manifest.get("media", {})) - included:
@@ -357,12 +399,23 @@ def inventory(root, credentials, *, progress=None):
     paths = {n["path"] for n in nodes}
     for alias in sorted(aliases.keys() & paths):
         warnings.append(f"Alias {alias!r} is shadowed by a real path")
-    report(ProgressEvent("Inventory", found_files, found_files, found_bytes, found_bytes,
-                         detail=f"{found_directories:,} directories", finished=True))
+    report(
+        ProgressEvent(
+            "Inventory",
+            found_files,
+            found_files,
+            found_bytes,
+            found_bytes,
+            detail=f"{found_directories:,} directories",
+            finished=True,
+        )
+    )
     if errors:
         raise LibraryValidationError(errors, warnings, hints)
-    site = {key: site_manifest.get(key, default) for key, default in
-            (("name", "LBX"), ("author", ""), ("url", ""), ("max_size", 0))}
+    site = {
+        key: site_manifest.get(key, default)
+        for key, default in (("name", "LBX"), ("author", ""), ("url", ""), ("max_size", 0))
+    }
     if site_manifest.get("upload_mode") == "display":
         site["upload_mode"] = "display"
     if "featured_tags" in site_manifest:
@@ -427,8 +480,9 @@ def scan_inventory(tree, credentials, *, rehash=False, cache=True, progress=None
         report(ProgressEvent("Captions", len(missing_captions), len(missing_captions), finished=True))
 
     hashed_files = hashed_bytes = 0
-    report(ProgressEvent("Hashing", total=hash_total, bytes_total=hash_bytes,
-                         detail=f"{len(cached_paths):,} cached files"))
+    report(
+        ProgressEvent("Hashing", total=hash_total, bytes_total=hash_bytes, detail=f"{len(cached_paths):,} cached files")
+    )
     for node, photos, fields_by_name in albums:
         for photo, stat in photos:
             source_path = photo.relative_to(root).as_posix()
@@ -440,8 +494,9 @@ def scan_inventory(tree, credentials, *, rehash=False, cache=True, progress=None
                 if photo in cached_paths:
                     entry = cached_paths[photo]
                 else:
-                    report(ProgressEvent("Hashing", hashed_files, hash_total, hashed_bytes, hash_bytes,
-                                         detail=photo.name))
+                    report(
+                        ProgressEvent("Hashing", hashed_files, hash_total, hashed_bytes, hash_bytes, detail=photo.name)
+                    )
                     entry = hash_source(photo, expected_stamp, read_caption="caption" not in fields)
                     hashed_files += 1
                     hashed_bytes += stat.st_size
@@ -450,21 +505,40 @@ def scan_inventory(tree, credentials, *, rehash=False, cache=True, progress=None
                 continue
             new_cache[source_path] = entry
             source_hash = entry["hash"]
-            media.append({
-                "album": node["path"], "filename": photo.name, "source_hash": source_hash,
-                "mtime": stat.st_mtime, "title": fields.get("title", photo.stem),
-                "caption": fields.get("caption", entry.get("embedded_caption") or photo.stem),
-                "tags": sorted(set(node["tags"]) | set(fields.get("tags", []))),
-            })
+            media.append(
+                {
+                    "album": node["path"],
+                    "filename": photo.name,
+                    "source_hash": source_hash,
+                    "mtime": stat.st_mtime,
+                    "title": fields.get("title", photo.stem),
+                    "caption": fields.get("caption", entry.get("embedded_caption") or photo.stem),
+                    "tags": sorted(set(node["tags"]) | set(fields.get("tags", []))),
+                }
+            )
             files[source_hash] = photo
     if errors:
         raise LibraryValidationError(errors, warnings)
-    report(ProgressEvent("Hashing", hashed_files, hash_total, hashed_bytes, hash_bytes,
-                         detail=f"{len(cached_paths):,} cached files", finished=True))
+    report(
+        ProgressEvent(
+            "Hashing",
+            hashed_files,
+            hash_total,
+            hashed_bytes,
+            hash_bytes,
+            detail=f"{len(cached_paths):,} cached files",
+            finished=True,
+        )
+    )
     snapshot = {
-        "identity": tree.identity, "site": tree.site, "nodes": tree.nodes, "media": media,
-        "access": [{"label": label, "token_hash": token_hash(value["token"]),
-                    "expires_at": value.get("expires_at")} for label, value in sorted(keys.items())],
+        "identity": tree.identity,
+        "site": tree.site,
+        "nodes": tree.nodes,
+        "media": media,
+        "access": [
+            {"label": label, "token_hash": token_hash(value["token"]), "expires_at": value.get("expires_at")}
+            for label, value in sorted(keys.items())
+        ],
     }
     if cache:
         write_json(tree.cache_path, new_cache)

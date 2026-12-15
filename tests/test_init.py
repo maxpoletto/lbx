@@ -43,10 +43,13 @@ def test_init_reuses_existing_root_manifest_and_photographs(tmp_path):
     assert snapshot["media"][0]["caption"] == "IMG_0001"
 
 
-@pytest.mark.parametrize("contents", [
-    '{"version":"1","name":"Archive","max_size":-1}',
-    '{invalid JSON',
-])
+@pytest.mark.parametrize(
+    "contents",
+    [
+        '{"version":"1","name":"Archive","max_size":-1}',
+        "{invalid JSON",
+    ],
+)
 def test_invalid_existing_manifest_does_not_create_identity_or_credentials(tmp_path, contents):
     root = tmp_path / "archive"
     root.mkdir()

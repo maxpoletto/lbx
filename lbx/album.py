@@ -75,8 +75,9 @@ def load_album(directory):
             raise LBXError(f"{directory}: choose a leaf album without subdirectories")
         if entry.is_file() and entry.suffix.lower() in EXTENSIONS and included_by_filters(entry.name, filters):
             photos.append(clean_path(entry.name))
-    return Album(folder, directory, manifest, tags, sort or "taken", sorted(photos),
-                 disabled_by, tuple(reversed(access)))
+    return Album(
+        folder, directory, manifest, tags, sort or "taken", sorted(photos), disabled_by, tuple(reversed(access))
+    )
 
 
 def library_tags(root):
@@ -239,8 +240,7 @@ def edit_list(data, key, label, choices=None):
     original = data.get(key, [])
     values = []
     while True:
-        answer = ask("Next entry" if values else label, "" if values else ", ".join(original) or "none",
-                     choices or ())
+        answer = ask("Next entry" if values else label, "" if values else ", ".join(original) or "none", choices or ())
         if answer and answer != "-":
             if choices is not None and answer not in choices:
                 print("Choose an active label with Tab or create a key with lbx access.")
@@ -297,14 +297,20 @@ def edit_library_defaults(data):
     else:
         edit_number(data, "max_size", f"Longest edge including downloads (0–{MAX_SIZE_LIMIT} px, 0 removes the cap)", 0)
     edit_number(data, "thumbnail_size", "Maximum thumbnail width in pixels (64–1600)", GRID_DEFAULTS["thumbnail_size"])
-    edit_field(data, "thumbnail_shape", "Thumbnail shape (original/square)", GRID_DEFAULTS["thumbnail_shape"],
-               ["original", "square"])
+    edit_field(
+        data,
+        "thumbnail_shape",
+        "Thumbnail shape (original/square)",
+        GRID_DEFAULTS["thumbnail_shape"],
+        ["original", "square"],
+    )
     edit_switch(data, "show_captions", "Show captions under thumbnails?", GRID_DEFAULTS["show_captions"])
     edit_switch(data, "show_photo_numbers", "Show photo numbers?", GRID_DEFAULTS["show_photo_numbers"])
 
     print("\nPublishing settings apply to the whole library.")
     print("The first matching filter wins. To replace the list, enter one rule per line, then a blank line.")
     edit_list(data, "filter", "Filename filter (e.g. exclude:*.tif or include:*)")
+
 
 def edit_publishing(album, data, credentials):
     target = "library" if album.directory == album.root else "album"
@@ -314,7 +320,9 @@ def edit_publishing(album, data, credentials):
     for group in album.inherited_access:
         print("Inherited private access requires one of  " + ", ".join(group))
     edit_switch(data, "enabled", f"Enable the {target}?", True)
-    edit_field(data, "visibility", "Local visibility (public/private, reset to public)", "public", ["public", "private"])
+    edit_field(
+        data, "visibility", "Local visibility (public/private, reset to public)", "public", ["public", "private"]
+    )
     if data.get("visibility") == "private" or data.get("access"):
         choices = None
         path = credential_path(album.root, credentials)
@@ -357,8 +365,9 @@ def edit_album(directory, *, credentials=None):
             print("\nTags and sort order apply throughout the library. Albums can override the sort order.")
         known = library_tags(album.root)
         edit_tags(data, album.inherited_tags, known)
-        edit_field(data, "sort_order", "Sort order (taken, name, mtime, optional :rev)", album.inherited_sort,
-                   sorted(SORTS))
+        edit_field(
+            data, "sort_order", "Sort order (taken, name, mtime, optional :rev)", album.inherited_sort, sorted(SORTS)
+        )
         if is_root:
             edit_featured_tags(data, known)
             edit_library_defaults(data)

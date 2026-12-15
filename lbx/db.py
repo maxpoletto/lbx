@@ -126,10 +126,15 @@ class Repository:
         mode = snapshot["site"].get("upload_mode", "original")
         masters = {m["source_hash"] for m in snapshot["media"]}
         if mode == "display":
-            copies = dict(db.execute("SELECT master_hash,source_hash FROM display_sources WHERE max_size=?",
-                                     (snapshot["site"]["max_size"],)))
-            snapshot = dict(snapshot, media=[dict(m, source_hash=copies.get(m["source_hash"]))
-                                             for m in snapshot["media"]])
+            copies = dict(
+                db.execute(
+                    "SELECT master_hash,source_hash FROM display_sources WHERE max_size=?",
+                    (snapshot["site"]["max_size"],),
+                )
+            )
+            snapshot = dict(
+                snapshot, media=[dict(m, source_hash=copies.get(m["source_hash"])) for m in snapshot["media"]]
+            )
         else:
             copies = {h: h for h in masters}
         local = {(m["album"], m["filename"]): m["source_hash"] for m in snapshot["media"]}
@@ -143,11 +148,16 @@ class Repository:
         return {
             "upload_mode": mode,
             "mode_changed": bool(state["revision"]) and previous.get("upload_mode", "original") != mode,
-            "revision": state["revision"], "unchanged": not missing and state["snapshot_hash"] == digest(snapshot),
-            "missing": missing, "retained_source_bytes": retained, "add": len(local.keys() - remote.keys()),
+            "revision": state["revision"],
+            "unchanged": not missing and state["snapshot_hash"] == digest(snapshot),
+            "missing": missing,
+            "retained_source_bytes": retained,
+            "add": len(local.keys() - remote.keys()),
             "update": sum(remote[k] != local[k] for k in local.keys() & remote.keys()),
-            "remove": len(remote.keys() - local.keys()), "remove_nodes": len(remote_nodes - local_nodes),
-            "albums": sum(n["kind"] == "album" for n in snapshot["nodes"]), "photos": len(local),
+            "remove": len(remote.keys() - local.keys()),
+            "remove_nodes": len(remote_nodes - local_nodes),
+            "albums": sum(n["kind"] == "album" for n in snapshot["nodes"]),
+            "photos": len(local),
         }, snapshot
 
     def plan(self, snapshot):
@@ -175,13 +185,17 @@ class Repository:
             state = db.execute("SELECT identity FROM state WHERE id=1").fetchone()
             identity = json.loads(state[0]) if state[0] else None
             token = public_id(identity["secret"], source_hash) if identity else None
-            db.execute("INSERT INTO sources(hash,public_id,byte_size,metadata) VALUES(?,?,?,?) "
-                       "ON CONFLICT(hash) DO UPDATE SET byte_size=excluded.byte_size, metadata=excluded.metadata",
-                       (source_hash, token, byte_size, canonical(metadata)))
+            db.execute(
+                "INSERT INTO sources(hash,public_id,byte_size,metadata) VALUES(?,?,?,?) "
+                "ON CONFLICT(hash) DO UPDATE SET byte_size=excluded.byte_size, metadata=excluded.metadata",
+                (source_hash, token, byte_size, canonical(metadata)),
+            )
             if master_hash is not None:
-                db.execute("INSERT INTO display_sources(master_hash,max_size,source_hash) VALUES(?,?,?) "
-                           "ON CONFLICT(master_hash,max_size) DO UPDATE SET source_hash=excluded.source_hash",
-                           (master_hash, display_size, source_hash))
+                db.execute(
+                    "INSERT INTO display_sources(master_hash,max_size,source_hash) VALUES(?,?,?) "
+                    "ON CONFLICT(master_hash,max_size) DO UPDATE SET source_hash=excluded.source_hash",
+                    (master_hash, display_size, source_hash),
+                )
 
     def commit(self, snapshot, revision, *, prune=False):
         validate_snapshot(snapshot)
@@ -197,54 +211,98 @@ class Repository:
             if plan["unchanged"]:
                 return dict(plan, revision=revision)
             for row in db.execute("SELECT hash FROM sources WHERE public_id IS NULL").fetchall():
-                db.execute("UPDATE sources SET public_id=? WHERE hash=?",
-                           (public_id(snapshot["identity"]["secret"], row[0]), row[0]))
+                db.execute(
+                    "UPDATE sources SET public_id=? WHERE hash=?",
+                    (public_id(snapshot["identity"]["secret"], row[0]), row[0]),
+                )
             db.execute("CREATE TEMP TABLE incoming_nodes(path TEXT PRIMARY KEY)")
             db.executemany("INSERT INTO incoming_nodes VALUES(?)", [(n["path"],) for n in snapshot["nodes"]])
             db.execute("CREATE TEMP TABLE incoming_media(album TEXT,filename TEXT,PRIMARY KEY(album,filename))")
-            db.executemany("INSERT INTO incoming_media VALUES(?,?)", [(m["album"], m["filename"]) for m in snapshot["media"]])
-            db.execute("DELETE FROM media WHERE NOT EXISTS(SELECT 1 FROM incoming_media i WHERE i.album=media.album AND i.filename=media.filename)")
+            db.executemany(
+                "INSERT INTO incoming_media VALUES(?,?)", [(m["album"], m["filename"]) for m in snapshot["media"]]
+            )
+            db.execute(
+                "DELETE FROM media WHERE NOT EXISTS(SELECT 1 FROM incoming_media i WHERE i.album=media.album AND i.filename=media.filename)"
+            )
             db.execute("DELETE FROM nodes WHERE path NOT IN (SELECT path FROM incoming_nodes)")
             db.execute("DELETE FROM aliases")
             db.execute("DELETE FROM access_keys")
-            db.executemany("INSERT INTO access_keys VALUES(?,?,?)", [(k["label"], k["token_hash"], k.get("expires_at")) for k in snapshot["access"]])
+            db.executemany(
+                "INSERT INTO access_keys VALUES(?,?,?)",
+                [(k["label"], k["token_hash"], k.get("expires_at")) for k in snapshot["access"]],
+            )
             node_map = {n["path"]: n for n in snapshot["nodes"]}
             for node in snapshot["nodes"]:
-                db.execute("""INSERT INTO nodes(path,parent,kind,title,description,tags,acl,enabled,sort_order,
+                db.execute(
+                    """INSERT INTO nodes(path,parent,kind,title,description,tags,acl,enabled,sort_order,
                                                 cover,manifest_hash,grid) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)
                     ON CONFLICT(path) DO UPDATE SET parent=excluded.parent,kind=excluded.kind,title=excluded.title,
                     description=excluded.description,tags=excluded.tags,acl=excluded.acl,enabled=excluded.enabled,
                     sort_order=excluded.sort_order,cover=excluded.cover,manifest_hash=excluded.manifest_hash,
                     grid=excluded.grid""",
-                           (node["path"], node["parent"], node["kind"], canonical(node["title"]), canonical(node["description"]),
-                            canonical(node["tags"]), canonical(node["acl"]), node["enabled"], node["sort_order"],
-                            node["title_photo"], node["manifest_hash"], canonical(node.get("grid", {}))))
+                    (
+                        node["path"],
+                        node["parent"],
+                        node["kind"],
+                        canonical(node["title"]),
+                        canonical(node["description"]),
+                        canonical(node["tags"]),
+                        canonical(node["acl"]),
+                        node["enabled"],
+                        node["sort_order"],
+                        node["title_photo"],
+                        node["manifest_hash"],
+                        canonical(node.get("grid", {})),
+                    ),
+                )
                 db.executemany("INSERT INTO aliases VALUES(?,?)", [(a, node["path"]) for a in node["aliases"]])
             metadata = {r[0]: json.loads(r[1]) for r in db.execute("SELECT hash,metadata FROM sources")}
             for item in snapshot["media"]:
-                search = " ".join((all_text(item["title"]), all_text(item["caption"]), " ".join(item["tags"]),
-                                   all_text(node_map[item["album"]]["title"]), item["filename"],
-                                   metadata[item["source_hash"]].get("camera", ""), metadata[item["source_hash"]].get("lens", "")))
-                db.execute("""INSERT INTO media(album,filename,source_hash,mtime,title,caption,tags,search_text)
+                search = " ".join(
+                    (
+                        all_text(item["title"]),
+                        all_text(item["caption"]),
+                        " ".join(item["tags"]),
+                        all_text(node_map[item["album"]]["title"]),
+                        item["filename"],
+                        metadata[item["source_hash"]].get("camera", ""),
+                        metadata[item["source_hash"]].get("lens", ""),
+                    )
+                )
+                db.execute(
+                    """INSERT INTO media(album,filename,source_hash,mtime,title,caption,tags,search_text)
                     VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(album,filename) DO UPDATE SET
                     source_hash=excluded.source_hash,mtime=excluded.mtime,title=excluded.title,
                     caption=excluded.caption,tags=excluded.tags,search_text=excluded.search_text""",
-                           (item["album"], item["filename"], item["source_hash"], item["mtime"],
-                            canonical(item["title"]), canonical(item["caption"]), canonical(item["tags"]), search))
-            db.execute("UPDATE state SET revision=revision+1,snapshot_hash=?,identity=?,site=?,synced_at=? WHERE id=1",
-                       (digest(snapshot), canonical(snapshot["identity"]), canonical(snapshot["site"]), time.time()))
+                    (
+                        item["album"],
+                        item["filename"],
+                        item["source_hash"],
+                        item["mtime"],
+                        canonical(item["title"]),
+                        canonical(item["caption"]),
+                        canonical(item["tags"]),
+                        search,
+                    ),
+                )
+            db.execute(
+                "UPDATE state SET revision=revision+1,snapshot_hash=?,identity=?,site=?,synced_at=? WHERE id=1",
+                (digest(snapshot), canonical(snapshot["identity"]), canonical(snapshot["site"]), time.time()),
+            )
             return dict(plan, revision=revision + 1, unchanged=False)
 
     def active_keys(self, hashes):
         if not hashes:
             return {}
         with self.connect() as db:
-            return dict(db.execute(
-                """SELECT token_hash, label FROM access_keys
+            return dict(
+                db.execute(
+                    """SELECT token_hash, label FROM access_keys
                    WHERE token_hash IN (SELECT value FROM json_each(?))
                    AND (expires_at IS NULL OR expires_at > ?)""",
-                (canonical(hashes), time.time()),
-            ))
+                    (canonical(hashes), time.time()),
+                )
+            )
 
     def backup(self, target):
         target = Path(target)

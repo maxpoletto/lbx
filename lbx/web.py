@@ -57,9 +57,7 @@ def lookup_node(db, path):
     node = db.execute("SELECT * FROM nodes WHERE path=?", (path,)).fetchone()
     if node:
         return node
-    return db.execute(
-        "SELECT n.* FROM aliases a JOIN nodes n ON n.path=a.path WHERE a.alias=?", (path,)
-    ).fetchone()
+    return db.execute("SELECT n.* FROM aliases a JOIN nodes n ON n.path=a.path WHERE a.alias=?", (path,)).fetchone()
 
 
 def create_app(data_dir=None, api_key=None, storage=None):
@@ -67,9 +65,14 @@ def create_app(data_dir=None, api_key=None, storage=None):
     api_key = api_key if api_key is not None else os.getenv("LBX_API_KEY", "")
     repository = Repository(data_dir, storage or storage_from_environment(data_dir))
     app = Flask(__name__, static_url_path="/_/static")
-    app.config.update(SECRET_KEY=repository.state()["session_secret"], MAX_CONTENT_LENGTH=MAX_UPLOAD_BYTES,
-                      SESSION_COOKIE_NAME="lbx_viewer", SESSION_COOKIE_HTTPONLY=True,
-                      SESSION_COOKIE_SAMESITE="Lax", PERMANENT_SESSION_LIFETIME=timedelta(days=30))
+    app.config.update(
+        SECRET_KEY=repository.state()["session_secret"],
+        MAX_CONTENT_LENGTH=MAX_UPLOAD_BYTES,
+        SESSION_COOKIE_NAME="lbx_viewer",
+        SESSION_COOKIE_HTTPONLY=True,
+        SESSION_COOKIE_SAMESITE="Lax",
+        PERMANENT_SESSION_LIFETIME=timedelta(days=30),
+    )
     app.extensions["lbx"] = repository
     app.session_interface = ViewerSession()
     hops = int(os.getenv("LBX_PROXY_HOPS", "0"))
@@ -86,6 +89,7 @@ def create_app(data_dir=None, api_key=None, storage=None):
             if not api_key or not secrets.compare_digest(supplied.encode(), ("Bearer " + api_key).encode()):
                 return jsonify(error="Owner authentication required"), 401
             return function(*args, **kwargs)
+
         return authenticated
 
     def remember_keys(tokens):
@@ -112,11 +116,15 @@ def create_app(data_dir=None, api_key=None, storage=None):
 
     @app.after_request
     def headers(response):
-        response.headers.update({
-            "X-Robots-Tag": "noindex, nofollow", "Referrer-Policy": "no-referrer",
-            "X-Content-Type-Options": "nosniff", "X-Frame-Options": "DENY",
-            "Content-Security-Policy": "default-src 'self'; img-src 'self' data:; script-src 'self'; style-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'",
-        })
+        response.headers.update(
+            {
+                "X-Robots-Tag": "noindex, nofollow",
+                "Referrer-Policy": "no-referrer",
+                "X-Content-Type-Options": "nosniff",
+                "X-Frame-Options": "DENY",
+                "Content-Security-Policy": "default-src 'self'; img-src 'self' data:; script-src 'self'; style-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'",
+            }
+        )
         if not request.path.startswith("/_/static/"):
             response.headers["Cache-Control"] = "private, no-store"
             response.vary.add("Cookie")
@@ -139,9 +147,16 @@ def create_app(data_dir=None, api_key=None, storage=None):
             albums = db.execute("SELECT count(*) FROM nodes WHERE kind='album'").fetchone()[0]
             photos = db.execute("SELECT count(*) FROM media").fetchone()[0]
             sources = db.execute("SELECT count(*),coalesce(sum(byte_size),0) FROM sources").fetchone()
-        return jsonify(revision=state["revision"], synced_at=state["synced_at"], albums=albums,
-                       upload_mode=site.get("upload_mode", "original"), max_size=site.get("max_size", 0),
-                       photos=photos, sources=sources[0], source_bytes=sources[1])
+        return jsonify(
+            revision=state["revision"],
+            synced_at=state["synced_at"],
+            albums=albums,
+            upload_mode=site.get("upload_mode", "original"),
+            max_size=site.get("max_size", 0),
+            photos=photos,
+            sources=sources[0],
+            source_bytes=sources[1],
+        )
 
     @app.post("/_/api/v1/sync/negotiate")
     @owner
@@ -156,8 +171,13 @@ def create_app(data_dir=None, api_key=None, storage=None):
             while chunk := request.stream.read(1024 * 1024):
                 total += len(chunk)
                 stream.write(chunk)
-            repository.upload(source_hash, stream, total, master_hash=request.args.get("master"),
-                              display_size=request.args.get("max_size", type=int))
+            repository.upload(
+                source_hash,
+                stream,
+                total,
+                master_hash=request.args.get("master"),
+                display_size=request.args.get("max_size", type=int),
+            )
         return jsonify(stored=source_hash), 201
 
     @app.post("/_/api/v1/sync/commit")
@@ -184,13 +204,17 @@ def create_app(data_dir=None, api_key=None, storage=None):
     @app.get("/_/m/<token>")
     def media_bytes(token):
         with repository.connect() as db:
-            source = db.execute(f"""SELECT s.* FROM sources s JOIN media m ON m.source_hash=s.hash
+            source = db.execute(
+                f"""SELECT s.* FROM sources s JOIN media m ON m.source_hash=s.hash
                     JOIN nodes n ON n.path=m.album WHERE s.public_id=? AND {allowed_sql()} LIMIT 1""",
-                                (token, canonical(g.labels))).fetchone()
+                (token, canonical(g.labels)),
+            ).fetchone()
         if not source:
             abort(404)
         size = request.args.get("size", "large")
-        fmt = request.args.get("fmt") or ("webp" if request.accept_mimetypes["image/webp"] > request.accept_mimetypes["image/jpeg"] else "jpeg")
+        fmt = request.args.get("fmt") or (
+            "webp" if request.accept_mimetypes["image/webp"] > request.accept_mimetypes["image/jpeg"] else "jpeg"
+        )
         if size not in SIZES or fmt not in ("jpeg", "webp"):
             abort(400, "Unknown image size or format")
         state = repository.state()
@@ -198,9 +222,12 @@ def create_app(data_dir=None, api_key=None, storage=None):
         key = variant(repository.storage, source["hash"], size=size, fmt=fmt, cap=cap)
         with repository.storage.open(key) as stream:
             payload = io.BytesIO(stream.read())
-        response = send_file(payload, mimetype="image/webp" if fmt == "webp" else "image/jpeg",
-                             as_attachment=request.args.get("download") == "1",
-                             download_name=f"{token}.{fmt if fmt == 'webp' else 'jpg'}")
+        response = send_file(
+            payload,
+            mimetype="image/webp" if fmt == "webp" else "image/jpeg",
+            as_attachment=request.args.get("download") == "1",
+            download_name=f"{token}.{fmt if fmt == 'webp' else 'jpg'}",
+        )
         response.vary.add("Accept")
         return response
 
@@ -239,9 +266,12 @@ def create_app(data_dir=None, api_key=None, storage=None):
         # matching photo for each tag, even when an album shares several tags.
         counts, first, covers, used = {}, {}, {}, set()
         with repository.connect() as db:
-            rows = db.execute(f"""SELECT m.tags,s.public_id FROM media m
+            rows = db.execute(
+                f"""SELECT m.tags,s.public_id FROM media m
                 JOIN nodes n ON n.path=m.album JOIN sources s ON s.hash=m.source_hash
-                WHERE m.tags<>'[]' AND {allowed_sql()} ORDER BY m.album,m.filename""", (labels,))
+                WHERE m.tags<>'[]' AND {allowed_sql()} ORDER BY m.album,m.filename""",
+                (labels,),
+            )
             for tags, photo in rows:
                 for name in json.loads(tags):
                     counts[name] = counts.get(name, 0) + 1
@@ -249,15 +279,21 @@ def create_app(data_dir=None, api_key=None, storage=None):
                     if name not in covers and photo not in used:
                         covers[name] = photo
                         used.add(photo)
-        return {name: {"title": name, "count": counts[name],
-                       "cover_url": "/_/m/" + covers.get(name, first[name]) + "?size=small"}
-                for name in sorted(counts, key=str.casefold)}
+        return {
+            name: {
+                "title": name,
+                "count": counts[name],
+                "cover_url": "/_/m/" + covers.get(name, first[name]) + "?size=small",
+            }
+            for name in sorted(counts, key=str.casefold)
+        }
 
     def visible_collections(db):
         # Walk up from accessible albums. UNION visits each parent once, even
         # when many albums share it. An empty but enabled album still counts.
         labels = canonical(g.labels)
-        rows = db.execute(f"""
+        rows = db.execute(
+            f"""
             WITH RECURSIVE visible(path, parent) AS (
                 SELECT n.path, n.parent FROM nodes n WHERE n.kind='album' AND {allowed_sql()}
                 UNION
@@ -266,7 +302,9 @@ def create_app(data_dir=None, api_key=None, storage=None):
             )
             SELECT n.* FROM nodes n JOIN visible v ON n.path=v.path
             WHERE n.kind='folder' AND n.path<>'' ORDER BY n.path
-        """, (labels, labels))
+        """,
+            (labels, labels),
+        )
         return {row["path"]: row for row in rows}
 
     def common(db, collections):
@@ -276,16 +314,26 @@ def create_app(data_dir=None, api_key=None, storage=None):
         folders = collections.values()
         tags = tag_index(state["revision"], labels)
         featured = [tags[name] for name in site.get("featured_tags", tags) if name in tags]
-        counts = db.execute(f"SELECT count(*) FROM media m JOIN nodes n ON n.path=m.album WHERE {allowed_sql()}",
-                            (labels,)).fetchone()[0]
+        counts = db.execute(
+            f"SELECT count(*) FROM media m JOIN nodes n ON n.path=m.album WHERE {allowed_sql()}", (labels,)
+        ).fetchone()[0]
         session.setdefault("csrf", secrets.token_hex(16))
         # The menus feature top-level folders and curated tags. Search also
         # suggests nested collections and tags that aren't featured.
-        suggestions = {"collections": [[text_value(json.loads(n["title"]), g.lang), content_url(n["path"])]
-                                       for n in folders], "tags": list(tags)}
-        return {"site": site, "navigation": [node_dict(n) for n in folders if not n["parent"]],
-                "featured": featured, "suggestions": suggestions, "photo_count": counts,
-                "has_keys": bool(session.get("keys")), "csrf": session["csrf"], "language": g.lang}
+        suggestions = {
+            "collections": [[text_value(json.loads(n["title"]), g.lang), content_url(n["path"])] for n in folders],
+            "tags": list(tags),
+        }
+        return {
+            "site": site,
+            "navigation": [node_dict(n) for n in folders if not n["parent"]],
+            "featured": featured,
+            "suggestions": suggestions,
+            "photo_count": counts,
+            "has_keys": bool(session.get("keys")),
+            "csrf": session["csrf"],
+            "language": g.lang,
+        }
 
     def cards(db, nodes):
         result = []
@@ -297,9 +345,11 @@ def create_app(data_dir=None, api_key=None, storage=None):
             else:
                 condition = f"m.album IN (SELECT n.path FROM nodes n WHERE substr(n.path,1,?)=? AND {allowed_sql()})"
                 params = (len(node["path"]) + 1, node["path"] + "/", canonical(g.labels))
-            matched = db.execute(f"""SELECT s.public_id FROM media m JOIN sources s ON s.hash=m.source_hash
+            matched = db.execute(
+                f"""SELECT s.public_id FROM media m JOIN sources s ON s.hash=m.source_hash
                 WHERE {condition} ORDER BY (m.filename=?) DESC,m.album,m.filename LIMIT 1""",
-                                 (*params, node["cover"] or "")).fetchone()
+                (*params, node["cover"] or ""),
+            ).fetchone()
             node["count"] = db.execute(f"SELECT count(*) FROM media m WHERE {condition}", params).fetchone()[0]
             node["cover_url"] = "/_/m/" + matched["public_id"] + "?size=small" if matched else None
             result.append(node)
@@ -315,19 +365,32 @@ def create_app(data_dir=None, api_key=None, storage=None):
         totals = {"collections": len(context["navigation"]), "tags": len(context["featured"])}
         blocks = {}
         if not section or section == "collections":
-            blocks["collections"] = cards(db, context["navigation"][start:start + limit])
+            blocks["collections"] = cards(db, context["navigation"][start : start + limit])
         if not section or section == "tags":
-            blocks["tags"] = context["featured"][start:start + limit]
+            blocks["tags"] = context["featured"][start : start + limit]
         if not section or section == "albums":
             albums = f"FROM nodes n WHERE n.kind='album' AND {allowed_sql()}"
             totals["albums"] = db.execute("SELECT count(*) " + albums, (labels,)).fetchone()[0]
-            recent = db.execute(f"""SELECT n.* {albums}
+            recent = db.execute(
+                f"""SELECT n.* {albums}
                 ORDER BY coalesce((SELECT max(m.mtime) FROM media m WHERE m.album=n.path),0) DESC,n.path
-                LIMIT ? OFFSET ?""", (labels, limit, start)).fetchall()
+                LIMIT ? OFFSET ?""",
+                (labels, limit, start),
+            ).fetchall()
             blocks["albums"] = cards(db, map(node_dict, recent))
         pages = max(1, (totals.get(section, 0) + limit - 1) // limit)
-        return render_template("gallery.html", **context, view="home", node=root, section=section,
-                               blocks=blocks, totals=totals, headings=SECTIONS, page=page, pages=pages)
+        return render_template(
+            "gallery.html",
+            **context,
+            view="home",
+            node=root,
+            section=section,
+            blocks=blocks,
+            totals=totals,
+            headings=SECTIONS,
+            page=page,
+            pages=pages,
+        )
 
     @app.get("/_/search")
     def search():
@@ -346,17 +409,39 @@ def create_app(data_dir=None, api_key=None, storage=None):
                 params.append(tag)
             if not words and not tag:
                 predicates.append("0")
-            query = " FROM media m JOIN sources s ON s.hash=m.source_hash JOIN nodes n ON n.path=m.album WHERE " + " AND ".join(predicates)
+            query = (
+                " FROM media m JOIN sources s ON s.hash=m.source_hash JOIN nodes n ON n.path=m.album WHERE "
+                + " AND ".join(predicates)
+            )
             total = db.execute("SELECT count(*)" + query, params).fetchone()[0]
-            rows = db.execute("SELECT m.*,s.public_id,s.metadata" + query + " ORDER BY m.album,m.filename LIMIT ? OFFSET ?",
-                              (*params, PAGE_SIZE, (page - 1) * PAGE_SIZE)).fetchall()
-            album_rows = db.execute(f"SELECT n.* FROM nodes n WHERE n.kind='album' AND {allowed_sql()} "
-                                    "AND ?<>'' AND instr(lower(n.title),lower(?))>0 ORDER BY n.path LIMIT 24",
-                                    (canonical(g.labels), q, q)).fetchall()
-            return render_template("gallery.html", **context, view="search", node=None, grid=GRID_DEFAULTS, breadcrumbs=[],
-                                   albums=cards(db, map(node_dict, album_rows)), folders=[], photos=photo_page(rows, page),
-                                   total=total, page=page, pages=max(1, (total + PAGE_SIZE - 1) // PAGE_SIZE),
-                                   query=q, tag=tag, selected="", base_url="/_/search", sort="name")
+            rows = db.execute(
+                "SELECT m.*,s.public_id,s.metadata" + query + " ORDER BY m.album,m.filename LIMIT ? OFFSET ?",
+                (*params, PAGE_SIZE, (page - 1) * PAGE_SIZE),
+            ).fetchall()
+            album_rows = db.execute(
+                f"SELECT n.* FROM nodes n WHERE n.kind='album' AND {allowed_sql()} "
+                "AND ?<>'' AND instr(lower(n.title),lower(?))>0 ORDER BY n.path LIMIT 24",
+                (canonical(g.labels), q, q),
+            ).fetchall()
+            return render_template(
+                "gallery.html",
+                **context,
+                view="search",
+                node=None,
+                grid=GRID_DEFAULTS,
+                breadcrumbs=[],
+                albums=cards(db, map(node_dict, album_rows)),
+                folders=[],
+                photos=photo_page(rows, page),
+                total=total,
+                page=page,
+                pages=max(1, (total + PAGE_SIZE - 1) // PAGE_SIZE),
+                query=q,
+                tag=tag,
+                selected="",
+                base_url="/_/search",
+                sort="name",
+            )
 
     @app.get("/", defaults={"path": ""})
     @app.get("/<path:path>")
@@ -375,7 +460,9 @@ def create_app(data_dir=None, api_key=None, storage=None):
                 node = lookup_node(db, parent)
                 if not node or node["kind"] != "album":
                     abort(404)
-                if not db.execute("SELECT 1 FROM media WHERE album=? AND filename=?", (node["path"], selected)).fetchone():
+                if not db.execute(
+                    "SELECT 1 FROM media WHERE album=? AND filename=?", (node["path"], selected)
+                ).fetchone():
                     abort(404)
             if not node["enabled"]:
                 abort(404)
@@ -401,18 +488,27 @@ def create_app(data_dir=None, api_key=None, storage=None):
             if sort not in SORTS:
                 sort = node["sort_order"]
             direction = "DESC" if sort.endswith(":rev") else "ASC"
-            field = {"name": "m.filename COLLATE NOCASE", "mtime": "m.mtime", "taken": "coalesce(json_extract(s.metadata,'$.taken'),strftime('%Y-%m-%dT%H:%M:%S',m.mtime,'unixepoch'))"}[sort.split(":")[0]]
+            field = {
+                "name": "m.filename COLLATE NOCASE",
+                "mtime": "m.mtime",
+                "taken": "coalesce(json_extract(s.metadata,'$.taken'),strftime('%Y-%m-%dT%H:%M:%S',m.mtime,'unixepoch'))",
+            }[sort.split(":")[0]]
             order = f"{field} {direction},m.filename {direction}"
             photos, albums, folders, total = [], [], [], 0
             if node["kind"] == "album":
                 total = db.execute("SELECT count(*) FROM media WHERE album=?", (node["path"],)).fetchone()[0]
                 if selected:
-                    position = db.execute(f"""SELECT position FROM (SELECT m.filename,row_number() OVER(ORDER BY {order}) AS position
+                    position = db.execute(
+                        f"""SELECT position FROM (SELECT m.filename,row_number() OVER(ORDER BY {order}) AS position
                         FROM media m JOIN sources s ON s.hash=m.source_hash WHERE m.album=?) WHERE filename=?""",
-                                          (node["path"], selected)).fetchone()[0]
+                        (node["path"], selected),
+                    ).fetchone()[0]
                     page = (position - 1) // PAGE_SIZE + 1
-                rows = db.execute(f"SELECT m.*,s.public_id,s.metadata FROM media m JOIN sources s ON s.hash=m.source_hash "
-                                  f"WHERE m.album=? ORDER BY {order} LIMIT ? OFFSET ?", (node["path"], PAGE_SIZE, (page - 1) * PAGE_SIZE)).fetchall()
+                rows = db.execute(
+                    f"SELECT m.*,s.public_id,s.metadata FROM media m JOIN sources s ON s.hash=m.source_hash "
+                    f"WHERE m.album=? ORDER BY {order} LIMIT ? OFFSET ?",
+                    (node["path"], PAGE_SIZE, (page - 1) * PAGE_SIZE),
+                ).fetchall()
                 photos = photo_page(rows, page)
                 view = "album"
             else:
@@ -420,16 +516,33 @@ def create_app(data_dir=None, api_key=None, storage=None):
                     AND (n.kind='album' OR n.path IN (SELECT value FROM json_each(?)))"""
                 params = (path, canonical(g.labels), canonical(list(collections)))
                 total = db.execute("SELECT count(*) " + children, params).fetchone()[0]
-                rows = db.execute("SELECT n.* " + children + " ORDER BY n.kind DESC,n.path LIMIT ? OFFSET ?",
-                                  (*params, CARD_PAGE_SIZE, (page - 1) * CARD_PAGE_SIZE)).fetchall()
+                rows = db.execute(
+                    "SELECT n.* " + children + " ORDER BY n.kind DESC,n.path LIMIT ? OFFSET ?",
+                    (*params, CARD_PAGE_SIZE, (page - 1) * CARD_PAGE_SIZE),
+                ).fetchall()
                 folders = cards(db, [node_dict(r) for r in rows if r["kind"] == "folder"])
                 albums = cards(db, [node_dict(r) for r in rows if r["kind"] == "album"])
                 view = "folder"
             limit = PAGE_SIZE if view == "album" else CARD_PAGE_SIZE
-            return render_template("gallery.html", **context, view=view, node=current, grid=current["grid"],
-                                   breadcrumbs=list(reversed(crumbs)), folders=folders, albums=albums, photos=photos,
-                                   total=total, page=page, pages=max(1, (total + limit - 1) // limit),
-                                   query="", tag="", selected=selected, base_url=current["url"], sort=sort)
+            return render_template(
+                "gallery.html",
+                **context,
+                view=view,
+                node=current,
+                grid=current["grid"],
+                breadcrumbs=list(reversed(crumbs)),
+                folders=folders,
+                albums=albums,
+                photos=photos,
+                total=total,
+                page=page,
+                pages=max(1, (total + limit - 1) // limit),
+                query="",
+                tag="",
+                selected=selected,
+                base_url=current["url"],
+                sort=sort,
+            )
 
     @app.errorhandler(HTTPException)
     @app.errorhandler(LBXError)
@@ -438,8 +551,12 @@ def create_app(data_dir=None, api_key=None, storage=None):
         message = str(exc) if isinstance(exc, LBXError) else exc.description
         if request.path.startswith("/_/api/"):
             return jsonify(error=message), code
-        return render_template("error.html", code=code, message=message,
-                               site=json.loads(repository.state()["site"]) or {"name": "LBX"},
-                               next_path=unlock_target() if request.endpoint == "unlock" else viewer_url()), code
+        return render_template(
+            "error.html",
+            code=code,
+            message=message,
+            site=json.loads(repository.state()["site"]) or {"name": "LBX"},
+            next_path=unlock_target() if request.endpoint == "unlock" else viewer_url(),
+        ), code
 
     return app

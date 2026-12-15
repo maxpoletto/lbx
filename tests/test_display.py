@@ -19,8 +19,15 @@ def sample_master(path):
     exif[274] = 6
     exif[272] = "Mountain camera"
     exif[270] = "Tödi and Gross Düssi."
-    exif[0x8769] = {36867: "2025:07:04 12:34:56", 34855: 200, 42036: "Wide",
-                   33434: 0.005, 33437: 5.6, 37386: 35.0, 37500: b"private maker notes"}
+    exif[0x8769] = {
+        36867: "2025:07:04 12:34:56",
+        34855: 200,
+        42036: "Wide",
+        33434: 0.005,
+        33437: 5.6,
+        37386: 35.0,
+        37500: b"private maker notes",
+    }
     exif[0x8825] = {1: "N", 2: (42, 30, 0)}
     Image.new("RGB", (1200, 800), "navy").save(path, exif=exif, comment=b"private comment")
 
@@ -31,8 +38,15 @@ def test_display_copy_normalizes_pixels_and_keeps_only_gallery_exif(tmp_path):
     before = path.read_bytes()
     payload = display_copy(path, 480)
     assert inspect_image(io.BytesIO(payload)) == {
-        "width": 320, "height": 480, "camera": "Mountain camera", "lens": "Wide", "taken": "2025-07-04T12:34:56",
-        "iso": "200", "aperture": 5.6, "exposure": 0.005, "focal_length": 35.0,
+        "width": 320,
+        "height": 480,
+        "camera": "Mountain camera",
+        "lens": "Wide",
+        "taken": "2025-07-04T12:34:56",
+        "iso": "200",
+        "aperture": 5.6,
+        "exposure": 0.005,
+        "focal_length": 35.0,
     }
     with Image.open(io.BytesIO(payload)) as im:
         assert im.format == "JPEG"
@@ -119,8 +133,9 @@ def test_client_display_sync_and_retry(library, tmp_path, monkeypatch, capsys):
     assert f"({sum(map(len, uploads)):,} bytes)" in preview
     assert path.read_bytes() == before
     with repo.connect() as db:
-        record = db.execute("SELECT m.caption,s.* FROM media m JOIN sources s ON s.hash=m.source_hash "
-                            "WHERE m.filename='mountain.jpg'").fetchone()
+        record = db.execute(
+            "SELECT m.caption,s.* FROM media m JOIN sources s ON s.hash=m.source_hash WHERE m.filename='mountain.jpg'"
+        ).fetchone()
     metadata = json.loads(record["metadata"])
     assert metadata["width"] == 200 and metadata["height"] == 300
     assert metadata["camera"] == "Mountain camera"

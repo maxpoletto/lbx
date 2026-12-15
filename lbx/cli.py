@@ -28,8 +28,11 @@ def initialize(root, *, name="My photographs", author="", credentials=None):
     if path.is_relative_to(root):
         raise LBXError("Keep owner credentials outside the master library")
     identity_path = root / ".lbx/identity.json"
-    existing = [(label, location) for label, location in
-                (("Library identity", identity_path), ("Owner credentials", path)) if location.exists()]
+    existing = [
+        (label, location)
+        for label, location in (("Library identity", identity_path), ("Owner credentials", path))
+        if location.exists()
+    ]
     if existing:
         details = "\n".join(f"  {label}: {location}" for label, location in existing)
         raise LBXError(f"Cannot initialize; these files already exist:\n{details}\nNo files were overwritten.")
@@ -42,12 +45,30 @@ def initialize(root, *, name="My photographs", author="", credentials=None):
         except LBXError as exc:
             raise LBXError(f"{manifest_path}: {exc}") from exc
     identity = new_identity()
-    write_json(path, {"site_id": identity["site_id"], "api_key": secrets.token_urlsafe(32),
-                      "server": f"http://127.0.0.1:{DEFAULT_PORT}", "access": {}}, private=True)
+    write_json(
+        path,
+        {
+            "site_id": identity["site_id"],
+            "api_key": secrets.token_urlsafe(32),
+            "server": f"http://127.0.0.1:{DEFAULT_PORT}",
+            "access": {},
+        },
+        private=True,
+    )
     write_json(identity_path, identity, private=True)
     if not has_manifest:
-        write_json(manifest_path, {"version": "1", "name": name, "author": author,
-                   "title": name, "max_size": DEFAULT_MAX_SIZE, "sort_order": "taken", "filter": ["include:*"]})
+        write_json(
+            manifest_path,
+            {
+                "version": "1",
+                "name": name,
+                "author": author,
+                "title": name,
+                "max_size": DEFAULT_MAX_SIZE,
+                "sort_order": "taken",
+                "filter": ["include:*"],
+            },
+        )
     return path
 
 
@@ -65,9 +86,15 @@ class Client:
 
     def request(self, method, endpoint, value=None, *, raw=None):
         body = raw if raw is not None else canonical(value).encode() if value is not None else None
-        request = Request(self.server + "/_/api/v1/" + endpoint, data=body, method=method,
-                          headers={"Authorization": "Bearer " + self.api_key,
-                                   "Content-Type": "application/octet-stream" if raw is not None else "application/json"})
+        request = Request(
+            self.server + "/_/api/v1/" + endpoint,
+            data=body,
+            method=method,
+            headers={
+                "Authorization": "Bearer " + self.api_key,
+                "Content-Type": "application/octet-stream" if raw is not None else "application/json",
+            },
+        )
         try:
             with urlopen(request, timeout=180) as response:
                 result = json.load(response)
@@ -87,9 +114,11 @@ class Client:
 
 
 def client_for(args, credentials):
-    return Client(args.server or os.getenv("LBX_SERVER") or credentials["server"],
-                  os.getenv("LBX_API_KEY") or credentials["api_key"],
-                  allow_http=getattr(args, "allow_insecure_http", False))
+    return Client(
+        args.server or os.getenv("LBX_SERVER") or credentials["server"],
+        os.getenv("LBX_API_KEY") or credentials["api_key"],
+        allow_http=getattr(args, "allow_insecure_http", False),
+    )
 
 
 def sync_library(args):
@@ -136,8 +165,9 @@ def put_source(client, master, photo, display_size):
 
 def _sync_library(args, progress):
     credentials = owner_credentials(args)
-    snapshot, files, warnings = scan(args.root, credentials, rehash=args.rehash, cache=not args.dry_run,
-                                     progress=progress)
+    snapshot, files, warnings = scan(
+        args.root, credentials, rehash=args.rehash, cache=not args.dry_run, progress=progress
+    )
     if warnings:
         progress.clear()
         if args.verbose or args.dry_run:
@@ -145,7 +175,10 @@ def _sync_library(args, progress):
                 print(f"Warning: {warning}", file=sys.stderr)
         else:
             count = len(warnings)
-            print(f"{count} warning{'s' if count != 1 else ''}. Use sync --verbose or doctor for details.", file=sys.stderr)
+            print(
+                f"{count} warning{'s' if count != 1 else ''}. Use sync --verbose or doctor for details.",
+                file=sys.stderr,
+            )
     client = client_for(args, credentials)
     progress.message("Checking server inventory...")
     plan = client.request("POST", "sync/negotiate", snapshot)
@@ -155,15 +188,19 @@ def _sync_library(args, progress):
         raise LBXError("The server does not support display uploads. Upgrade it before syncing.")
     if plan.get("mode_changed"):
         progress.clear()
-        print(f"Switching to {plan['upload_mode']} uploads. Previous uploads stay on the server even with --prune.",
-              file=sys.stderr)
+        print(
+            f"Switching to {plan['upload_mode']} uploads. Previous uploads stay on the server even with --prune.",
+            file=sys.stderr,
+        )
     removals = plan["remove"] or plan["remove_nodes"]
     uploads = [(h, files[h]) for h in plan["missing"]]
     total_bytes = upload_size(uploads, bound, args.dry_run, progress)
     if args.verbose or args.dry_run or removals:
         progress.clear()
         print(f"{plan['albums']} albums · {plan['photos']} photographs · {len(plan['missing'])} source uploads")
-        print(f"+{plan['add']} new · {plan['update']} changed files · -{plan['remove']} photographs / -{plan['remove_nodes']} directories")
+        print(
+            f"+{plan['add']} new · {plan['update']} changed files · -{plan['remove']} photographs / -{plan['remove_nodes']} directories"
+        )
         if display:
             print(f"Display uploads: JPEG, longest edge up to {bound} px. Full originals stay local.")
         if total_bytes is not None:
@@ -184,19 +221,23 @@ def _sync_library(args, progress):
         if args.verbose:
             progress.clear()
             print(f"Uploading {photo}", file=sys.stderr)
-        progress(ProgressEvent("Uploading", index, len(uploads), sent_bytes, total_bytes,
-                               detail="" if args.verbose else photo.name))
+        progress(
+            ProgressEvent(
+                "Uploading", index, len(uploads), sent_bytes, total_bytes, detail="" if args.verbose else photo.name
+            )
+        )
         try:
             sent_bytes += put_source(client, master, photo, bound)
         except (LBXError, OSError) as exc:
             raise LBXError(f"{photo}: upload failed: {exc}") from exc
     if uploads:
-        progress(ProgressEvent("Uploading", len(uploads), len(uploads), sent_bytes, total_bytes,
-                               finished=True))
+        progress(ProgressEvent("Uploading", len(uploads), len(uploads), sent_bytes, total_bytes, finished=True))
         if display and args.verbose:
             print(f"Uploaded display JPEGs: {byte_size(sent_bytes)} ({sent_bytes:,} bytes)")
     progress.message("Publishing metadata...")
-    result = client.request("POST", "sync/commit", {"snapshot": snapshot, "revision": plan["revision"], "prune": args.prune})
+    result = client.request(
+        "POST", "sync/commit", {"snapshot": snapshot, "revision": plan["revision"], "prune": args.prune}
+    )
     return f"Synced. Server revision {result['revision']}."
 
 
@@ -238,6 +279,7 @@ def doctor_library(args):
         snapshot, files, warnings = scan_inventory(tree, credentials, rehash=True, progress=progress)
         if args.verify_images:
             from .images import inspect_image
+
             errors, images = [], []
             for photo in files.values():
                 try:
@@ -250,8 +292,11 @@ def doctor_library(args):
             verified_files = verified_bytes = 0
             progress(ProgressEvent("Verifying", total=len(images), bytes_total=total_bytes))
             for photo, size in images:
-                progress(ProgressEvent("Verifying", verified_files, len(images), verified_bytes, total_bytes,
-                                       detail=photo.name))
+                progress(
+                    ProgressEvent(
+                        "Verifying", verified_files, len(images), verified_bytes, total_bytes, detail=photo.name
+                    )
+                )
                 try:
                     with photo.open("rb") as stream:
                         inspect_image(stream)
@@ -260,16 +305,22 @@ def doctor_library(args):
                 else:
                     verified_files += 1
                     verified_bytes += size
-                    progress(ProgressEvent("Verifying", verified_files, len(images), verified_bytes, total_bytes,
-                                           detail=photo.name))
+                    progress(
+                        ProgressEvent(
+                            "Verifying", verified_files, len(images), verified_bytes, total_bytes, detail=photo.name
+                        )
+                    )
             if errors:
                 raise LibraryValidationError(errors, warnings)
-            progress(ProgressEvent("Verifying", verified_files, len(images), verified_bytes, total_bytes,
-                                   finished=True))
+            progress(
+                ProgressEvent("Verifying", verified_files, len(images), verified_bytes, total_bytes, finished=True)
+            )
         for warning in warnings:
             print(f"Warning: {warning}")
         print_visibility(tree)
-        print(f"Library valid: {len(snapshot['nodes'])} directories, {len(snapshot['media'])} photographs, {len(files)} unique sources.")
+        print(
+            f"Library valid: {len(snapshot['nodes'])} directories, {len(snapshot['media'])} photographs, {len(files)} unique sources."
+        )
 
 
 def serve(args):
@@ -294,15 +345,26 @@ def serve(args):
     data_dir = args.data.resolve()
     for parent in (data_dir, *data_dir.parents):
         if (parent / ".lbx/identity.json").is_file() and (parent / "manifest.json").is_file():
-            raise LBXError(f"--data points inside the master photo library: {parent}\n"
-                           "It stores the server database and uploaded copies; it does not select photos to serve.\n"
-                           "Choose a separate directory outside the photo tree, then sync to the running server.")
+            raise LBXError(
+                f"--data points inside the master photo library: {parent}\n"
+                "It stores the server database and uploaded copies; it does not select photos to serve.\n"
+                "Choose a separate directory outside the photo tree, then sync to the running server."
+            )
     app = create_app(args.data, api_key=token)
     if app.extensions["lbx"].state()["synced_at"] is None:
-        print("No library has been synced to this server yet. Keep it running, then run "
-              "lbx sync <master-library> in another terminal.", flush=True)
-    app.run(host=args.host, port=args.port, threaded=True, use_reloader=False, debug=False,
-            request_handler=WSGIRequestHandler if args.verbose else QuietSyncHandler)
+        print(
+            "No library has been synced to this server yet. Keep it running, then run "
+            "lbx sync <master-library> in another terminal.",
+            flush=True,
+        )
+    app.run(
+        host=args.host,
+        port=args.port,
+        threaded=True,
+        use_reloader=False,
+        debug=False,
+        request_handler=WSGIRequestHandler if args.verbose else QuietSyncHandler,
+    )
 
 
 def parser():
@@ -325,32 +387,47 @@ Run 'lbx help COMMAND' for options, for example 'lbx help sync'.""",
 
     def library_arguments(command):
         command.add_argument("root", type=Path, help="Master library directory")
-        command.add_argument("--credentials", type=Path, help="Owner JSON (default: <root>.owner.json, outside the library)")
+        command.add_argument(
+            "--credentials", type=Path, help="Owner JSON (default: <root>.owner.json, outside the library)"
+        )
 
     def remote_arguments(command):
         command.add_argument("--server", help="Server URL (or LBX_SERVER / owner credentials)")
-        command.add_argument("--allow-insecure-http", action="store_true", help="Allow HTTP to a remote development server")
+        command.add_argument(
+            "--allow-insecure-http", action="store_true", help="Allow HTTP to a remote development server"
+        )
 
     init = commands.add_parser("init", help="Create a master library and separate owner credentials")
     library_arguments(init)
     init.add_argument("--name", default="My photographs")
     init.add_argument("--author", default="")
 
-    album = commands.add_parser("album", help="Edit library settings or a leaf album's manifest interactively",
-                                description="Choose the library root for site settings and album defaults, "
-                                            "or a leaf album for its title, description, tags, sort order and cover. "
-                                            "Both let you enable or disable publishing, choose public or private "
-                                            "visibility and assign key labels created with lbx access. "
-                                            "Press Tab to complete tags and choices. Review changes before saving.")
+    album = commands.add_parser(
+        "album",
+        help="Edit library settings or a leaf album's manifest interactively",
+        description="Choose the library root for site settings and album defaults, "
+        "or a leaf album for its title, description, tags, sort order and cover. "
+        "Both let you enable or disable publishing, choose public or private "
+        "visibility and assign key labels created with lbx access. "
+        "Press Tab to complete tags and choices. Review changes before saving.",
+    )
     album.add_argument("directory", type=Path, help="Library root or existing leaf album")
     album.add_argument("--credentials", type=Path, help="Owner JSON for access label completion")
 
-    estimate = commands.add_parser("estimate", help="Estimate storage for a fresh server offline",
-                                   description="Measure distinct originals and sample on-demand images locally. "
-                                               "No server, uploads or local cache updates.")
+    estimate = commands.add_parser(
+        "estimate",
+        help="Estimate storage for a fresh server offline",
+        description="Measure distinct originals and sample on-demand images locally. "
+        "No server, uploads or local cache updates.",
+    )
     library_arguments(estimate)
-    estimate.add_argument("--sample", type=int, default=16, metavar="N",
-                          help="Measure JPEG and WebP variants for N originals (default 16, 0 skips the cache estimate)")
+    estimate.add_argument(
+        "--sample",
+        type=int,
+        default=16,
+        metavar="N",
+        help="Measure JPEG and WebP variants for N originals (default 16, 0 skips the cache estimate)",
+    )
     estimate.add_argument("--no-progress", action="store_true", help="Hide progress output on stderr")
 
     sync = commands.add_parser("sync", help="Validate, negotiate, upload missing sources, then publish atomically")
@@ -360,16 +437,26 @@ Run 'lbx help COMMAND' for options, for example 'lbx help sync'.""",
     sync.add_argument("--prune", action="store_true", help="Apply deletions detected in the master tree")
     sync.add_argument("--rehash", action="store_true", help="Hash every file rather than trusting the local stat cache")
     sync.add_argument("--no-progress", action="store_true", help="Hide progress output on stderr")
-    sync.add_argument("-v", "--verbose", action="store_true", help="Show phase summaries, warnings, plan and upload paths")
+    sync.add_argument(
+        "-v", "--verbose", action="store_true", help="Show phase summaries, warnings, plan and upload paths"
+    )
 
-    doctor = commands.add_parser("doctor", help="Check the local library and report album and photo visibility",
-                                 description="Report public, private and disabled albums and photos by collection. "
-                                             "By default, validate metadata and rehash all included photos locally.")
+    doctor = commands.add_parser(
+        "doctor",
+        help="Check the local library and report album and photo visibility",
+        description="Report public, private and disabled albums and photos by collection. "
+        "By default, validate metadata and rehash all included photos locally.",
+    )
     library_arguments(doctor)
     checks = doctor.add_mutually_exclusive_group()
-    checks.add_argument("--visibility-only", action="store_true",
-                        help="Report visibility from the local inventory without hashing photos or updating the cache")
-    checks.add_argument("--verify-images", action="store_true", help="Decode every unique image, as the server does on upload")
+    checks.add_argument(
+        "--visibility-only",
+        action="store_true",
+        help="Report visibility from the local inventory without hashing photos or updating the cache",
+    )
+    checks.add_argument(
+        "--verify-images", action="store_true", help="Decode every unique image, as the server does on upload"
+    )
     doctor.add_argument("--no-progress", action="store_true", help="Hide progress output on stderr")
 
     status = commands.add_parser("status", help="Read authenticated server statistics")
@@ -377,8 +464,12 @@ Run 'lbx help COMMAND' for options, for example 'lbx help sync'.""",
     remote_arguments(status)
 
     server = commands.add_parser("serve", help="Run the local development server")
-    server.add_argument("--data", type=Path, default=Path("data"),
-                        help="Server database and object directory, outside the master photo tree")
+    server.add_argument(
+        "--data",
+        type=Path,
+        default=Path("data"),
+        help="Server database and object directory, outside the master photo tree",
+    )
     server.add_argument("--credentials", type=Path, default=os.getenv("LBX_CREDENTIALS"))
 
     demo = commands.add_parser("demo", help="Create an offline demo collection and start its server")
@@ -386,11 +477,14 @@ Run 'lbx help COMMAND' for options, for example 'lbx help sync'.""",
     demo.add_argument("--no-serve", action="store_true", help="Prepare the demo without starting the server")
     for command in (server, demo):
         command.add_argument("--host", default="127.0.0.1")
-        command.add_argument("--port", default=DEFAULT_PORT, type=int, help="Listen on this port (default: %(default)s)")
+        command.add_argument(
+            "--port", default=DEFAULT_PORT, type=int, help="Listen on this port (default: %(default)s)"
+        )
         command.add_argument("-v", "--verbose", action="store_true", help="Also log successful sync requests")
 
     access = commands.add_parser(
-        "access", help="Manage sharing keys interactively with lbx access ROOT",
+        "access",
+        help="Manage sharing keys interactively with lbx access ROOT",
         usage="lbx access ROOT [--credentials FILE]\n       lbx access {create,list,revoke} ...",
         formatter_class=argparse.RawDescriptionHelpFormatter,
         description="""Run lbx access ROOT to see your keys, create one or revoke one.
@@ -423,13 +517,18 @@ a different owner file.""",
         if action in ("create", "revoke"):
             command.add_argument("label", nargs="?", help="Key name. Omit to choose interactively.")
         if action == "create":
-            command.description += (" With a label, the command prints the secret token. "
-                                    "Omit the label for guided creation without printing the token. "
-                                    "Use the label in lbx album, then run lbx sync.")
-            command.add_argument("--expires", type=int, metavar="DAYS", help="Positive whole days until expiry (default never)")
+            command.description += (
+                " With a label, the command prints the secret token. "
+                "Omit the label for guided creation without printing the token. "
+                "Use the label in lbx album, then run lbx sync."
+            )
+            command.add_argument(
+                "--expires", type=int, metavar="DAYS", help="Positive whole days until expiry (default never)"
+            )
 
     share = commands.add_parser(
-        "share", help="Choose a destination and print a link to share",
+        "share",
+        help="Choose a destination and print a link to share",
         formatter_class=argparse.RawDescriptionHelpFormatter,
         description="""Run lbx share ROOT to choose a folder, album or photo with Tab.
 LBX reads local manifests, helps you choose active keys for private
@@ -473,15 +572,19 @@ def main(argv=None):
     try:
         if args.command == "init":
             path = initialize(args.root, name=args.name, author=args.author, credentials=args.credentials)
-            print(f"Library initialized: {args.root}\nOwner credentials: {path}\n"
-                  "Run lbx doctor on the library to check its layout.\n"
-                  "Start lbx serve with a separate --data directory outside the photo tree, "
-                  "then run lbx sync in another terminal.")
+            print(
+                f"Library initialized: {args.root}\nOwner credentials: {path}\n"
+                "Run lbx doctor on the library to check its layout.\n"
+                "Start lbx serve with a separate --data directory outside the photo tree, "
+                "then run lbx sync in another terminal."
+            )
         elif args.command == "album":
             from .album import edit_album
+
             edit_album(args.directory, credentials=args.credentials)
         elif args.command == "estimate":
             from .estimate import estimate_library
+
             with ProgressDisplay(enabled=not args.no_progress, compact=True) as progress:
                 estimate_library(args.root, owner_credentials(args), args.sample, progress)
         elif args.command == "sync":
@@ -494,6 +597,7 @@ def main(argv=None):
             serve(args)
         elif args.command == "demo":
             from .demo import prepare_demo
+
             host = "127.0.0.1" if args.host in ("0.0.0.0", "::") else args.host
             server = f"http://{'[' + host + ']' if ':' in host else host}:{args.port}"
             credentials = prepare_demo(args.directory, server=server)
@@ -504,13 +608,17 @@ def main(argv=None):
                 serve(args)
         elif args.command == "access":
             from .sharing import manage_keys
+
             manage_keys(args)
         elif args.command == "share":
             from .sharing import share_link
+
             share_link(args, owner_credentials(args))
         elif args.command == "backup":
             Repository(args.data, storage_from_environment(args.data)).backup(args.output)
-            print(f"Consistent metadata backup: {args.output}\nAlso copy the object store, master identity, and owner credentials.")
+            print(
+                f"Consistent metadata backup: {args.output}\nAlso copy the object store, master identity, and owner credentials."
+            )
     except (EOFError, KeyboardInterrupt):
         if args.command not in ("access", "share"):
             raise

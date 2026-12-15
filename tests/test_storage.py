@@ -41,6 +41,7 @@ def test_filesystem_atomic_replace_and_containment(tmp_path):
 def test_s3_uses_identical_portable_keys(monkeypatch):
     boto3 = pytest.importorskip("boto3")
     from botocore.exceptions import ClientError
+
     objects = {}
 
     class FakeS3:
