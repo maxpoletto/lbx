@@ -2,8 +2,10 @@
 
 import io
 import os
-import tempfile
+import shutil
 from pathlib import Path
+
+from .util import atomic_writer
 
 
 class FilesystemStorage:
@@ -25,18 +27,8 @@ class FilesystemStorage:
         return self._path(key).open("rb")
 
     def put(self, key, stream):
-        target = self._path(key)
-        target.parent.mkdir(parents=True, exist_ok=True)
-        fd, temporary = tempfile.mkstemp(dir=target.parent, prefix=".upload-")
-        try:
-            with os.fdopen(fd, "wb") as out:
-                while chunk := stream.read(1024 * 1024):
-                    out.write(chunk)
-                out.flush()
-                os.fsync(out.fileno())
-            os.replace(temporary, target)
-        finally:
-            Path(temporary).unlink(missing_ok=True)
+        with atomic_writer(self._path(key)) as out:
+            shutil.copyfileobj(stream, out, length=1024 * 1024)
 
 
 class S3Storage:

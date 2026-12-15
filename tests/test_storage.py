@@ -1,14 +1,29 @@
 import io
+import stat
 
 import pytest
 
 from lbx.storage import FilesystemStorage, S3Storage
+from lbx.util import read_json, write_json
+
+
+def test_interrupted_json_write_preserves_contents_and_permissions(tmp_path):
+    path = tmp_path / "owner.json"
+    write_json(path, {"name": "Schärhorn"}, private=True)
+    with pytest.raises(TypeError):
+        write_json(path, {"name": "partial write", "bad": object()})
+    assert list(tmp_path.iterdir()) == [path]
+    assert read_json(path) == {"name": "Schärhorn"}
+    assert stat.S_IMODE(path.stat().st_mode) == 0o600
+    write_json(path, {}, mode=0o640)
+    assert stat.S_IMODE(path.stat().st_mode) == 0o640
 
 
 def test_filesystem_atomic_replace_and_containment(tmp_path):
     storage = FilesystemStorage(tmp_path)
     storage.put("sources/ab/hash", io.BytesIO(b"complete"))
-    assert storage.open("sources/ab/hash").read() == b"complete"
+    with storage.open("sources/ab/hash") as source:
+        assert source.read() == b"complete"
 
     class BrokenStream:
         def read(self, amount):
@@ -16,7 +31,9 @@ def test_filesystem_atomic_replace_and_containment(tmp_path):
 
     with pytest.raises(OSError):
         storage.put("sources/ab/hash", BrokenStream())
-    assert storage.open("sources/ab/hash").read() == b"complete"
+    with storage.open("sources/ab/hash") as source:
+        assert source.read() == b"complete"
+    assert list((tmp_path / "sources/ab").iterdir()) == [tmp_path / "sources/ab/hash"]
     with pytest.raises(ValueError):
         storage.open("../../outside")
 
@@ -42,5 +59,6 @@ def test_s3_uses_identical_portable_keys(monkeypatch):
     assert not storage.exists("sources/ab/hash")
     storage.put("sources/ab/hash", io.BytesIO(b"photo"))
     assert storage.exists("sources/ab/hash")
-    assert storage.open("sources/ab/hash").read() == b"photo"
+    with storage.open("sources/ab/hash") as source:
+        assert source.read() == b"photo"
     assert ("private-bucket", "archive/sources/ab/hash") in objects

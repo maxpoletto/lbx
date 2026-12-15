@@ -4,6 +4,7 @@ import os
 import re
 import secrets
 import tempfile
+from contextlib import contextmanager
 from pathlib import Path
 
 
@@ -47,20 +48,27 @@ def read_json(path):
         raise LBXError(f"{path}: {exc}") from exc
 
 
-def write_json(path, value, *, private=False, mode=0o644):
+@contextmanager
+def atomic_writer(path, *, mode=0o600, encoding=None):
+    """Replace the destination only after a complete write in the same directory."""
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     fd, temporary = tempfile.mkstemp(dir=path.parent, prefix=".lbx-")
     try:
-        with os.fdopen(fd, "w", encoding="utf-8") as out:
-            json.dump(value, out, ensure_ascii=False, indent=2)
-            out.write("\n")
+        with os.fdopen(fd, "w" if encoding else "wb", encoding=encoding) as out:
+            yield out
             out.flush()
+            os.fchmod(out.fileno(), mode)
             os.fsync(out.fileno())
-        os.chmod(temporary, 0o600 if private else mode)
         os.replace(temporary, path)
     finally:
         Path(temporary).unlink(missing_ok=True)
+
+
+def write_json(path, value, *, private=False, mode=0o644):
+    with atomic_writer(path, mode=0o600 if private else mode, encoding="utf-8") as out:
+        json.dump(value, out, ensure_ascii=False, indent=2)
+        out.write("\n")
 
 
 def new_identity():
