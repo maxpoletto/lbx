@@ -18,8 +18,8 @@ lbx_checkout_id=$(printf '%s\n' "$lbx_project_root" | cksum | cut -d ' ' -f 1)
 UV_PROJECT_ENVIRONMENT=${UV_PROJECT_ENVIRONMENT:-"$lbx_cache_root/lbx/venvs/$lbx_platform-$lbx_machine-$lbx_checkout_id"}
 export UV_PROJECT_ENVIRONMENT
 
-cd "$lbx_project_root"
 if [ "$#" -eq 0 ]; then
     set -- lbx demo
 fi
-exec uv run --locked --all-extras -- "$@"
+# Select LBX's environment without changing how the caller's paths resolve.
+exec uv run --project "$lbx_project_root" --locked --all-extras -- "$@"

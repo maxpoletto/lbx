@@ -43,8 +43,9 @@ def test_dev_selects_host_environment(tmp_path, platform, machine, xdg, override
         environment["XDG_CACHE_HOME"] = str(tmp_path / xdg)
     if override:
         environment["UV_PROJECT_ENVIRONMENT"] = str(tmp_path / override)
+    command = ["lbx", "serve", "--data", "./lbx-library", "--credentials", "./my photos.owner.json"]
     result = subprocess.run(
-        ["sh", str(launcher), "python", "-c", "a command with spaces"],
+        ["sh", str(launcher.relative_to(tmp_path)), *command],
         cwd=tmp_path,
         env=environment,
         text=True,
@@ -60,5 +61,13 @@ def test_dev_selects_host_environment(tmp_path, platform, machine, xdg, override
         cache = tmp_path / xdg if xdg else host_home / ("Library/Caches" if platform == "Darwin" else ".cache")
         assert selected.parent == cache / "lbx/venvs"
         assert selected.name.startswith(f"{platform}-{machine}-")
-    assert actual["arguments"] == ["run", "--locked", "--all-extras", "--", "python", "-c", "a command with spaces"]
-    assert Path(actual["directory"]).resolve() == checkout.resolve()
+    assert Path(actual["directory"]).resolve() == tmp_path.resolve()
+    assert actual["arguments"] == [
+        "run",
+        "--project",
+        str(checkout.resolve()),
+        "--locked",
+        "--all-extras",
+        "--",
+        *command,
+    ]

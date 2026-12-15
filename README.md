@@ -342,9 +342,14 @@ Start the server in one terminal:
 ./dev lbx serve --data ./data --credentials ./photos.owner.json
 ```
 
-`--data` is a separate server directory for SQLite and uploaded image copies,
-not the master photo directory. The CLI rejects a server data directory inside
-an initialized master library. Before the first successful sync, the homepage
+`serve` prints the absolute server data directory at startup. Relative paths
+are resolved from the directory where you run `dev`. For example, running
+`./lbx/dev lbx serve --data ./data --credentials ./photos.owner.json` from
+`~/src` uses `~/src/data` and `~/src/photos.owner.json`.
+
+Choose a separate `--data` directory for SQLite and uploaded image copies.
+The CLI rejects a server data directory inside an initialized master library.
+Before the first successful sync, the homepage
 shows "No library synced yet" rather than a missing-page error.
 If you previously used the photo directory for `--data`, check for the generated
 `lbx.sqlite3*` files and `objects/` directory there and move that server data out

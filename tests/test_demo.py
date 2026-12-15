@@ -56,12 +56,16 @@ def test_serve_requires_owner_credentials_before_creating_data(tmp_path, monkeyp
 
 
 def test_serve_and_backup_fresh_server(tmp_path, monkeypatch, capsys):
+    monkeypatch.chdir(tmp_path)
     data = tmp_path / "server"
     owner = tmp_path / "owner.json"
     assert main(["init", str(tmp_path / "library"), "--credentials", str(owner)]) == 0
     monkeypatch.setattr("flask.Flask.run", lambda app, **options: None)
-    assert main(["serve", "--data", str(data), "--credentials", str(owner)]) == 0
-    assert "No library has been synced" in capsys.readouterr().out
+    assert main(["serve", "--data", "./server", "--credentials", "./owner.json"]) == 0
+    output = capsys.readouterr().out
+    assert f"Server data directory: {data.resolve()}" in output
+    assert (data / "lbx.sqlite3").is_file()
+    assert "No library has been synced" in output
     backup = tmp_path / "backup.sqlite3"
     assert main(["backup", "--data", str(data), "--output", str(backup)]) == 0
     with sqlite3.connect(backup) as db:

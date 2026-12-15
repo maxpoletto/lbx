@@ -359,7 +359,8 @@ def serve(args):
                 "It stores the server database and uploaded copies; it does not select photos to serve.\n"
                 "Choose a separate directory outside the photo tree, then sync to the running server."
             )
-    app = create_app(args.data, api_key=token)
+    app = create_app(data_dir, api_key=token)
+    print(f"Server data directory: {data_dir}", flush=True)
     if app.extensions["lbx"].state()["synced_at"] is None:
         print(
             "No library has been synced to this server yet. Keep it running, then run "
