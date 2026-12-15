@@ -61,6 +61,7 @@ def audit(data, *, purge=False, include_sources=False, verbose=False):
 
         counts, sizes = Counter(), Counter()
         missing = live.copy()
+        unused_without_file = expected.keys() - live
         wrong_size, selected = [], []
         with ProgressDisplay(compact=True, enabled=not verbose) as progress:
             for entry, sha, variant in disk_objects(root):
@@ -78,6 +79,7 @@ def audit(data, *, purge=False, include_sources=False, verbose=False):
                         wrong_size.append(sha)
                     group = "Live uploads"
                 elif sha in expected:
+                    unused_without_file.remove(sha)
                     group = "Unused uploads"
                 else:
                     group = "Untracked uploads"
@@ -90,11 +92,17 @@ def audit(data, *, purge=False, include_sources=False, verbose=False):
                 progress(ProgressEvent("Checking", counts.total(), bytes_done=sizes.total()))
 
         print(f"Server revision {state['revision']} · {root}")
+        print(f"{'Category':<18} {'Files':>8}  {'Size':>11}")
         for group in ("Live uploads", "Current cache", "Obsolete cache", "Unused uploads", "Untracked uploads"):
-            print(f"{group:<18} {counts[group]:>8,} files  {byte_size(sizes[group]):>11}")
+            print(f"{group:<18} {counts[group]:>8,}  {byte_size(sizes[group]):>11}")
+        if unused_without_file:
+            print(f"Unused upload records without files: {len(unused_without_file):,}")
+            if verbose:
+                for sha in sorted(unused_without_file):
+                    print(f"  {source_key(sha)}")
         if counts["Untracked uploads"]:
             print("Untracked uploads have no database record and are always preserved.")
-        if counts["Unused uploads"] and not include_sources:
+        if (counts["Unused uploads"] or unused_without_file) and not include_sources:
             print("Unused uploads are preserved. Review --include-sources before deleting possible originals.")
         for sha in sorted(missing):
             print(f"Missing upload: {source_key(sha)}", file=sys.stderr)
@@ -104,9 +112,15 @@ def audit(data, *, purge=False, include_sources=False, verbose=False):
             raise LBXError("Live uploads need repair. No files were removed.")
 
         total = sizes["Obsolete cache"] + (sizes["Unused uploads"] if include_sources else 0)
-        summary = f"{len(selected):,} files ({byte_size(total)})"
+        file_count = len(selected)
+        summary = f"{file_count:,} file{'s' if file_count != 1 else ''} ({byte_size(total)})"
+        if include_sources and unused_without_file:
+            stale = len(unused_without_file)
+            summary += f" and {stale:,} stale database record{'s' if stale != 1 else ''}"
         if not purge:
-            print(f"Would remove {summary}. Preview only. Use --purge to apply.")
+            print(f"Would remove {summary}. Preview only.")
+            if selected or (include_sources and unused_without_file):
+                print("Add --purge to apply this selection.")
             return
         with ProgressDisplay(compact=True) as progress:
             for index, path in enumerate(selected):

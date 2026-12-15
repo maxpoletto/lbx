@@ -85,6 +85,24 @@ def test_pruning_one_reference_does_not_purge_a_shared_private_disabled_source(d
         assert db.execute("SELECT count(*) FROM sources").fetchone()[0] == 1
 
 
+def test_interrupted_purge_reports_stale_records_separately_from_files(deployed, capsys):
+    _, repo, snapshot = deployed
+    sha = snapshot["media"].pop()["source_hash"]
+    repo.commit(snapshot, 1, prune=True)
+    (repo.storage.root / source_key(sha)).unlink()
+    cache(repo, sha, "480.jpeg")
+    assert run_audit(repo, "--include-sources", "-v") == 0
+    preview = capsys.readouterr().out
+    assert source_key(sha) in preview
+    assert "Would remove 1 file (6 B) and 1 stale database record" in preview
+    assert run_audit(repo, "--purge") == 0
+    assert run_audit(repo, "--include-sources", "--purge") == 0
+    assert "Removed 0 files (0 B) and 1 stale database record" in capsys.readouterr().out
+    assert run_audit(repo) == 0
+    assert "records without files" not in capsys.readouterr().out
+    assert repo.plan(snapshot)["unchanged"]
+
+
 def test_audit_refuses_broken_live_sources_before_removing_anything(deployed, capsys):
     _, repo, snapshot = deployed
     first, second = [repo.storage.root / source_key(item["source_hash"]) for item in snapshot["media"]]

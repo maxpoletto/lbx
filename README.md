@@ -610,7 +610,9 @@ before removing them. Review the expanded preview first.
 
 Only uploads registered in SQLite and unused by **every** album qualify.
 Private and disabled albums count. Untracked uploads are reported and left
-alone. Audit works with filesystem storage only.
+alone. After an interrupted cleanup, the report lists any unused database
+records whose files are gone separately. The same two flags retire those
+records. Audit works with filesystem storage only.
 
 ### Running the server
 
