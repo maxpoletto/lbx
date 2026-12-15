@@ -236,11 +236,9 @@ def create_app(data_dir=None, api_key=None, storage=None):
         site = json.loads(source["site"])
         fmt = viewer_format(site)
         cap = site.get("max_size", 0)
-        key = variant(repository.storage, source["hash"], size=size, fmt=fmt, cap=cap)
-        with repository.storage.open(key) as stream:
-            payload = io.BytesIO(stream.read())
+        payload = variant(repository.storage, source["hash"], size=size, fmt=fmt, cap=cap)
         response = send_file(
-            payload,
+            io.BytesIO(payload),
             mimetype="image/webp" if fmt == "webp" else "image/jpeg",
             as_attachment=request.args.get("download") == "1",
             download_name=f"{token}.{fmt if fmt == 'webp' else 'jpg'}",

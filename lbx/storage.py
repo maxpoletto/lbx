@@ -32,6 +32,8 @@ class FilesystemStorage:
 
 
 class S3Storage:
+    MISSING_CODES = ("404", "NoSuchKey", "NotFound")
+
     def __init__(self, bucket, *, prefix="lbx", endpoint=None, region=None):
         import boto3
 
@@ -49,12 +51,19 @@ class S3Storage:
             self.client.head_object(Bucket=self.bucket, Key=self._key(key))
             return True
         except ClientError as exc:
-            if exc.response["Error"]["Code"] in ("404", "NoSuchKey", "NotFound"):
+            if exc.response["Error"]["Code"] in self.MISSING_CODES:
                 return False
             raise
 
     def open(self, key):
-        response = self.client.get_object(Bucket=self.bucket, Key=self._key(key))
+        from botocore.exceptions import ClientError
+
+        try:
+            response = self.client.get_object(Bucket=self.bucket, Key=self._key(key))
+        except ClientError as exc:
+            if exc.response["Error"]["Code"] in self.MISSING_CODES:
+                raise FileNotFoundError(key) from exc
+            raise
         with response["Body"] as body:
             return io.BytesIO(body.read())
 

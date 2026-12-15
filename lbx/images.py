@@ -160,14 +160,23 @@ def encode_variant(image, fmt):
 
 
 def variant(storage, source_hash, *, size, fmt, cap):
+    """Return the processed bytes, using a single object read on a cache hit."""
     bound = variant_bound(size, cap)
     key = f"variants/v1/{source_hash}/{bound}.{fmt}"
-    if not storage.exists(key):
-        with (
-            storage.open(source_key(source_hash)) as raw,
-            open_source(raw) as original,
-            resize_variant(original, bound, in_place=True) as image,
-            encode_variant(image, fmt) as payload,
-        ):
-            storage.put(key, payload)
-    return key
+    try:
+        with storage.open(key) as cached:
+            return cached.read()
+    except FileNotFoundError:
+        pass
+
+    with (
+        storage.open(source_key(source_hash)) as raw,
+        open_source(raw) as original,
+        resize_variant(original, bound, in_place=True) as image,
+        encode_variant(image, fmt) as payload,
+    ):
+        # An object-store client can close its input. Keep the bytes for
+        # this response instead of fetching the JPEG or WebP we just wrote.
+        data = payload.getvalue()
+        storage.put(key, payload)
+        return data
