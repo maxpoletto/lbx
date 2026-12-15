@@ -119,3 +119,32 @@ HTTP upload/commit/retry, and an installed wheel with the offline demo also pass
 Docker/Compose could not be run in this environment (missing Compose plugin and
 no Docker engine access). S3 was verified through the adapter contract, without
 a live provider. The original large-library throughput target is unverified.
+
+## Display upload measurements
+
+Run `./dev lbx benchmark ./photos --sample 24 --jobs 1 2 4 6 8` to compare
+conversion speeds on the master machine. The command uses the same encoder
+as sync and leaves the library untouched. For end-to-end tests, time a real
+sync to a fresh temporary server directory for each run. Reusing a populated
+server skips conversions. A dry run omits transfer and server processing.
+
+The initial end-to-end experiment used a six-CPU ARM Linux VM, Python 3.14,
+and 16 synthetic 6000 × 4000 JPEGs made by tiling the bundled photos and
+saving at qualities 92 and 95. The files totaled 125 MiB. Each trial used
+`sync --rehash --no-progress`, display uploads capped at 2400 px, a fresh
+loopback Flask server, and memory-backed temporary storage. The table shows
+medians of three runs per worker count, including validation and publication.
+
+| Workers | Seconds | Photos/s |
+| ---: | ---: | ---: |
+| 1 | 5.76 | 2.78 |
+| 2 | 3.48 | 4.60 |
+| 3 | 2.41 | 6.64 |
+| 4 | 2.04 | 7.84 |
+| 6 | 1.68 | 9.55 |
+
+Four workers were about 2.8 times as fast as one. Increasing to six gained
+another 22% throughput and raised peak memory for the combined client and
+server process from about 680 to 990 MiB. The default caps concurrency at
+four to leave memory for larger photos. Disk, network, CPU, and image mix
+can change the best setting.
