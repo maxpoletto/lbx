@@ -106,7 +106,18 @@ async function checkPhotoOrder(page, columns) {
     assert.equal(await pair.count(), 2);
     assert.equal((await pair.first().boundingBox()).width, 540);
     assert.equal((await pair.last().boundingBox()).x - (await pair.first().boundingBox()).x, 546);
+    await page.keyboard.press("ArrowLeft");
+    await page.waitForURL(base + "/closer-to-home");
+    await page.keyboard.press("ArrowRight");
+    await page.waitForURL(base + "/journeys");
+    await page.keyboard.press("ArrowRight");
+    await page.waitForURL(base + "/wild-places");
+    await checkCovers(page);
+    assert.equal((await page.locator(".album-card").boundingBox()).width, 540);
     await search.fill("water");
+    await search.press("ArrowLeft");
+    assert.equal(await search.evaluate(el => el.selectionStart), 4);
+    assert.equal(page.url(), base + "/wild-places");
     await page.getByRole("option", {name: /water/i}).click();
     await page.waitForURL(/search\?tag=water/);
     await checkReturnToResults(page);

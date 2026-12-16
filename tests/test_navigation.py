@@ -49,6 +49,8 @@ def test_collection_visibility_depends_on_access_to_descendant_albums(deployed, 
     shared.get("/?key=" + credentials["access"]["outer"]["token"])
     assert b"Secret folder" not in shared.get("/").data
     shared.get("/?key=" + credentials["access"]["inner"]["token"])
+    assert b'class="collection-nav"' not in guest.get("/trips").data
+    assert b'rel="prev" href="/private"' in shared.get("/trips").data
     assert b"Secret folder" in shared.get("/").data
     assert b"Secret album" in shared.get("/private").data
     assert b"Secret folder" not in guest.get("/").data
@@ -56,6 +58,25 @@ def test_collection_visibility_depends_on_access_to_descendant_albums(deployed, 
     repo.commit(snapshot, 2)
     assert b"Secret folder" not in shared.get("/").data
     assert shared.get("/private").status_code == 404
+    assert b'class="collection-nav"' not in shared.get("/trips").data
+
+
+def test_nested_collection_links_follow_visible_siblings_across_pages(deployed):
+    app, repo, snapshot = deployed
+    folder = next(n for n in snapshot["nodes"] if n["path"] == "trips")
+    album = next(n for n in snapshot["nodes"] if n["path"] == "trips/norway")
+    for year in range(2000, 2027):
+        path = f"trips/{year}"
+        snapshot["nodes"].append(dict(folder, path=path, parent="trips", title=str(year)))
+        snapshot["nodes"].append(dict(album, path=path + "/album", parent=path, enabled=year != 2024, aliases=[]))
+    repo.commit(snapshot, 1)
+    client = app.test_client()
+    page = client.get("/trips/2023?lang=it").text
+    assert 'rel="prev" href="/trips/2022?lang=it"' in page
+    assert 'rel="next" href="/trips/2025?lang=it"' in page
+    assert 'rel="prev"' not in client.get("/trips/2000").text
+    assert 'rel="next"' not in client.get("/trips/2026").text
+    assert "collection-nav" not in client.get("/trips/2026/album").text
 
 
 def test_nested_empty_collections_are_removed_before_pagination(deployed):

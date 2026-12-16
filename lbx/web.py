@@ -374,6 +374,16 @@ def create_app(data_dir=None, api_key=None, storage=None):
             "language": g.lang,
         }
 
+    def collection_neighbors(collections, node):
+        # visible_collections is already ordered by path, across all pages.
+        siblings = [path for path, row in collections.items() if row["parent"] == node["parent"]]
+        index = siblings.index(node["path"])
+        return {
+            direction: node_dict(collections[siblings[position]])
+            for direction, position in (("prev", index - 1), ("next", index + 1))
+            if 0 <= position < len(siblings)
+        }
+
     def cards(db, nodes):
         result = []
         for node in nodes:
@@ -560,6 +570,7 @@ def create_app(data_dir=None, api_key=None, storage=None):
             if node["kind"] == "folder":
                 if path not in collections:
                     abort(404)
+                current["neighbors"] = collection_neighbors(collections, node)
                 children = f"""FROM nodes n WHERE n.parent=? AND {allowed_sql()}
                     AND (n.kind='album' OR n.path IN (SELECT value FROM json_each(?)))"""
                 params = (path, canonical(g.labels), canonical(list(collections)))

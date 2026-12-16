@@ -186,6 +186,10 @@ even on a short row. An incomplete final row keeps the same column widths
 as the rows above.
 The Collections and Tags menus are available throughout the gallery.
 
+Inside a collection, use **←** and **→** or the arrows beside its title
+to move between visible collections with the same parent, in directory
+order. For example, jump from `2024/` to `2025/` without going back home.
+
 Visitors see a collection only when they can open at least one album
 somewhere inside it. For example, if every album under `2002/` is disabled,
 the year disappears from the gallery. If the albums are private, opening

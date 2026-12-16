@@ -99,7 +99,20 @@
     {% if view == 'search' %}
     <h1>{% if tag %}Tagged “{{ tag }}”{% elif query %}Results for “{{ query }}”{% else %}Search{% endif %}</h1>
     {% elif view != 'home' %}
+    <div class="page-title">
     <h1>{% if node.private %}{{ icon('lock') }} {% endif %}{{ node.title }}</h1>
+    {% if node.neighbors %}
+    <nav class="collection-nav" aria-label="Adjacent collections">
+      {% for direction, sibling in node.neighbors.items() %}
+      {% set label = ('Previous' if direction == 'prev' else 'Next') ~ ' collection · ' ~ sibling.title %}
+      <a class="icon-button" rel="{{ direction }}" href="{{ link(sibling.url) }}"
+         title="{{ label }}" aria-label="{{ label }}" aria-keyshortcuts="{{ 'ArrowLeft' if direction == 'prev' else 'ArrowRight' }}">
+        {{ icon('chevron') }}
+      </a>
+      {% endfor %}
+    </nav>
+    {% endif %}
+    </div>
     {% endif %}
     {% if node and node.description %}<div class="description prose">{{ node.description|markdown }}</div>{% endif %}
     {% if node and node.tags %}<div class="tags">{% for name in node.tags %}<a href="{{ tag_link(name) }}">{{ name }}</a>{% endfor %}</div>{% endif %}
