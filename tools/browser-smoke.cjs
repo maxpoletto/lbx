@@ -19,6 +19,7 @@ async function checkCovers(page) {
   }));
   assert.ok(tiles.length);
   for (const {width, height} of tiles) {
+    assert.ok(width > 0 && width <= 540);
     assert.ok(Math.abs(width - height * 1.6) < 1, `Expected a 16:10 cover, got ${width} × ${height}`);
   }
 }
@@ -101,6 +102,10 @@ async function checkPhotoOrder(page, columns) {
     await search.press("Enter");
     await page.waitForURL(base + "/journeys");
     await checkCovers(page);
+    const pair = page.locator(".album-card");
+    assert.equal(await pair.count(), 2);
+    assert.equal((await pair.first().boundingBox()).width, 540);
+    assert.equal((await pair.last().boundingBox()).x - (await pair.first().boundingBox()).x, 546);
     await search.fill("water");
     await page.getByRole("option", {name: /water/i}).click();
     await page.waitForURL(/search\?tag=water/);
