@@ -42,7 +42,7 @@ async function checkGrid(browser, mobile) {
   await tile(96).scrollIntoViewIfNeeded();
   await tile(105).waitFor({state: "attached"});
   assert.equal(await tiles.count(), 105);
-  assert.equal(await page.locator(".load-photos:visible").count(), 0);
+  assert.equal(await page.locator(".load-more:visible").count(), 0);
   assert.deepEqual(loads, ["2", "3"]);
   assert.ok(await page.evaluate(() => window.originalGrid === document.querySelector("#photo-grid")));
   await tile(105).click();
@@ -90,6 +90,44 @@ async function checkGrid(browser, mobile) {
   assert.equal(page.url(), results);
   assert.equal(loads.length, requests);
   assert.equal(await tiles.count(), 48);
+
+  // The first collection batch contains only folders. Reveal the album
+  // section once and keep adding cards to its grid in path order.
+  const covers = page.locator("#card-list .cover");
+  async function scrollCards(url, total) {
+    loads.length = 0;
+    await page.goto(url);
+    assert.equal(await page.locator(".pagination").isVisible(), false);
+    for (let n = 24; n < total; n += 24) {
+      await covers.nth(n - 1).scrollIntoViewIfNeeded();
+      await covers.nth(n).waitFor({state: "attached"});
+    }
+    assert.equal(page.url(), url);
+    assert.equal(await covers.count(), total);
+    assert.equal(new Set(await covers.evaluateAll(items => items.map(a => a.href))).size, total);
+    assert.equal(await page.locator(".load-more:visible").count(), 0);
+  }
+  await scrollCards(base + "/trips?lang=it", 77);
+  assert.deepEqual(loads, ["2", "3", "4"]);
+  assert.equal(await page.locator("#albums-title:visible").count(), 1);
+  assert.equal(await covers.nth(24).getAttribute("href"), "/trips/side-24?lang=it");
+  assert.equal(await covers.nth(25).getAttribute("href"), "/trips/norway?lang=it");
+
+  const bike = base + "/_/search?tag=bike&view=albums&lang=it";
+  await scrollCards(bike, 51);
+  assert.deepEqual(loads, ["2", "3"]);
+  assert.equal(await covers.last().locator(".cover-title").textContent(), "Giro 50");
+  await covers.last().click();
+  await page.waitForURL(base + "/trips/ride-50?lang=it");
+  assert.equal(await tiles.count(), 2);
+  await page.goBack();
+  await page.waitForFunction(() => {
+    const rect = document.querySelector('a.cover[href="/trips/ride-50?lang=it"]')?.getBoundingClientRect();
+    return rect && rect.bottom > 0 && rect.top < innerHeight;
+  });
+  await page.goto(bike + "&page=2");
+  await page.locator('a.cover[href="/trips/ride-00?lang=it"]').waitFor({state: "attached"});
+  assert.equal(await covers.first().locator(".cover-title").textContent(), "Giro 0");
   assert.deepEqual(errors, []);
   await page.close();
 }
@@ -102,6 +140,9 @@ async function checkPagination(browser) {
   assert.equal(await page.locator(".photo-text").first().textContent(), "Foto 57");
   await page.locator(".pagination a", {hasText: "Previous"}).click();
   assert.equal(await page.locator(".photo-text").first().textContent(), "Foto 105");
+  await page.goto(process.argv[2] + "/_/search?tag=bike&view=albums&lang=it");
+  await page.locator(".pagination a", {hasText: "Next"}).click();
+  assert.equal(await page.locator(".album-card .cover-title").first().textContent(), "Giro 24");
   await page.close();
 }
 

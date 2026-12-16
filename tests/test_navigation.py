@@ -200,4 +200,7 @@ def test_each_more_link_paginates_its_own_section(deployed):
         second = client.get(f"/?section={kind}&page=2").get_data(as_text=True)
         assert second.count(f'class="cover {card}-card"') == remaining
         assert f"?section={kind}&amp;page=1" in second
+        batch = client.get(f"/?section={kind}&page=2&tiles=1").json
+        assert batch["blocks"][kind].count(f'class="cover {card}-card"') == remaining
+        assert batch["total"] == 24 + remaining
     assert client.get("/?section=unknown").status_code == 404

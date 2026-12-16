@@ -1,9 +1,7 @@
 {% extends "base.html" %}
 {% block title %}{% if section %}{{ headings[section] }}{% elif view == 'search' %}Search{% else %}{{ node.title }}{% endif %}{% endblock %}
 {% block body %}
-{% set locale = {'lang': language} if language != 'en' else {} %}
-{% macro link(path) -%}{{ path }}{% if locale %}?{{ locale|urlencode }}{% endif %}{%- endmacro %}
-{% macro tag_link(name) -%}{{ url_for('search', tag=name, **locale) }}{%- endmacro %}
+{% from "links.html" import locale, link, tag_link with context %}
 
 <header class="topbar" id="top">
   <a href="{{ link('/') }}" class="brand" aria-label="{{ site.name }} home">
@@ -56,8 +54,9 @@
 {% endmacro %}
 
 {% macro shelf(kind, heading, items, count, preview=false) %}
-  {% if items %}
+  {% if count %}
   <section class="collection-section {{ kind }}-section{% if preview %} preview{% endif %}"
+           {% if not items %}hidden{% endif %}
            {% if tag %}aria-label="Matching albums"{% else %}aria-labelledby="{{ kind }}-title"{% endif %}>
     {% if not tag %}
     <div class="section-heading">
@@ -68,23 +67,8 @@
       {% endif %}
     </div>
     {% endif %}
-    <div class="cover-grid">
-      {% for item in items %}
-      <a class="cover {{ 'tag' if kind == 'tags' else item.kind }}-card"
-         href="{{ tag_link(item.title) if kind == 'tags' else link(item.url) }}">
-        {% if item.cover_url %}
-        <img src="{{ item.cover_url }}" alt="" loading="{{ 'eager' if kind == 'collections' and loop.index <= 3 else 'lazy' }}" decoding="async">
-        {% else %}{{ icon('folder' if kind == 'collections' else 'image', 'placeholder') }}{% endif %}
-        <div class="cover-label">
-          {% if item.private %}{{ icon('lock', 'tiny') }}<span class="sr-only">Shared privately</span>{% endif %}
-          <span class="cover-title">{{ item.title }}</span>
-          <span class="cover-count">{{ icon('image', 'tiny') }}
-            {% if item.matches is defined and item.matches < item.count %}{{ '{:,}'.format(item.matches) }} of {% endif %}
-            {{ '{:,}'.format(item.count) }}<span class="sr-only"> photographs</span>
-          </span>
-        </div>
-      </a>
-      {% endfor %}
+    <div class="cover-grid" data-kind="{{ kind }}">
+      {% include "cover_tiles.html" %}
     </div>
   </section>
   {% endif %}
@@ -142,14 +126,20 @@
   </div>
   {% endif %}
 
+  {% set scroll_cards = card_count and pages > 1 %}
+  {% if scroll_cards %}
+  <div id="card-list" data-page="{{ page }}" data-pages="{{ pages }}" data-total="{{ card_count }}"
+       data-revision="{{ revision }}" data-label="{{ 'albums' if tag else headings[section]|lower if section else 'items' }}">
+  {% endif %}
   {% if view == 'home' %}
     {% for kind, items in blocks.items() %}
       {{ shelf(kind, headings[kind], items, totals[kind], not section) }}
     {% endfor %}
   {% else %}
-    {{ shelf('collections', 'Collections', folders, folders|length) }}
-    {{ shelf('albums', 'Albums', albums, albums|length) }}
+    {{ shelf('collections', 'Collections', folders, totals.get('folder', 0) if view == 'folder' else folders|length) }}
+    {{ shelf('albums', 'Albums', albums, totals.get('album', 0) if view == 'folder' else albums|length) }}
   {% endif %}
+  {% if scroll_cards %}</div>{% endif %}
 
   {% if tag_view == 'albums' %}
     {% if not albums %}

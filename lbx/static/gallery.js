@@ -170,40 +170,42 @@ if (grid) density.addEventListener("click", () => {
   try { localStorage.setItem("lbx-compact", String(compact)); } catch { /* Private browsing. */ }
 });
 
-// The grid and lightbox share one contiguous range of batches. Keep absolute
-// photo indexes so opening a deep link never requires fetching earlier pages.
-function enableScrolling(data, galleryURL, photos, dialog) {
-  if (data.pages === 1) return;
+// Keep one contiguous range around the requested page. The lightbox can
+// request the same pending batch as the viewport at either boundary.
+function enableScrolling(container, data, galleryURL, label, insert, dialog) {
+  const page = Number(data.page);
+  const pages = Number(data.pages);
+  if (pages === 1) return;
   const pager = document.querySelector(".pagination");
   const observer = "IntersectionObserver" in window ? new IntersectionObserver(entries => {
     for (const entry of entries) {
-      if (entry.isIntersecting && !dialog.open) load(Number(entry.target.dataset.direction));
+      if (entry.isIntersecting && !dialog?.open) load(Number(entry.target.dataset.direction));
     }
   }, {rootMargin: "800px 0px"}) : null;
 
   function boundary(direction, page, label) {
     const button = document.createElement("button");
     button.type = "button";
-    button.className = "load-photos";
+    button.className = "load-more";
     button.dataset.direction = direction;
-    button.setAttribute("aria-controls", "photo-grid");
+    button.setAttribute("aria-controls", container.id);
     const edge = {button, page, label};
     button.textContent = label;
     button.addEventListener("click", () => {
       if (edge.stale) location.assign(galleryURL);
       else load(direction);
     });
-    grid.insertAdjacentElement(direction < 0 ? "beforebegin" : "afterend", button);
+    container.insertAdjacentElement(direction < 0 ? "beforebegin" : "afterend", button);
     return edge;
   }
 
-  const before = boundary(-1, data.page - 1, "Earlier photographs");
-  const after = boundary(1, data.page + 1, "More photographs");
+  const before = boundary(-1, page - 1, "Earlier " + label);
+  const after = boundary(1, page + 1, "More " + label);
 
   function watch(edge) {
     observer?.unobserve(edge.button);
-    edge.button.hidden = edge.page < 1 || edge.page > data.pages;
-    if (!edge.button.hidden && !edge.pending && !edge.failed && !dialog.open) {
+    edge.button.hidden = edge.page < 1 || edge.page > pages;
+    if (!edge.button.hidden && !edge.pending && !edge.failed && !dialog?.open) {
       observer?.observe(edge.button);
     }
   }
@@ -213,21 +215,20 @@ function enableScrolling(data, galleryURL, photos, dialog) {
     url.searchParams.set("page", edge.page);
     url.searchParams.set("tiles", "1");
     const response = await fetch(url);
-    if (!response.ok) throw new Error("Could not load photos");
+    if (!response.ok) throw new Error("Could not load " + label);
     const batch = await response.json();
-    if (batch.revision !== data.revision || batch.total !== data.total || batch.page !== edge.page) {
+    if (batch.revision !== Number(data.revision) || batch.total !== Number(data.total) || batch.page !== edge.page) {
       edge.stale = true;
       edge.failed = true;
       edge.button.textContent = "Gallery changed. Reload";
       return;
     }
-    const anchor = direction < 0 ? grid.firstElementChild : null;
+    const anchor = direction < 0 ? container.querySelector(".cover, [data-photo]") : null;
     const top = anchor?.getBoundingClientRect().top;
-    grid.insertAdjacentHTML(direction < 0 ? "afterbegin" : "beforeend", batch.html);
-    for (const photo of batch.photos) photos[photo.number - 1] = photo;
+    insert(batch, direction < 0 ? "afterbegin" : "beforeend");
     edge.page += direction;
     if (anchor) {
-      // Hold the current photo in place when loading above a deep link.
+      // Hold the current tile in place when loading above a deep link.
       edge.button.hidden = edge.page < 1;
       window.scrollBy({top: anchor.getBoundingClientRect().top - top, behavior: "instant"});
     }
@@ -236,22 +237,22 @@ function enableScrolling(data, galleryURL, photos, dialog) {
   function load(direction) {
     const edge = direction < 0 ? before : after;
     if (edge.stale) {
-      if (dialog.open) toast("Gallery changed. Reload to see the latest photographs.");
+      if (dialog?.open) toast("Gallery changed. Reload to see the latest photographs.");
       return;
     }
     if (edge.button.hidden || edge.pending) return edge.pending;
     observer?.unobserve(edge.button);
     edge.button.disabled = true;
-    edge.button.textContent = "Loading photographs…";
+    edge.button.textContent = "Loading " + label + "…";
     edge.failed = false;
     edge.pending = fetchBatch(edge, direction).catch(() => {
       edge.failed = true;
-      edge.button.textContent = "Couldn’t load photographs. Retry";
+      edge.button.textContent = "Couldn’t load " + label + ". Retry";
     }).finally(() => {
       edge.pending = null;
       edge.button.disabled = false;
       if (!edge.failed) edge.button.textContent = edge.label;
-      else if (dialog.open) toast(edge.button.textContent);
+      else if (dialog?.open) toast(edge.button.textContent);
       watch(edge);
     });
     return edge.pending;
@@ -263,8 +264,38 @@ function enableScrolling(data, galleryURL, photos, dialog) {
   }
   pager.hidden = true;
   observeEdges();
-  dialog.addEventListener("close", observeEdges);
+  dialog?.addEventListener("close", observeEdges);
   return load;
+}
+
+const cards = $("card-list");
+if (cards) {
+  // Back may reload the page. Start it at the batch containing the selected
+  // card instead of fetching every intervening batch to restore the position.
+  cards.addEventListener("click", event => {
+    const card = event.target.closest(".cover");
+    if (!card || event.defaultPrevented || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+    const url = new URL(location.href);
+    if (card.dataset.page === "1") url.searchParams.delete("page");
+    else url.searchParams.set("page", card.dataset.page);
+    history.replaceState({returnCard: card.href}, "", url);
+  });
+  window.addEventListener("pageshow", () => {
+    if (!history.state?.returnCard) return;
+    const card = [...cards.querySelectorAll(".cover")].find(link => link.href === history.state.returnCard);
+    if (!card) return;
+    requestAnimationFrame(() => {
+      card.focus({preventScroll: true});
+      card.scrollIntoView({block: "nearest", behavior: "instant"});
+    });
+  });
+  enableScrolling(cards, cards.dataset, location.href, cards.dataset.label, (batch, position) => {
+    for (const [kind, html] of Object.entries(batch.blocks)) {
+      const shelf = cards.querySelector(`[data-kind="${kind}"]`);
+      shelf.insertAdjacentHTML(position, html);
+      shelf.closest("section").hidden = false;
+    }
+  });
 }
 
 const dataElement = $("photo-data");
@@ -283,7 +314,10 @@ if (dataElement && typeof HTMLDialogElement !== "undefined") {
   const galleryURL = new URL(data.base, location.origin);
   galleryURL.search = location.search;
   if (data.selected) galleryURL.searchParams.delete("page");
-  const loadMore = enableScrolling(data, galleryURL, photos, dialog);
+  const loadMore = enableScrolling(grid, data, galleryURL, "photographs", (batch, position) => {
+    grid.insertAdjacentHTML(position, batch.html);
+    for (const photo of batch.photos) photos[photo.number - 1] = photo;
+  }, dialog);
 
   function detail(label, value) {
     if (!value) return;

@@ -1,0 +1,3 @@
+{% set locale = {'lang': language} if language != 'en' else {} %}
+{% macro link(path) -%}{{ path }}{% if locale %}?{{ locale|urlencode }}{% endif %}{%- endmacro %}
+{% macro tag_link(name) -%}{{ url_for('search', tag=name, **locale) }}{%- endmacro %}

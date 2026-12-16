@@ -39,11 +39,16 @@ def test_tag_views_check_visibility_and_key_revocation(deployed, library):
 
     def check(count):
         for view in ("albums", "photos"):
-            page = client.get(f"/_/search?tag=summer&view={view}").text
+            url = f"/_/search?tag=summer&view={view}"
+            page = client.get(url).text
             assert f"Albums <span>{count}</span>" in page
             assert f"Photographs <span>{count}</span>" in page
             assert (token in page) == (count == 2)
             assert ("/private/family" in page) == (count == 2)
+            batch = client.get(url + "&tiles=1").json
+            assert batch["total"] == count
+            html = batch["blocks"]["albums"] if view == "albums" else batch["html"]
+            assert (token in html) == (count == 2)
 
     check(1)
     client.get("/", query_string={"key": [key["token"] for key in library[2]["access"].values()]})

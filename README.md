@@ -179,11 +179,15 @@ album manifest.
 ### Gallery navigation
 
 The home page previews up to two rows each of top-level collections, tags
-and recent albums. **More** opens a paginated list for that section. Recent
-albums are ordered by the most recently modified photo in each album.
+and recent albums. **More** opens the full list. Recent albums are ordered
+by the most recently modified photo in each album.
 Collection, tag and album covers use a 16:10 crop and stay within 540 pixels
 even on a short row. An incomplete final row keeps the same column widths
 as the rows above.
+
+Collections, tag results and the full lists behind **More** load 24 cards
+at a time as you scroll. Open an album and use **Back** to return to its
+card. With JavaScript off, use **Previous** and **Next** to change pages.
 The Collections and Tags menus are available throughout the gallery.
 
 Inside a collection, use **←** and **→** or the arrows beside its title

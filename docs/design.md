@@ -94,7 +94,7 @@ and Tags menu. Omit it for all visible tags in alphabetical order, or use
 This setting neither assigns tags to photos nor restricts search.
 
 The server renders menus and two-row home previews from visible collections,
-featured tags and recent albums. Each section has independent pagination.
+featured tags and recent albums. Each section links to a full scrolling list.
 Only ancestors of accessible albums appear as collections, including in
 search suggestions and nested listings. This filtering happens before
 pagination. Empty albums count if accessible. An otherwise accessible
@@ -109,7 +109,7 @@ still runs a full-text search.
 
 Tag results group matching photos into albums by default. Both counts use
 the same access, tag and optional text filters before pagination. The album
-view lists 24 cards per page in path order. Cards show the matching count
+view loads batches of 24 cards in path order. Cards show the matching count
 and open the complete album. The photo view uses the continuous grid.
 The browser saves an explicit switch in a one-year `lbx_tag_view` cookie
 containing only `albums` or `photos`. A `view` in the URL takes priority
@@ -463,9 +463,15 @@ the same route with `?page=N&tiles=1`, preserving filters and language.
 The lightbox shares these requests. Each request checks access and returns
 tile HTML and photo data without rebuilding menus or album cards. The browser
 offers a reload if the library revision or result count changes between
-batches. Ordinary page links work without JavaScript. Folder listings still
-use 24 child directories per page. SQL indexes and FTS avoid loading the
-whole media library to render a page.
+batches. Ordinary page links work without JavaScript.
+
+Collection listings, tag albums and expanded home sections use the same
+viewport observer and `tiles=1` requests, with 24 cards per batch. A folder
+can return both subfolders and albums in one response. Each group goes
+into its own grid with a full count. Opening a card records its batch on
+the current history entry so Back can restore it without fetching all
+preceding cards. SQL indexes and FTS avoid loading the whole media library
+to render a page.
 
 Sync still serializes a full metadata snapshot and rebuilds effective metadata
 in O(N), with a 128 MiB HTTP request limit. A streaming/delta protocol, job queue,

@@ -288,15 +288,24 @@ def create_app(data_dir=None, api_key=None, storage=None):
         first = (page - 1) * PAGE_SIZE + 1
         return [media_dict(row, number) for number, row in enumerate(rows, start=first)]
 
+    def gallery_batch(db, page, total, **content):
+        revision = db.execute("SELECT revision FROM state WHERE id=1").fetchone()[0]
+        return jsonify(page=page, total=total, revision=revision, **content)
+
     def photo_batch(db, photos, grid, page, total):
-        # Reuse the initial grid markup without rebuilding menus or album covers.
-        return jsonify(
-            photos=photos,
-            html=render_template("photo_tiles.html", photos=photos, grid=grid, incremental=True),
-            page=page,
-            total=total,
-            revision=db.execute("SELECT revision FROM state WHERE id=1").fetchone()[0],
-        )
+        html = render_template("photo_tiles.html", photos=photos, grid=grid, incremental=True)
+        return gallery_batch(db, page, total, photos=photos, html=html)
+
+    def card_batch(db, page, total, **groups):
+        # A collection can cross from subfolders into albums in one batch.
+        blocks = {
+            kind: render_template(
+                "cover_tiles.html", kind=kind, items=items, page=page, language=g.lang, incremental=True
+            )
+            for kind, items in groups.items()
+            if items
+        }
+        return gallery_batch(db, page, total, blocks=blocks)
 
     @lru_cache(maxsize=16)
     def tag_index(revision, labels):
@@ -405,7 +414,8 @@ def create_app(data_dir=None, api_key=None, storage=None):
         return result
 
     def home(db, context, root, page):
-        section = request.args.get("section", "albums" if page > 1 else "")
+        tiles = request.args.get("tiles") == "1"
+        section = request.args.get("section", "albums" if page > 1 or tiles else "")
         if section and section not in SECTIONS:
             abort(404)
         limit = CARD_PAGE_SIZE if section else HOME_PREVIEW
@@ -427,7 +437,10 @@ def create_app(data_dir=None, api_key=None, storage=None):
                 (labels, limit, start),
             ).fetchall()
             blocks["albums"] = cards(db, map(node_dict, recent))
-        pages = max(1, (totals.get(section, 0) + limit - 1) // limit)
+        count = totals.get(section, 0)
+        if tiles and section:
+            return card_batch(db, page, count, **blocks)
+        pages = max(1, (count + limit - 1) // limit)
         return render_template(
             "gallery.html",
             **context,
@@ -436,6 +449,7 @@ def create_app(data_dir=None, api_key=None, storage=None):
             section=section,
             blocks=blocks,
             totals=totals,
+            card_count=count,
             headings=SECTIONS,
             page=page,
             pages=pages,
@@ -469,12 +483,13 @@ def create_app(data_dir=None, api_key=None, storage=None):
             )
             tiles = request.args.get("tiles") == "1"
             # Both tabs count the same authorized photos, including inherited
-            # tags. Scrolling only needs the photo count.
+            # tags. Only photo batches can skip the album count.
+            count_albums = tag and (not tiles or tag_view == "albums")
             total, album_count = db.execute(
-                "SELECT count(*), " + ("count(DISTINCT m.album)" if tag and not tiles else "0") + query, params
+                "SELECT count(*), " + ("count(DISTINCT m.album)" if count_albums else "0") + query, params
             ).fetchone()
             photos, album_rows, grid = [], [], None
-            if tag_view == "albums" and not tiles:
+            if tag_view == "albums":
                 album_rows = db.execute(
                     "SELECT n.*, count(*) AS matches" + query + " GROUP BY m.album ORDER BY m.album LIMIT ? OFFSET ?",
                     (*params, CARD_PAGE_SIZE, (page - 1) * CARD_PAGE_SIZE),
@@ -496,6 +511,9 @@ def create_app(data_dir=None, api_key=None, storage=None):
                         "AND instr(lower(n.title),lower(?))>0 ORDER BY n.path LIMIT ?",
                         (canonical(g.labels), q, CARD_PAGE_SIZE),
                     ).fetchall()
+            albums = cards(db, map(node_dict, album_rows))
+            if tiles:
+                return card_batch(db, page, album_count, albums=albums)
             context = common(db, visible_collections(db))
             return render_template(
                 "gallery.html",
@@ -504,7 +522,8 @@ def create_app(data_dir=None, api_key=None, storage=None):
                 node=None,
                 grid=grid,
                 breadcrumbs=[],
-                albums=cards(db, map(node_dict, album_rows)),
+                albums=albums,
+                card_count=album_count if tag_view == "albums" else 0,
                 folders=[],
                 photos=photos,
                 total=total,
@@ -590,6 +609,7 @@ def create_app(data_dir=None, api_key=None, storage=None):
                         current["banner_url"] = "/_/m/" + banner["public_id"]
                 view = "album"
             collections = visible_collections(db)
+            totals = {}
             if node["kind"] == "folder":
                 if path not in collections:
                     abort(404)
@@ -597,13 +617,16 @@ def create_app(data_dir=None, api_key=None, storage=None):
                 children = f"""FROM nodes n WHERE n.parent=? AND {allowed_sql()}
                     AND (n.kind='album' OR n.path IN (SELECT value FROM json_each(?)))"""
                 params = (path, canonical(g.labels), canonical(list(collections)))
-                total = db.execute("SELECT count(*) " + children, params).fetchone()[0]
+                totals = dict(db.execute("SELECT n.kind, count(*) " + children + " GROUP BY n.kind", params))
+                total = sum(totals.values())
                 rows = db.execute(
                     "SELECT n.* " + children + " ORDER BY n.kind DESC,n.path LIMIT ? OFFSET ?",
                     (*params, CARD_PAGE_SIZE, (page - 1) * CARD_PAGE_SIZE),
                 ).fetchall()
                 folders = cards(db, [node_dict(r) for r in rows if r["kind"] == "folder"])
                 albums = cards(db, [node_dict(r) for r in rows if r["kind"] == "album"])
+                if request.args.get("tiles") == "1":
+                    return card_batch(db, page, total, collections=folders, albums=albums)
                 view = "folder"
             context = common(db, collections)
             crumbs, parent = [], node["parent"]
@@ -621,6 +644,8 @@ def create_app(data_dir=None, api_key=None, storage=None):
                 breadcrumbs=list(reversed(crumbs)),
                 folders=folders,
                 albums=albums,
+                totals=totals,
+                card_count=total if view == "folder" else 0,
                 photos=photos,
                 total=total,
                 page=page,

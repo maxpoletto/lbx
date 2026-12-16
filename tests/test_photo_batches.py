@@ -24,6 +24,57 @@ def many_photos(deployed):
     return app
 
 
+@pytest.fixture
+def many_cards(many_photos, deployed):
+    app, repo, snapshot = deployed
+    folder = next(n for n in snapshot["nodes"] if n["path"] == "trips")
+    album = next(n for n in snapshot["nodes"] if n["path"] == "trips/norway")
+    for i in range(25):
+        path = f"trips/side-{i:02}"
+        snapshot["nodes"].append(dict(folder, path=path, parent="trips", title=f"Side {i}"))
+        snapshot["nodes"].append(dict(album, path=path + "/stop", parent=path, aliases=[]))
+    for i in range(51):
+        path = f"trips/ride-{i:02}"
+        title = {"en": f"Ride {i}", "it": f"Giro {i}"}
+        snapshot["nodes"].append(dict(album, path=path, title=title, aliases=[]))
+        for name, tags in (("a.jpg", ["bike"]), ("b.jpg", [])):
+            snapshot["media"].append(dict(snapshot["media"][0], album=path, filename=name, title=title, tags=tags))
+    repo.commit(snapshot, 2)
+    return app
+
+
+def test_folder_batches_cross_from_collections_to_albums(many_cards):
+    client = many_cards.test_client()
+    initial = client.get("/trips?lang=it").text
+    assert 'data-total="77"' in initial and 'data-pages="4"' in initial
+    assert initial.count('class="cover folder-card"') == 24 and 'class="cover album-card"' not in initial
+    assert 'id="collections-title">Collections <span>25' in initial
+    assert 'id="albums-title">Albums <span>52' in initial
+    batch = client.get("/trips?lang=it&page=2&tiles=1").json
+    assert (batch["total"], batch["page"], batch["revision"]) == (77, 2, 3)
+    assert batch["blocks"]["collections"].count("folder-card") == 1
+    assert batch["blocks"]["albums"].count("album-card") == 23
+    assert 'href="/trips/ride-00?lang=it"' in batch["blocks"]["albums"]
+    assert "Giro 0" in batch["blocks"]["albums"]
+    end = client.get("/trips?page=4&tiles=1").json
+    assert list(end["blocks"]) == ["albums"] and end["blocks"]["albums"].count("album-card") == 5
+
+
+def test_tag_card_batches_keep_the_match_count_and_locale(many_cards):
+    client = many_cards.test_client()
+    url = "/_/search?tag=bike&view=albums&lang=it"
+    initial = client.get(url).text
+    assert 'data-total="51"' in initial and initial.count('class="cover album-card"') == 24
+    assert "page=2" in initial
+    response = client.get(url + "&page=3&tiles=1")
+    assert "no-store" in response.headers["Cache-Control"]
+    batch = response.json
+    assert batch["total"] == 51 and "photos" not in batch
+    cards = batch["blocks"]["albums"]
+    assert cards.count("album-card") == 3 and "Giro 50" in cards and "1 of 2" in " ".join(cards.split())
+    assert 'href="/trips/ride-50?lang=it"' in cards
+
+
 @pytest.mark.parametrize(
     "url,first",
     [
@@ -78,9 +129,9 @@ def test_batch_requests_recheck_access(deployed, library):
 
 
 @pytest.mark.skipif(not os.getenv("LBX_BROWSER_TESTS"), reason="Optional Playwright test")
-def test_continuous_scrolling_in_chromium(many_photos):
+def test_continuous_scrolling_in_chromium(many_cards):
     script = Path(__file__).parents[1] / "tools/browser-scroll.cjs"
-    with make_server("127.0.0.1", 0, many_photos, threaded=True) as server:
+    with make_server("127.0.0.1", 0, many_cards, threaded=True) as server:
         thread = Thread(target=server.serve_forever, daemon=True)
         thread.start()
         try:
