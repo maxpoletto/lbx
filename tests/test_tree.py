@@ -53,6 +53,21 @@ def test_published_tree_matches_master_until_local_edits(library, deployed, caps
     assert "Disabled" not in published
 
 
+def test_visibility_summary_matches_doctor_and_tracks_unsynced_changes(library, deployed, capsys):
+    root, owner_path, _ = library
+    _, repo, _ = deployed
+    assert main(["doctor", str(root), "--visibility-only", "--no-progress"]) == 0
+    report = capsys.readouterr().out
+    assert main(["tree", str(root), "--summary"]) == 0
+    assert capsys.readouterr().out == report
+    write_json(root / "trips/manifest.json", {"enabled": False})
+    assert main(["tree", "--summary", str(root)]) == 0
+    assert "trips/ 0 / 0 0 / 0 1 / 1" in " ".join(capsys.readouterr().out.split())
+    owner_path.unlink()
+    assert main(["tree", "--data", str(repo.data_dir), "--summary"]) == 0
+    assert capsys.readouterr().out == "Server revision 1\n" + report
+
+
 def test_tree_requires_exactly_one_directory(tmp_path, capsys):
     with pytest.raises(SystemExit):
         main(["tree"])

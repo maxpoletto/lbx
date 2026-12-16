@@ -181,9 +181,10 @@ can be entered manually. `doctor` and `sync` validate them against the credentia
 After confirmation, the editor checks for concurrent changes before replacing
 the manifest with an atomic write.
 
-`doctor` reports visibility from the same inventory used for hashing.
-`doctor --visibility-only` stops after inventory. It validates metadata,
-skips the hash cache and prints just the visibility table on stdout.
+`tree --summary` prints visibility totals from the master inventory or,
+with `--data`, a published revision. The full `doctor` check uses the same
+report after hashing. The older `doctor --visibility-only` form still
+stops after inventory, skips the hash cache and prints just the table.
 Each album and its included photos count once under its top-level collection
 or the root for direct leaf albums. Disabled takes precedence over private,
 then public. Private means at least one effective access requirement,

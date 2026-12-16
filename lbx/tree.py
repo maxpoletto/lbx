@@ -7,8 +7,12 @@ from wcwidth import wcswidth
 
 from .credentials import active
 from .db import published_catalog
-from .library import inventory
-from .progress import ProgressDisplay
+
+
+def visibility(node):
+    if not node["enabled"]:
+        return "Disabled"
+    return "Private" if node["acl"] else "Public"
 
 
 def permissions(node, keys):
@@ -19,17 +23,46 @@ def permissions(node, keys):
             return name
         return name + (" [revoked]" if key["expires_at"] == 0 else " [expired]")
 
+    status = visibility(node)
     if not node["acl"]:
-        return "Public" if node["enabled"] else "Disabled"
+        return status
     groups = []
     for group in node["acl"]:
         names = " OR ".join(map(describe, group))
         groups.append(f"({names})" if len(group) > 1 else names)
-    status = "Private" if node["enabled"] else "Disabled"
     return status + " · " + " AND ".join(groups)
 
 
-def print_tree(nodes, counts, keys):
+def print_summary(nodes, photos):
+    """Count each album and its included files once, using inherited settings."""
+    groups = defaultdict(Counter)
+    totals = Counter()
+    for album in nodes:
+        if album["kind"] != "album":
+            continue
+        top, _, rest = album["path"].partition("/")
+        collection = top + "/" if rest else "(root)"
+        status = visibility(album)
+        for counts in (groups[collection], totals):
+            counts[status, "albums"] += 1
+            counts[status, "photos"] += photos[album["path"]]
+
+    columns = ("Public", "Private", "Disabled")
+    width = max(wcswidth(name) for name in ["Collection", *groups])
+    print("Visibility by collection (albums / photos)")
+    print("Collection".ljust(width), *(status.rjust(14) for status in columns), sep="  ")
+    for name, counts in [*sorted(groups.items()), ("Total", totals)]:
+        cells = [f"{counts[status, 'albums']:,} / {counts[status, 'photos']:,}" for status in columns]
+        print(name + " " * (width - wcswidth(name)), *(cell.rjust(14) for cell in cells), sep="  ")
+    if totals["Disabled", "albums"]:
+        print("Sync includes disabled albums. The gallery hides them from everyone.")
+
+
+def print_tree(nodes, counts, keys, *, summary):
+    if summary:
+        print_summary(nodes, counts)
+        return
+
     children = defaultdict(list)
     by_path = {node["path"]: node for node in nodes}
     # Each parent sorts before all its descendants. Roll up the album totals once.
@@ -59,14 +92,12 @@ def print_tree(nodes, counts, keys):
         print(f"{directory}{padding}  {count:>{digits}}  {access}")
 
 
-def master_tree(root, credentials):
-    with ProgressDisplay(compact=True) as progress:
-        tree = inventory(root, credentials, progress=progress)
+def print_inventory(tree, credentials, *, summary):
     counts = Counter({album["path"]: len(files) for album, files, _ in tree.albums})
-    print_tree(tree.nodes, counts, credentials.get("access", {}))
+    print_tree(tree.nodes, counts, credentials.get("access", {}), summary=summary)
 
 
-def server_tree(data):
+def server_tree(data, *, summary):
     with published_catalog(data) as (db, state):
         nodes = [
             dict(row, acl=json.loads(row["acl"]))
@@ -75,4 +106,4 @@ def server_tree(data):
         counts = Counter(dict(db.execute("SELECT album,count(*) FROM media GROUP BY album")))
         keys = {row["label"]: dict(row) for row in db.execute("SELECT label,expires_at FROM access_keys")}
     print(f"Server revision {state['revision']}")
-    print_tree(nodes, counts, keys)
+    print_tree(nodes, counts, keys, summary=summary)

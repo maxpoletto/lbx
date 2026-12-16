@@ -3,12 +3,9 @@ import json
 import os
 import secrets
 import sys
-from collections import Counter, defaultdict
 from pathlib import Path
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
-
-from wcwidth import wcswidth
 
 from .conversion import DEFAULT_JOBS, convert_batch
 from .credentials import credential_path, read_owner
@@ -17,6 +14,7 @@ from .images import DEFAULT_MAX_SIZE, MAX_UPLOAD_BYTES
 from .library import LibraryValidationError, inventory, scan, scan_inventory, validate_manifest
 from .progress import ProgressDisplay, ProgressEvent, byte_size
 from .storage import storage_from_environment
+from .tree import print_inventory, server_tree
 from .urls import LOOPBACK_HOSTS, parse_server_url
 from .util import LBXError, canonical, new_identity, read_json, write_json
 
@@ -250,40 +248,12 @@ def _sync_library(args, progress):
     return f"Synced. Server revision {result['revision']}."
 
 
-def print_visibility(tree):
-    """Count each album and its included files once, using inherited settings."""
-    groups = defaultdict(Counter)
-    totals = Counter()
-    for album, photos, _ in tree.albums:
-        top, _, rest = album["path"].partition("/")
-        collection = top + "/" if rest else "(root)"
-        if not album["enabled"]:
-            status = "Disabled"
-        elif album["acl"]:
-            status = "Private"
-        else:
-            status = "Public"
-        for counts in (groups[collection], totals):
-            counts[status, "albums"] += 1
-            counts[status, "photos"] += len(photos)
-
-    columns = ("Public", "Private", "Disabled")
-    width = max(wcswidth(name) for name in ["Collection", *groups])
-    print("Visibility by collection (albums / photos)")
-    print("Collection".ljust(width), *(status.rjust(14) for status in columns), sep="  ")
-    for name, counts in [*sorted(groups.items()), ("Total", totals)]:
-        cells = [f"{counts[status, 'albums']:,} / {counts[status, 'photos']:,}" for status in columns]
-        print(name + " " * (width - wcswidth(name)), *(cell.rjust(14) for cell in cells), sep="  ")
-    if totals["Disabled", "albums"]:
-        print("Sync includes disabled albums. The gallery hides them from everyone.")
-
-
 def doctor_library(args):
     with ProgressDisplay(enabled=not args.no_progress) as progress:
         credentials = owner_credentials(args)
         tree = inventory(args.root, credentials, progress=progress)
         if args.visibility_only:
-            print_visibility(tree)
+            print_inventory(tree, credentials, summary=True)
             return
         snapshot, files, warnings = scan_inventory(tree, credentials, rehash=True, progress=progress)
         if args.verify_images:
@@ -326,7 +296,7 @@ def doctor_library(args):
             )
         for warning in warnings:
             print(f"Warning: {warning}")
-        print_visibility(tree)
+        print_inventory(tree, credentials, summary=True)
         print(
             f"Library valid: {len(snapshot['nodes'])} directories, {len(snapshot['media'])} photographs, {len(files)} unique sources."
         )
@@ -484,16 +454,16 @@ Run 'lbx help COMMAND' for options, for example 'lbx help sync'.""",
 
     doctor = commands.add_parser(
         "doctor",
-        help="Check the local library and report album and photo visibility",
-        description="Report public, private and disabled albums and photos by collection. "
-        "By default, validate metadata and rehash all included photos locally.",
+        help="Check manifests and rehash all local photos",
+        description="Validate the master library, rehash every included photo and refresh the hash cache. "
+        "For a quick visibility report without reading photo contents, use lbx tree ROOT --summary.",
     )
     library_arguments(doctor)
     checks = doctor.add_mutually_exclusive_group()
     checks.add_argument(
         "--visibility-only",
         action="store_true",
-        help="Report visibility from the local inventory without hashing photos or updating the cache",
+        help="Only show the visibility report, as in lbx tree ROOT --summary",
     )
     checks.add_argument(
         "--verify-images", action="store_true", help="Decode every unique image, as the server does on upload"
@@ -509,6 +479,9 @@ Run 'lbx help COMMAND' for options, for example 'lbx help sync'.""",
     source = tree.add_mutually_exclusive_group(required=True)
     source.add_argument("root", type=Path, nargs="?", help="Master library to inventory without hashing photos")
     source.add_argument("--data", type=Path, help="Read the SQLite database in a server data directory")
+    tree.add_argument(
+        "--summary", action="store_true", help="Count public, private and disabled albums and photos by collection"
+    )
     credential_argument(tree)
     status = commands.add_parser("status", help="Read authenticated server statistics")
     library_arguments(status)
@@ -660,12 +633,13 @@ def main(argv=None):
         elif args.command == "doctor":
             doctor_library(args)
         elif args.command == "tree":
-            from .tree import master_tree, server_tree
-
             if args.data:
-                server_tree(args.data)
+                server_tree(args.data, summary=args.summary)
             else:
-                master_tree(args.root, owner_credentials(args))
+                credentials = owner_credentials(args)
+                with ProgressDisplay(compact=True) as progress:
+                    tree = inventory(args.root, credentials, progress=progress)
+                print_inventory(tree, credentials, summary=args.summary)
         elif args.command == "status":
             print(json.dumps(client_for(args, owner_credentials(args)).request("GET", "status"), indent=2))
         elif args.command == "serve":

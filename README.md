@@ -448,14 +448,15 @@ when redirected.
 | --- | --- | --- |
 | `estimate` | Validate the tree, deduplicate originals and sample cached image sizes. | None. |
 | `benchmark` | Time reads, hashing and local display JPEG conversion at several worker counts. | None. |
-| `tree` | Print every directory, photo count and access rule without hashing. | With `--data`, read the published database instead. |
-| `doctor --visibility-only` | Validate the tree and report visibility without reading photo contents or updating the cache. | None. |
+| `tree` | Print the hierarchy and access rules or use `--summary` for totals by collection. Neither reads photo contents. | With `--data`, read the published database instead. |
 | `doctor` | Validate the whole tree and rehash every supported photo; `--verify-images` also decodes each unique source. Refreshes the local hash cache. | None. |
 | `sync` | Validate the tree, hash changed files and prepare missing display JPEGs if selected. `--rehash` forces all hashes. | Negotiate missing sources, validate and store uploads, and publish metadata. |
 
 To check why a collection is missing from the gallery, run
-`./dev lbx doctor ./photos --visibility-only`. A full `doctor` run includes
-the same table. Each cell counts albums and photos after filename filters,
+`./dev lbx tree ./photos --summary`. Compare the published version with
+`./dev lbx tree --data ./data --summary` on the server. A full `doctor` run
+includes the same table. The previous `doctor --visibility-only` command
+still works. Each cell counts albums and photos after filename filters,
 including repeat copies of the same photo. Rows use top-level directory
 names. Albums directly under the library root share the `(root)` row.
 
@@ -468,7 +469,7 @@ Total               2 / 40          1 / 10          3 / 75
 Sync includes disabled albums. The gallery hides them from everyone.
 ```
 
-The report describes your local manifests, including inherited settings.
+Both reports include inherited settings.
 Public albums are open to everyone. Private albums require matching sharing
 keys. A disabled album or ancestor takes precedence over both. Sync still
 includes those files, but the gallery hides them even from key holders.
