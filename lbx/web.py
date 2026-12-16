@@ -445,6 +445,12 @@ def create_app(data_dir=None, api_key=None, storage=None):
     def search():
         q = request.args.get("q", "").strip()[:200]
         tag = request.args.get("tag", "")
+        if not tag and q.startswith("#") and q[1:].strip():
+            tag, q = q[1:].strip(), ""
+        tag_view = ""
+        if tag:
+            mode = request.args.get("view", request.cookies.get("lbx_tag_view"))
+            tag_view = "photos" if mode == "photos" else "albums"
         words = re.findall(r"\w+", q, flags=re.UNICODE)[:12]
         page = max(1, min(1_000_000, request.args.get("page", 1, type=int)))
         with repository.connect() as db:
@@ -461,21 +467,36 @@ def create_app(data_dir=None, api_key=None, storage=None):
                 " FROM media m JOIN sources s ON s.hash=m.source_hash JOIN nodes n ON n.path=m.album WHERE "
                 + " AND ".join(predicates)
             )
-            total = db.execute("SELECT count(*)" + query, params).fetchone()[0]
-            rows = db.execute(
-                f"SELECT {PHOTO_COLUMNS}" + query + " ORDER BY m.album,m.filename LIMIT ? OFFSET ?",
-                (*params, PAGE_SIZE, (page - 1) * PAGE_SIZE),
-            ).fetchall()
-            photos = photo_page(rows, page)
-            grid = grid_settings(db.execute("SELECT grid FROM nodes WHERE path=''").fetchone())
-            if request.args.get("tiles") == "1":
-                return photo_batch(db, photos, grid, page, total)
+            tiles = request.args.get("tiles") == "1"
+            # Both tabs count the same authorized photos, including inherited
+            # tags. Scrolling only needs the photo count.
+            total, album_count = db.execute(
+                "SELECT count(*), " + ("count(DISTINCT m.album)" if tag and not tiles else "0") + query, params
+            ).fetchone()
+            photos, album_rows, grid = [], [], None
+            if tag_view == "albums" and not tiles:
+                album_rows = db.execute(
+                    "SELECT n.*, count(*) AS matches" + query + " GROUP BY m.album ORDER BY m.album LIMIT ? OFFSET ?",
+                    (*params, CARD_PAGE_SIZE, (page - 1) * CARD_PAGE_SIZE),
+                ).fetchall()
+                pages = (album_count + CARD_PAGE_SIZE - 1) // CARD_PAGE_SIZE
+            else:
+                rows = db.execute(
+                    f"SELECT {PHOTO_COLUMNS}" + query + " ORDER BY m.album,m.filename LIMIT ? OFFSET ?",
+                    (*params, PAGE_SIZE, (page - 1) * PAGE_SIZE),
+                ).fetchall()
+                photos = photo_page(rows, page)
+                grid = grid_settings(db.execute("SELECT grid FROM nodes WHERE path=''").fetchone())
+                if tiles:
+                    return photo_batch(db, photos, grid, page, total)
+                pages = (total + PAGE_SIZE - 1) // PAGE_SIZE
+                if q and not tag:
+                    album_rows = db.execute(
+                        f"SELECT n.* FROM nodes n WHERE n.kind='album' AND {allowed_sql()} "
+                        "AND instr(lower(n.title),lower(?))>0 ORDER BY n.path LIMIT ?",
+                        (canonical(g.labels), q, CARD_PAGE_SIZE),
+                    ).fetchall()
             context = common(db, visible_collections(db))
-            album_rows = db.execute(
-                f"SELECT n.* FROM nodes n WHERE n.kind='album' AND {allowed_sql()} "
-                "AND ?<>'' AND instr(lower(n.title),lower(?))>0 ORDER BY n.path LIMIT 24",
-                (canonical(g.labels), q, q),
-            ).fetchall()
             return render_template(
                 "gallery.html",
                 **context,
@@ -488,9 +509,11 @@ def create_app(data_dir=None, api_key=None, storage=None):
                 photos=photos,
                 total=total,
                 page=page,
-                pages=max(1, (total + PAGE_SIZE - 1) // PAGE_SIZE),
+                pages=max(1, pages),
                 query=q,
                 tag=tag,
+                tag_view=tag_view,
+                album_count=album_count,
                 selected="",
                 base_url="/_/search",
                 sort="name",

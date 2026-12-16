@@ -20,7 +20,7 @@ def test_gallery_search_alias_and_localization(deployed):
     assert b"Norvegia" in client.get("/trips/norway?lang=it").data
     assert b"Sopra il fiordo" in client.get("/trips/norway?lang=it").data
     assert b"fjord.jpg" in client.get("/_/search?q=mountain").data
-    assert b"fjord.jpg" in client.get("/_/search?tag=travel").data
+    assert b"fjord.jpg" in client.get("/_/search?tag=travel&view=photos").data
     assert b"secret.jpg" not in client.get("/_/search?q=secret").data
     assert client.get('/_/search?q="OR%20NEAR(*)').status_code == 200
 

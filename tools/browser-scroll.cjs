@@ -63,7 +63,7 @@ async function checkGrid(browser, mobile) {
   });
 
   // A failed fetch leaves a working retry and retains the original search.
-  const results = base + "/_/search?tag=summer&lang=it";
+  const results = base + "/_/search?tag=summer&lang=it&view=photos";
   await page.goto(results);
   await page.route("**/*tiles=1", route => route.abort(), {times: 1});
   await tile(48).scrollIntoViewIfNeeded();

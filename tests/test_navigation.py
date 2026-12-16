@@ -115,7 +115,7 @@ def test_suggestions_include_nested_localized_collections_and_photo_tags(deploye
     assert ["Città e laghi", "/trips/citt%C3%A0%20%26%20laghi"] in choices["collections"]
     assert name in choices["tags"] and name not in result
     assert "Secret folder" not in result
-    assert b"fjord.jpg" in client.get("/_/search", query_string={"tag": name}).data
+    assert b'class="cover album-card"' in client.get("/_/search", query_string={"tag": name}).data
 
 
 def test_tag_menu_uses_visible_photos_and_manifest_order(deployed, library):
@@ -169,7 +169,7 @@ def test_featured_tags_filter_browsing_without_affecting_search(deployed):
     home = client.get("/").get_data(as_text=True)
     assert "tags-menu" not in home and "tags-title" not in home
     assert suggestions(home)["tags"] == ["summer", "travel"]
-    assert b"fjord.jpg" in client.get("/_/search?tag=summer").data
+    assert b"fjord.jpg" in client.get("/_/search?tag=summer&view=photos").data
 
     snapshot["site"]["featured_tags"] = ["summer", "summer"]
     with pytest.raises(LBXError, match="featured_tags"):

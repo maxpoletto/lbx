@@ -104,7 +104,16 @@ Photo counts and covers exclude inaccessible albums. The tag index is cached
 by published revision and active access labels. Search suggestions run in
 the browser using localized names of visible folders and all visible tags
 included in the page. Selecting a suggestion opens the folder or an exact
-tag search. Submitting plain text still runs a full-text search.
+tag search. A leading `#` also selects an exact tag. Submitting plain text
+still runs a full-text search.
+
+Tag results group matching photos into albums by default. Both counts use
+the same access, tag and optional text filters before pagination. The album
+view lists 24 cards per page in path order. Cards show the matching count
+and open the complete album. The photo view uses the continuous grid.
+The browser saves an explicit switch in a one-year `lbx_tag_view` cookie
+containing only `albums` or `photos`. A `view` in the URL takes priority
+without changing the recipient's preference.
 
 | Folder/album field | Default and behavior |
 | --- | --- |
@@ -123,7 +132,7 @@ tag search. Submitting plain text still runs a full-text search.
 
 Each album grid option inherits independently from the closest manifest that
 sets it. They apply at both grid densities. The lightbox has its own caption
-and counter. Search and tag results follow the root grid, including thumbnail
+and counter. Search and tag photo grids follow the root settings, including thumbnail
 size, shape, captions and numbering. Numbers refer to the position in the
 result set. A nested layout override affects only that part of the library.
 
@@ -202,7 +211,8 @@ are filtered by current authorization in SQL before pagination.
 /norway/fjord.jpg                # alias + filename, redirects
 /_/m/<stable-source-public-id>?size=medium&fmt=jpeg
 /_/search?q=mountain
-/_/search?tag=travel
+/_/search?tag=travel&view=albums
+/_/search?tag=travel&view=photos
 /_/static/...
 ```
 

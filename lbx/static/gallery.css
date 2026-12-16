@@ -131,7 +131,7 @@ kbd { font: 12px/18px monospace; color: #d0dad5; border: 1px solid #ffffff47; bo
   overflow: hidden; overflow-wrap: anywhere; font-size: 17px; font-weight: 600;
   line-height: 1.25; letter-spacing: -.02em;
 }
-.cover-count { gap: 4px; font-size: 12px; font-weight: 500; margin-left: auto }
+.cover-count { gap: 4px; font-size: 12px; font-weight: 500; margin-left: auto; flex-shrink: 0; white-space: nowrap }
 .folder-card .cover-title { font-size: 19px }
 .tag-card .cover-title::before { content: "#"; margin-right: 2px; color: #d2edac }
 @media (hover: hover) {
@@ -182,6 +182,15 @@ kbd { font: 12px/18px monospace; color: #d0dad5; border: 1px solid #ffffff47; bo
 .tags { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 9px }
 .tags a { background: #e7eee6; color: #345541; border-radius: 4px; padding: 4px 8px; font-size: 12px }
 .tags a:hover { background: #dce8d8 }
+.tag-toolbar { flex-wrap: wrap; padding-block: 13px }
+.tag-views {
+  display: flex; flex-wrap: wrap; gap: 3px; padding: 3px; background: #e7eee6; border-radius: 7px;
+  color: var(--green); font-size: 14px; font-weight: 550;
+}
+.tag-views a { padding: 8px 13px; border-radius: 5px }
+.tag-views a:hover { background: #dae6da }
+.tag-views [aria-current="page"] { background: var(--green); color: white }
+.tag-views span { margin-left: 3px; opacity: .85; font-size: .92em; font-variant-numeric: tabular-nums }
 .view-controls, .sort-form { display: flex; align-items: center; gap: 9px }
 .sort-form { font-size: 13px; color: var(--muted) }
 .sort-form select { background: transparent; border: none; color: var(--ink); padding: 5px; max-width: 150px; cursor: pointer }
@@ -244,6 +253,8 @@ kbd { font: 12px/18px monospace; color: #d0dad5; border: 1px solid #ffffff47; bo
   .cover-grid:has(> :nth-child(3):last-child) > :first-child { grid-column: 1 / -1 }
   .page-intro h1 { font-size: 23px }
   .view-controls { gap: 3px }
+  .tag-views { font-size: 13px }
+  .tag-views a { padding: 8px }
   .sort-form select { max-width: 112px; font-size: 12px }
   .photo-caption { font-size: 12px }
   .page-footer { flex-wrap: wrap; gap: 8px }

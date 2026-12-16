@@ -216,10 +216,18 @@ type. Suggestions include nested collections and unfeatured tags. Use
 the list. Press **Enter** without selecting a suggestion to search photos
 and albums for the words you typed.
 
+Select a tag or enter its exact name with a leading `#`, such as `#bike`.
+Tag results open on **Albums** by default. An album appears once if any of
+its photos match, including tags inherited from folders. A count like
+**3 of 40** means three photos match. Open the card to see all 40.
+Switch to **Photographs** to browse just the matches across albums.
+The browser remembers your last choice for other tags. Copy the results
+URL to share that view with someone who has access.
+
 ### Album layout
 
 Album photos run left to right, then top to bottom, in the same order as the
-lightbox. Albums, search results and tag views load 48 photos at a time as
+lightbox. Photo grids in albums and search results load 48 photos at a time as
 you scroll. You can keep using the arrow keys or swiping through the whole
 set. A direct link opens at that photo, and closing the lightbox brings its
 thumbnail into view. With JavaScript off, use **Previous** and **Next**.
@@ -239,7 +247,7 @@ library, add these fields to the existing root `manifest.json`.
 Each setting inherits independently. For example, a folder or album with
 `{"show_captions": false}` under that root gets a grid of squares with no
 labels. The defaults are `"original"` proportions and both labels visible.
-Search and tag results use the root grid settings so photos from different
+Search and tag photo grids use the root settings so photos from different
 albums share one layout. When enabled, labels show the caption and the
 photo's position in the results. Album overrides apply inside that album.
 

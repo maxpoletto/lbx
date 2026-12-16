@@ -66,10 +66,12 @@ function setupSearch(input) {
 
   function suggest() {
     dismiss();
-    const query = fold(input.value.trim());
+    const text = fold(input.value.trim());
+    const tagsOnly = text.startsWith("#");
+    const query = tagsOnly ? text.slice(1).trim() : text;
     if (!query) return;
     // Keep both kinds in reach even if many collections have the same prefix.
-    const matches = entries.filter(item => item.key.includes(query));
+    const matches = entries.filter(item => (!tagsOnly || item.kind === "Tag") && item.key.includes(query));
     const rank = item => item.key === query ? -1 : item.key.indexOf(query);
     matches.sort((a, b) => rank(a) - rank(b));
     const results = matches.slice(0, 8);
@@ -125,6 +127,24 @@ function setupSearch(input) {
   });
 }
 if ($("search")) setupSearch($("search"));
+
+const tagViews = document.querySelector(".tag-views");
+if (tagViews) {
+  // Only an explicit choice changes the preference. Shared links always
+  // open in the view selected by the person who copied the URL.
+  const url = new URL(location.href);
+  const current = tagViews.querySelector('[aria-current="page"]').dataset.view;
+  if (url.searchParams.get("view") !== current) {
+    url.searchParams.set("view", current);
+    history.replaceState(null, "", url);
+  }
+  tagViews.addEventListener("click", event => {
+    const link = event.target.closest("[data-view]");
+    if (!link || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    const secure = location.protocol === "https:" ? "; Secure" : "";
+    document.cookie = "lbx_tag_view=" + link.dataset.view + "; Path=/; Max-Age=31536000; SameSite=Lax" + secure;
+  });
+}
 
 $("sort")?.addEventListener("change", (event) => event.target.form.requestSubmit());
 const density = $("density-toggle");
@@ -305,7 +325,10 @@ if (dataElement && typeof HTMLDialogElement !== "undefined") {
     $("details-tags").replaceChildren();
     for (const tag of photo.tags) {
       const link = document.createElement("a");
-      link.href = "/_/search?tag=" + encodeURIComponent(tag);
+      const target = new URL("/_/search", location.origin);
+      target.searchParams.set("tag", tag);
+      if (data.lang !== "en") target.searchParams.set("lang", data.lang);
+      link.href = target.href;
       link.textContent = tag;
       $("details-tags").append(link);
     }

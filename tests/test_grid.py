@@ -126,7 +126,7 @@ def test_caption_and_number_visibility_inherit_independently(library, deployed):
     assert b'class="photo-grid square"' in page
 
 
-@pytest.mark.parametrize("search", ["q=mountain", "tag=summer"])
+@pytest.mark.parametrize("search", ["q=mountain", "tag=summer&view=photos"])
 def test_search_uses_the_root_grid_and_localized_captions(library, deployed, search):
     root, _, _ = library
     app, repo, _ = deployed

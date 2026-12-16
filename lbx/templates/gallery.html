@@ -50,9 +50,16 @@
 </header>
 <script type="application/json" id="search-data">{{ suggestions|tojson }}</script>
 
+{% macro density_button() %}
+<button class="icon-button density-toggle" id="density-toggle" title="Toggle smaller photographs"
+        aria-label="Toggle smaller photographs" aria-pressed="false">{{ icon('grid') }}</button>
+{% endmacro %}
+
 {% macro shelf(kind, heading, items, count, preview=false) %}
   {% if items %}
-  <section class="collection-section {{ kind }}-section{% if preview %} preview{% endif %}" aria-labelledby="{{ kind }}-title">
+  <section class="collection-section {{ kind }}-section{% if preview %} preview{% endif %}"
+           {% if tag %}aria-label="Matching albums"{% else %}aria-labelledby="{{ kind }}-title"{% endif %}>
+    {% if not tag %}
     <div class="section-heading">
       {% set level = 'h1' if section else 'h2' %}
       <{{ level }} id="{{ kind }}-title">{{ heading }} <span>{{ '{:,}'.format(count) }}</span></{{ level }}>
@@ -60,6 +67,7 @@
       <a class="more{% if count > items|length %} overflow{% endif %}" href="{{ url_for('browse', section=kind, **locale) }}" aria-label="More {{ heading|lower }}">More {{ icon('arrow') }}</a>
       {% endif %}
     </div>
+    {% endif %}
     <div class="cover-grid">
       {% for item in items %}
       <a class="cover {{ 'tag' if kind == 'tags' else item.kind }}-card"
@@ -70,7 +78,10 @@
         <div class="cover-label">
           {% if item.private %}{{ icon('lock', 'tiny') }}<span class="sr-only">Shared privately</span>{% endif %}
           <span class="cover-title">{{ item.title }}</span>
-          <span class="cover-count">{{ icon('image', 'tiny') }}{{ '{:,}'.format(item.count) }}<span class="sr-only"> photographs</span></span>
+          <span class="cover-count">{{ icon('image', 'tiny') }}
+            {% if item.matches is defined and item.matches < item.count %}{{ '{:,}'.format(item.matches) }} of {% endif %}
+            {{ '{:,}'.format(item.count) }}<span class="sr-only"> photographs</span>
+          </span>
         </div>
       </a>
       {% endfor %}
@@ -97,7 +108,7 @@
   {% if not section %}
   <div class="page-intro">
     {% if view == 'search' %}
-    <h1>{% if tag %}Tagged “{{ tag }}”{% elif query %}Results for “{{ query }}”{% else %}Search{% endif %}</h1>
+    <h1>{% if tag %}#{{ tag }}{% if query %} · {{ query }}{% endif %}{% elif query %}Results for “{{ query }}”{% else %}Search{% endif %}</h1>
     {% elif view != 'home' %}
     <div class="page-title">
     <h1>{% if node.private %}{{ icon('lock') }} {% endif %}{{ node.title }}</h1>
@@ -119,6 +130,18 @@
   </div>
   {% endif %}
 
+  {% if tag %}
+  <div class="section-heading tag-toolbar">
+    <nav class="tag-views" aria-label="Tag results">
+      {% for mode, name, count in [('albums', 'Albums', album_count), ('photos', 'Photographs', total)] %}
+      <a href="{{ url_for('search', tag=tag, view=mode, q=query or none, **locale) }}" data-view="{{ mode }}"
+         {% if tag_view == mode %}aria-current="page"{% endif %}>{{ name }} <span>{{ '{:,}'.format(count) }}</span></a>
+      {% endfor %}
+    </nav>
+    {% if tag_view == 'photos' and photos %}{{ density_button() }}{% endif %}
+  </div>
+  {% endif %}
+
   {% if view == 'home' %}
     {% for kind, items in blocks.items() %}
       {{ shelf(kind, headings[kind], items, totals[kind], not section) }}
@@ -128,8 +151,13 @@
     {{ shelf('albums', 'Albums', albums, albums|length) }}
   {% endif %}
 
-  {% if view in ('album', 'search') %}
+  {% if tag_view == 'albums' %}
+    {% if not albums %}
+    <div class="empty-state">{{ icon('folder') }}<h3>No matching albums</h3><p>Try a different search or tag.</p></div>
+    {% endif %}
+  {% elif view in ('album', 'search') %}
   <section class="collection-section photo-section">
+    {% if not tag %}
     <div class="section-heading photo-toolbar">
       <h2>Photographs <span>{{ total }}</span></h2>
       <div class="view-controls">
@@ -145,10 +173,10 @@
           <button class="sort-submit" type="submit">Apply</button>
         </form>
         {% endif %}
-        <button class="icon-button density-toggle" id="density-toggle" title="Toggle smaller photographs"
-                aria-label="Toggle smaller photographs" aria-pressed="false">{{ icon('grid') }}</button>
+        {{ density_button() }}
       </div>
     </div>
+    {% endif %}
     {% if photos %}
     <div class="photo-grid{% if grid.thumbnail_shape == 'square' %} square{% endif %}" id="photo-grid" data-thumbnail-size="{{ grid.thumbnail_size }}">
       {% include "photo_tiles.html" %}
@@ -170,6 +198,7 @@
 
   {% if pages > 1 %}
   {% set filters = {'section': section} if section else {'sort': sort} if view == 'album' else {'q': query, 'tag': tag} if view == 'search' else {} %}
+  {% if tag %}{% set filters = dict(filters, view=tag_view) %}{% endif %}
   <nav class="pagination" aria-label="Pages">
     {% if page > 1 %}<a href="{{ base_url if selected else '' }}?{{ dict(filters, page=page-1, **locale)|urlencode }}">← Previous</a>{% endif %}
     <span>Page {{ page }} of {{ pages }}</span>

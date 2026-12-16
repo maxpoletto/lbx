@@ -29,7 +29,7 @@ def many_photos(deployed):
     [
         ("/trips/norway?sort=name", 1),
         ("/trips/norway?sort=name:rev", 105),
-        ("/_/search?tag=summer", 1),
+        ("/_/search?tag=summer&view=photos", 1),
         ("/_/search?q=mountain", 1),
     ],
 )
