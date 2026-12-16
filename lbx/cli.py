@@ -350,20 +350,38 @@ def serve(args):
 def parser():
     result = argparse.ArgumentParser(
         prog="lbx",
+        usage="%(prog)s [-h] COMMAND ...",
         formatter_class=argparse.RawDescriptionHelpFormatter,
         description="""Publish a photo directory as a self-hosted gallery.
 
-Keep your master library on disk. Folders group albums, and each album
-contains photos with no subdirectories. The root manifest.json sets site
-defaults. Album manifests can add titles, tags and captions.
-
-Run serve with a separate data directory. From the master library's host,
-sync uploads missing photos and publishes the gallery in one step. Use
-doctor for local checks or sync --dry-run to preview changes.""",
-        epilog="""Try the bundled gallery with 'lbx demo'.
-Run 'lbx help COMMAND' for options, for example 'lbx help sync'.""",
+Keep photos in leaf albums and set library defaults in the root manifest.json.
+Run serve with a separate data directory. Preview changes with sync --dry-run
+on the master computer, then run sync to publish.""",
+        epilog="Run 'lbx help COMMAND' for details, for example 'lbx help sync'.",
     )
-    commands = result.add_subparsers(dest="command", required=True, metavar="COMMAND")
+    commands = result.add_subparsers(
+        prog=result.prog, dest="command", required=True, metavar="COMMAND", help=argparse.SUPPRESS
+    )
+
+    # Register each command and its help together. argparse's default
+    # subparser listing puts every command in a single positional group.
+    groups = {}
+
+    def group(title):
+        entries = groups[title] = []
+
+        def add(name, summary, **options):
+            entries.append((name, summary))
+            options.setdefault("description", summary + ".")
+            return commands.add_parser(name, **options)
+
+        return add
+
+    setup = group("Set up and edit")
+    inspect = group("Inspect and plan")
+    publish = group("Publish and serve")
+    sharing = group("Manage access and share")
+    maintain = group("Maintain the server")
 
     def credential_argument(command):
         command.add_argument(
@@ -380,14 +398,18 @@ Run 'lbx help COMMAND' for options, for example 'lbx help sync'.""",
             "--allow-insecure-http", action="store_true", help="Allow HTTP to a remote development server"
         )
 
-    init = commands.add_parser("init", help="Create a master library and separate owner credentials")
+    demo = setup("demo", "Try the bundled gallery locally")
+    demo.add_argument("--directory", type=Path, default=Path(".demo"))
+    demo.add_argument("--no-serve", action="store_true", help="Prepare the demo without starting the server")
+
+    init = setup("init", "Initialize a master library and owner credentials")
     library_arguments(init)
     init.add_argument("--name", default="My photographs")
     init.add_argument("--author", default="")
 
-    album = commands.add_parser(
+    album = setup(
         "album",
-        help="Edit library settings or a leaf album's manifest interactively",
+        "Edit library settings, album metadata and visibility",
         description="Choose the library root for site settings and album defaults, "
         "or a leaf album for its title, description, tags, sort order, highlight photo and title banner. "
         "Both let you enable or disable publishing, choose public or private "
@@ -397,9 +419,42 @@ Run 'lbx help COMMAND' for options, for example 'lbx help sync'.""",
     album.add_argument("directory", type=Path, help="Library root or existing leaf album")
     album.add_argument("--credentials", type=Path, help="Owner JSON for access label completion")
 
-    estimate = commands.add_parser(
+    tree = inspect(
+        "tree",
+        "Show photo counts and permissions, or totals with --summary",
+        description="List the full master tree or a published server revision, including private and disabled albums. "
+        "Folder totals include descendants. Each AND group requires one active key. "
+        "Use lbx album to edit visibility and lbx access to manage keys.",
+    )
+    source = tree.add_mutually_exclusive_group(required=True)
+    source.add_argument("root", type=Path, nargs="?", help="Master library to inventory without hashing photos")
+    source.add_argument("--data", type=Path, help="Read the SQLite database in a server data directory")
+    tree.add_argument(
+        "--summary", action="store_true", help="Count public, private and disabled albums and photos by collection"
+    )
+    credential_argument(tree)
+
+    doctor = inspect(
+        "doctor",
+        "Check manifests and rehash all local photos",
+        description="Validate the master library, rehash every included photo and refresh the hash cache. "
+        "For a quick visibility report without reading photo contents, use lbx tree ROOT --summary.",
+    )
+    library_arguments(doctor)
+    checks = doctor.add_mutually_exclusive_group()
+    checks.add_argument(
+        "--visibility-only",
+        action="store_true",
+        help="Only show the visibility report, as in lbx tree ROOT --summary",
+    )
+    checks.add_argument(
+        "--verify-images", action="store_true", help="Decode every unique image, as the server does on upload"
+    )
+    doctor.add_argument("--no-progress", action="store_true", help="Hide progress output on stderr")
+
+    estimate = inspect(
         "estimate",
-        help="Estimate storage for a fresh server offline",
+        "Estimate server storage from a local sample",
         description="Measure distinct originals and sample on-demand images locally. "
         "No server, uploads or local cache updates.",
     )
@@ -413,9 +468,9 @@ Run 'lbx help COMMAND' for options, for example 'lbx help sync'.""",
     )
     estimate.add_argument("--no-progress", action="store_true", help="Hide progress output on stderr")
 
-    benchmark = commands.add_parser(
+    benchmark = inspect(
         "benchmark",
-        help="Compare display JPEG conversion speeds locally",
+        "Compare local JPEG conversion speeds",
         description="Time local reads, hashing and display conversion on the same sample at several worker counts. "
         "Uses the root max_size (2400 if uncapped). No uploads, writes or server required.",
     )
@@ -433,7 +488,23 @@ Run 'lbx help COMMAND' for options, for example 'lbx help sync'.""",
     )
     benchmark.add_argument("--no-progress", action="store_true", help="Hide progress output on stderr")
 
-    sync = commands.add_parser("sync", help="Validate, negotiate, upload missing sources, then publish atomically")
+    server = publish("serve", "Run the local development server")
+    server.add_argument(
+        "--data",
+        type=Path,
+        default=Path("data"),
+        help="Server database and object directory, outside the master photo tree",
+    )
+    server.add_argument("--credentials", type=Path, default=os.getenv("LBX_CREDENTIALS"))
+
+    for command in (server, demo):
+        command.add_argument("--host", default="127.0.0.1")
+        command.add_argument(
+            "--port", default=DEFAULT_PORT, type=int, help="Listen on this port (default: %(default)s)"
+        )
+        command.add_argument("-v", "--verbose", action="store_true", help="Also log successful sync requests")
+
+    sync = publish("sync", "Validate, upload missing photos and publish atomically")
     library_arguments(sync)
     remote_arguments(sync)
     sync.add_argument(
@@ -452,63 +523,13 @@ Run 'lbx help COMMAND' for options, for example 'lbx help sync'.""",
         "-v", "--verbose", action="store_true", help="Show phase summaries, warnings, plan and upload paths"
     )
 
-    doctor = commands.add_parser(
-        "doctor",
-        help="Check manifests and rehash all local photos",
-        description="Validate the master library, rehash every included photo and refresh the hash cache. "
-        "For a quick visibility report without reading photo contents, use lbx tree ROOT --summary.",
-    )
-    library_arguments(doctor)
-    checks = doctor.add_mutually_exclusive_group()
-    checks.add_argument(
-        "--visibility-only",
-        action="store_true",
-        help="Only show the visibility report, as in lbx tree ROOT --summary",
-    )
-    checks.add_argument(
-        "--verify-images", action="store_true", help="Decode every unique image, as the server does on upload"
-    )
-    doctor.add_argument("--no-progress", action="store_true", help="Hide progress output on stderr")
-
-    tree = commands.add_parser(
-        "tree",
-        help="Show all folders, albums, photo counts and inherited permissions",
-        description="List the full master tree or a published server revision, including private and disabled albums. "
-        "Folder totals include descendants. Each AND group requires one active key.",
-    )
-    source = tree.add_mutually_exclusive_group(required=True)
-    source.add_argument("root", type=Path, nargs="?", help="Master library to inventory without hashing photos")
-    source.add_argument("--data", type=Path, help="Read the SQLite database in a server data directory")
-    tree.add_argument(
-        "--summary", action="store_true", help="Count public, private and disabled albums and photos by collection"
-    )
-    credential_argument(tree)
-    status = commands.add_parser("status", help="Read authenticated server statistics")
+    status = publish("status", "Check the server revision, counts and last sync")
     library_arguments(status)
     remote_arguments(status)
 
-    server = commands.add_parser("serve", help="Run the local development server")
-    server.add_argument(
-        "--data",
-        type=Path,
-        default=Path("data"),
-        help="Server database and object directory, outside the master photo tree",
-    )
-    server.add_argument("--credentials", type=Path, default=os.getenv("LBX_CREDENTIALS"))
-
-    demo = commands.add_parser("demo", help="Create an offline demo collection and start its server")
-    demo.add_argument("--directory", type=Path, default=Path(".demo"))
-    demo.add_argument("--no-serve", action="store_true", help="Prepare the demo without starting the server")
-    for command in (server, demo):
-        command.add_argument("--host", default="127.0.0.1")
-        command.add_argument(
-            "--port", default=DEFAULT_PORT, type=int, help="Listen on this port (default: %(default)s)"
-        )
-        command.add_argument("-v", "--verbose", action="store_true", help="Also log successful sync requests")
-
-    access = commands.add_parser(
+    access = sharing(
         "access",
-        help="Manage sharing keys interactively with lbx access ROOT",
+        "List, create or revoke sharing keys",
         usage="lbx access ROOT [--credentials FILE]\n       lbx access {create,list,revoke} ...",
         formatter_class=argparse.RawDescriptionHelpFormatter,
         description="""Run lbx access ROOT to see your keys, create one or revoke one.
@@ -516,7 +537,8 @@ A label such as family names a secret key in the owner file. Set an album
 to private with lbx album and assign the label. Run lbx sync to publish
 the changes, then use lbx share to print a link for a visitor.
 
-Anyone with the key can use it wherever that label grants access.""",
+Use lbx tree ROOT to see which albums require each label. Anyone with the
+key can use it wherever that label grants access.""",
         epilog="""Examples
   lbx access ./photos
   lbx access create ./photos family --expires 90
@@ -550,14 +572,15 @@ a different owner file.""",
                 "--expires", type=int, metavar="DAYS", help="Positive whole days until expiry (default never)"
             )
 
-    share = commands.add_parser(
+    share = sharing(
         "share",
-        help="Choose a destination and print a link to share",
+        "Print a link to a folder, album or photo",
         formatter_class=argparse.RawDescriptionHelpFormatter,
         description="""Run lbx share ROOT to choose a folder, album or photo with Tab.
 LBX reads local manifests, helps you choose active keys for private
 levels and shows the destination before printing a link. Public links
-need no keys. Disabled albums cannot be opened with a key.
+need no keys. Disabled albums cannot be opened with a key. Use lbx tree
+ROOT to inspect inherited permissions before sharing.
 
 Create keys with lbx access, assign labels with lbx album and run lbx
 sync before sharing. Anyone with the link can use its keys everywhere
@@ -577,9 +600,9 @@ private level, including parent folders.""",
     share.add_argument("--label", action="append", help="Key label to include. Repeat for multiple keys.")
     share.add_argument("--server", help="Base URL visitors can reach (default LBX_SERVER or owner file)")
 
-    audit = commands.add_parser(
+    audit = maintain(
         "audit",
-        help="Check server disk usage and optionally purge obsolete files",
+        "Inspect disk usage and optionally purge obsolete files",
         description="Compare local server files with the published library. The default is a read-only preview. "
         "Pause sync before purging. Back up originals before including unreferenced uploads.",
     )
@@ -589,9 +612,13 @@ private level, including parent folders.""",
         "--include-sources", action="store_true", help="Also select unused uploads, possibly full-resolution originals"
     )
     audit.add_argument("-v", "--verbose", action="store_true", help="List obsolete files and their sizes")
-    backup = commands.add_parser("backup", help="Make a consistent SQLite backup (copy object storage separately)")
+    backup = maintain("backup", "Back up SQLite (copy photo storage separately)")
     backup.add_argument("--data", type=Path, default=Path("data"))
     backup.add_argument("--output", type=Path, required=True)
+    width = max(map(len, commands.choices))
+    for title, entries in groups.items():
+        listing = "\n".join(f"  {name:<{width}}  {summary}" for name, summary in entries)
+        result.description += f"\n\n{title}\n{listing}"
     return result
 
 

@@ -22,6 +22,25 @@ def test_help_matches_short_option(command, capsys):
         assert "manifest.json" in output and "sync --dry-run" in output
 
 
+def test_help_groups_commands_by_task(capsys):
+    with pytest.raises(SystemExit) as result:
+        main(["help"])
+    assert result.value.code == 0
+    output = capsys.readouterr().out
+    assert "positional arguments" not in output
+    groups = {
+        "Set up and edit": ["demo", "init", "album"],
+        "Inspect and plan": ["tree", "doctor", "estimate", "benchmark"],
+        "Publish and serve": ["serve", "sync", "status"],
+        "Manage access and share": ["access", "share"],
+        "Maintain the server": ["audit", "backup"],
+    }
+    for title, commands in groups.items():
+        section = output.split(title + "\n")[1].split("\n\n")[0]
+        assert [line.split()[0] for line in section.splitlines()] == commands
+        assert all(len(line) <= 80 for line in section.splitlines())
+
+
 def test_init_reuses_existing_root_manifest_and_photographs(tmp_path):
     root = tmp_path / "archive"
     photo(root / "holiday/IMG_0001.jpg")

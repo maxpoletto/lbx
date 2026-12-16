@@ -37,8 +37,8 @@ python -m lbx demo
 ```
 
 With that manual environment active, use `lbx` in place of `./dev lbx` below.
-Run `./dev lbx help` (or `-h`) for an overview and `./dev lbx help sync` for
-help with a specific command.
+Run `./dev lbx help` (or `-h`) for commands grouped by task and
+`./dev lbx help sync` for help with a specific command.
 
 Open **http://127.0.0.1:8001**. To test on another port, run
 `./dev lbx demo --port 9000`. Demo invitation links use the chosen port.
@@ -528,6 +528,10 @@ marked next to their labels. The report contains private names but no keys
 or invitation links.
 
 ## Private sharing
+
+Use `tree` to inspect permissions, `access` to manage keys and `share` to
+print an invitation link. The `album` editor assigns labels to albums.
+You can do all four without running a full `doctor` check.
 
 Run `./dev lbx access ./photos` to see existing sharing keys, including
 their expiry dates. Choose **create** and give the key a label such as
