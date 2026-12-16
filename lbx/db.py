@@ -23,7 +23,7 @@ CREATE TABLE IF NOT EXISTS state (
 CREATE TABLE IF NOT EXISTS nodes (
  path TEXT PRIMARY KEY, parent TEXT, kind TEXT NOT NULL CHECK(kind IN ('folder','album')),
  title TEXT NOT NULL, description TEXT NOT NULL, tags TEXT NOT NULL, acl TEXT NOT NULL,
- enabled INTEGER NOT NULL, sort_order TEXT NOT NULL, cover TEXT, manifest_hash TEXT NOT NULL,
+ enabled INTEGER NOT NULL, sort_order TEXT NOT NULL, cover TEXT, title_photo TEXT, manifest_hash TEXT NOT NULL,
  grid TEXT NOT NULL DEFAULT '{}'
 );
 CREATE INDEX IF NOT EXISTS nodes_parent ON nodes(parent);
@@ -114,8 +114,11 @@ class Repository:
             db.executescript(SCHEMA)
             db.execute("INSERT OR IGNORE INTO state(id,session_secret) VALUES(1,?)", (secrets.token_hex(32),))
             # Existing galleries can render with the defaults before their next sync.
-            if "grid" not in {row["name"] for row in db.execute("PRAGMA table_info(nodes)")}:
+            columns = {row["name"] for row in db.execute("PRAGMA table_info(nodes)")}
+            if "grid" not in columns:
                 db.execute("ALTER TABLE nodes ADD COLUMN grid TEXT NOT NULL DEFAULT '{}'")
+            if "title_photo" not in columns:
+                db.execute("ALTER TABLE nodes ADD COLUMN title_photo TEXT")
 
     @contextmanager
     def connect(self):
@@ -255,10 +258,11 @@ class Repository:
             for node in snapshot["nodes"]:
                 db.execute(
                     """INSERT INTO nodes(path,parent,kind,title,description,tags,acl,enabled,sort_order,
-                                                cover,manifest_hash,grid) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)
+                                                cover,title_photo,manifest_hash,grid) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)
                     ON CONFLICT(path) DO UPDATE SET parent=excluded.parent,kind=excluded.kind,title=excluded.title,
                     description=excluded.description,tags=excluded.tags,acl=excluded.acl,enabled=excluded.enabled,
-                    sort_order=excluded.sort_order,cover=excluded.cover,manifest_hash=excluded.manifest_hash,
+                    sort_order=excluded.sort_order,cover=excluded.cover,title_photo=excluded.title_photo,
+                    manifest_hash=excluded.manifest_hash,
                     grid=excluded.grid""",
                     (
                         node["path"],
@@ -270,7 +274,9 @@ class Repository:
                         canonical(node["acl"]),
                         node["enabled"],
                         node["sort_order"],
-                        node["title_photo"],
+                        # Older clients sent one card image under title_photo.
+                        node.get("highlight_photo", node.get("title_photo")),
+                        node.get("title_photo") if "highlight_photo" in node else None,
                         node["manifest_hash"],
                         canonical(node.get("grid", {})),
                     ),

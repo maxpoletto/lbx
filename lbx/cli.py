@@ -419,7 +419,7 @@ Run 'lbx help COMMAND' for options, for example 'lbx help sync'.""",
         "album",
         help="Edit library settings or a leaf album's manifest interactively",
         description="Choose the library root for site settings and album defaults, "
-        "or a leaf album for its title, description, tags, sort order and cover. "
+        "or a leaf album for its title, description, tags, sort order, highlight photo and title banner. "
         "Both let you enable or disable publishing, choose public or private "
         "visibility and assign key labels created with lbx access. "
         "Press Tab to complete tags and choices. Review changes before saving.",

@@ -260,6 +260,7 @@ def test_create_album_from_suggestions_and_new_tags(library, monkeypatch, capsys
             "name:rev",
             "skip.jpg",
             "lake view.JPG",
+            "lake view.JPG",
             "",
             "",
             "yes",
@@ -274,6 +275,7 @@ def test_create_album_from_suggestions_and_new_tags(library, monkeypatch, capsys
         "title": "Lecco",
         "description": "Lake Como",
         "tags": ["summer", "blue hour"],
+        "highlight_photo": "lake view.JPG",
         "title_photo": "lake view.JPG",
         "sort_order": "name:rev",
     }
@@ -297,7 +299,9 @@ def test_update_preserves_translations_private_access_and_media(library, monkeyp
     )
     write_json(path, before, private=True)
     assert (
-        run_editor(monkeypatch, directory, "", "Norvegia 2026", "-", "-summer", "winter", "", "-", "-", "", "", "", "y")
+        run_editor(
+            monkeypatch, directory, "", "Norvegia 2026", "-", "-summer", "winter", "", "-", "", "-", "", "", "", "y"
+        )
         == 0
     )
     expected = dict(before, title={"en": "Norway", "it": "Norvegia 2026"}, tags=["winter"])
@@ -312,9 +316,9 @@ def test_keep_defaults_without_creating_or_expanding_manifest(library, monkeypat
     directory = root / "trips/new"
     photo(directory / "photo.jpg")
     (directory / "readme.md").write_text("Album notes")
-    assert run_editor(monkeypatch, directory, "", "", "", "", "", "", "") == 0
+    assert run_editor(monkeypatch, directory, "", "", "", "", "", "", "", "") == 0
     assert not (directory / "manifest.json").exists()
-    assert run_editor(monkeypatch, directory, "", "", "new tag", "", "", "", "", "", "y") == 0
+    assert run_editor(monkeypatch, directory, "", "", "new tag", "", "", "", "", "", "", "y") == 0
     assert read_json(directory / "manifest.json") == {"tags": ["new tag"]}
 
 
@@ -326,7 +330,8 @@ def test_enable_album_and_assign_private_labels_in_one_edit(library, monkeypatch
     write_json(path, {"enabled": False, "aliases": ["old"]})
     before = owner.read_bytes()
     assert (
-        run_editor(monkeypatch, directory, "", "", "", "", "", "yes", "private", "?", "missing", "inner", "", "y") == 0
+        run_editor(monkeypatch, directory, "", "", "", "", "", "", "yes", "private", "?", "missing", "inner", "", "y")
+        == 0
     )
     output = capsys.readouterr().out
     assert "Choose an active label" in output and "will be private" in output
@@ -336,9 +341,9 @@ def test_enable_album_and_assign_private_labels_in_one_edit(library, monkeypatch
     snapshot, _, _ = scan(root, credentials)
     node = next(n for n in snapshot["nodes"] if n["path"] == "2002/mountains")
     assert node["enabled"] and node["acl"] == [["inner"]]
-    assert run_editor(monkeypatch, directory, "", "", "", "", "", "n", "", "", "y") == 0
+    assert run_editor(monkeypatch, directory, "", "", "", "", "", "", "n", "", "", "y") == 0
     assert read_json(path)["enabled"] is False
-    assert run_editor(monkeypatch, directory, "", "", "", "", "", "-", "", "", "y") == 0
+    assert run_editor(monkeypatch, directory, "", "", "", "", "", "", "-", "", "", "y") == 0
     assert "enabled" not in read_json(path)
 
 
@@ -355,7 +360,7 @@ def test_album_reports_effective_inherited_settings(library, monkeypatch, capsys
     assert "cannot override" in output and "will be disabled" in output
 
 
-@pytest.mark.parametrize("answers,code", [(["New", ""], 1), (["New", "", "", "", "", "", "", "", "n"], 0)])
+@pytest.mark.parametrize("answers,code", [(["New", ""], 1), (["New", "", "", "", "", "", "", "", "", "n"], 0)])
 def test_cancel_or_eof_preserves_existing_bytes(library, monkeypatch, answers, code):
     root, _, _ = library
     directory = root / "private/family"

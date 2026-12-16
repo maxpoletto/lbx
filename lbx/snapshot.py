@@ -2,7 +2,7 @@
 
 import math
 
-from .library import SORTS, localized, string_list, validate_grid, validate_site
+from .library import PHOTO_FIELDS, SORTS, localized, string_list, validate_grid, validate_site
 from .util import LBXError, clean_path, is_digest, valid_identity
 
 
@@ -59,8 +59,6 @@ def validate_nodes(nodes, labels):
             raise LBXError("Invalid node type or sort order")
         if not is_digest(node["manifest_hash"]):
             raise LBXError("Invalid manifest hash")
-        if node["title_photo"] is not None and not isinstance(node["title_photo"], str):
-            raise LBXError("Invalid title photo")
         validate_grid(node.get("grid", {}))
         localized(node["title"], "title")
         localized(node["description"], "description")
@@ -96,6 +94,11 @@ def validate_media(media, paths):
         localized(item["title"], "title")
         localized(item["caption"], "caption")
         string_list(item["tags"], "tags")
+    for path, node in paths.items():
+        for field in PHOTO_FIELDS:
+            filename = node.get(field)
+            if filename is not None and (not isinstance(filename, str) or (path, filename) not in seen):
+                raise LBXError(f"{path}: {field} must name an included photo in this album")
 
 
 def validate_snapshot(snapshot):

@@ -127,9 +127,16 @@ and counter. Search and tag results follow the root grid, including thumbnail
 size, shape, captions and numbering. Numbers refer to the position in the
 result set. A nested layout override affects only that part of the library.
 
-Album-only fields: `aliases` (unique relative paths), `title_photo` (an included
-filename), `highlight_photo` (fallback cover if title_photo is absent), and
-`media`. A missing cover selects the first filename. Media metadata is an object
+Albums can set `aliases` (unique relative paths), `highlight_photo` for the
+card, `title_photo` for a 500 px full-width banner, and `media`. Both image
+fields accept an included filename, omission or null. The default card
+uses the smallest filename in binary order. The default banner is absent.
+The server keeps existing card choices in `nodes.cover` and adds a nullable
+`nodes.title_photo` column. Older snapshots without a `highlight_photo`
+field use their single photo setting as the card. New clients send both
+fields, even when null.
+
+Media metadata is an object
 keyed by filename with optional `title`, `caption`, and `tags`. Media titles and
 captions accept text or language objects. Tags union with inherited album tags.
 Missing media titles use the exact filename stem (only the final extension is
@@ -154,7 +161,7 @@ user through site details, tags, sorting, image limits, album layout,
 filters, enabled state and access. The version stays fixed. A home page
 heading that matches the old library name follows a rename unless edited
 separately. A leaf album gets prompts for title, description, tags, sort
-order, cover (`title_photo`), enabled state and access. The editor reports
+order, highlight and title photos, enabled state and access. The editor reports
 inherited restrictions and previews visibility after sync.
 
 Both modes read tag suggestions from folder, album and photo metadata in the

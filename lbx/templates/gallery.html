@@ -79,6 +79,13 @@
   {% endif %}
 {% endmacro %}
 
+{% if view == 'album' and node.banner_url %}
+<img class="album-banner" src="{{ node.banner_url }}?size=large"
+     srcset="{{ node.banner_url }}?size=small {{ sizes.small }}w,
+             {{ node.banner_url }}?size=medium {{ sizes.medium }}w,
+             {{ node.banner_url }}?size=large {{ sizes.large }}w"
+     sizes="100vw" alt="" fetchpriority="high">
+{% endif %}
 <main class="page-content">
   {% if view != 'home' or section %}
   <nav class="breadcrumbs" aria-label="Breadcrumb">

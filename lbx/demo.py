@@ -119,7 +119,8 @@ def prepare_demo(directory, *, server=None):
                     "tags": tags,
                     "media": metadata,
                     "aliases": ["norway"] if path == "journeys/norway" else [],
-                    "title_photo": next(iter(metadata)),
+                    "highlight_photo": next(iter(metadata)),
+                    "title_photo": "02-mountain-ridge.jpg" if path == "journeys/norway" else None,
                 },
             )
     credentials = read_json(credentials_path)

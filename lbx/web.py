@@ -546,6 +546,15 @@ def create_app(data_dir=None, api_key=None, storage=None):
                 photos = photo_page(rows, page)
                 if request.args.get("tiles") == "1":
                     return photo_batch(db, photos, current["grid"], page, total)
+                if node["title_photo"]:
+                    # The banner can be outside the current batch.
+                    banner = db.execute(
+                        "SELECT s.public_id FROM media m JOIN sources s ON s.hash=m.source_hash "
+                        "WHERE m.album=? AND m.filename=?",
+                        (node["path"], node["title_photo"]),
+                    ).fetchone()
+                    if banner:
+                        current["banner_url"] = "/_/m/" + banner["public_id"]
                 view = "album"
             collections = visible_collections(db)
             if node["kind"] == "folder":

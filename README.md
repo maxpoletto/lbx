@@ -104,9 +104,9 @@ To create or update a leaf album's `manifest.json`, use its directory instead.
 ./dev lbx album ./photos/trips/norway
 ```
 
-The album prompts cover title, description, tags, sort order, cover photo
-and publishing. You can re-enable a disabled album and set it to private
-in the same edit. Review who can see it after sync before saving.
+The album prompts cover title, description, tags, sort order, highlight and
+title photos, and publishing. You can re-enable a disabled album and set it
+to private in the same edit. Review who can see it after sync before saving.
 Disabling a parent hides every descendant. Choosing public for an album
 keeps any private requirements on its parents.
 
@@ -124,8 +124,8 @@ For existing translations, it prompts once per language.
 - Type `-summer` to remove `summer` from this album or `-` to clear its local
   tags. Inherited tags stay on the parent. Prefix a literal tag starting
   with `-`, `+` or `?` with `+`.
-- Sort order and cover photo also support completion. Type `?` to list choices.
-  The cover list respects all active filename filters.
+- Sort order and both photo prompts support completion. Type `?` to list
+  choices. Only included filenames appear.
 
 Review the changes and type `y` to save. **Ctrl+C** cancels. Keeping all defaults
 leaves a new album without a manifest. Editing reads local metadata and leaves
@@ -140,7 +140,8 @@ this manifest adds an alias and a translated caption.
   "description": "Photos from a summer trip.",
   "tags": ["travel", "summer"],
   "aliases": ["norway"],
-  "title_photo": "fjord.jpg",
+  "highlight_photo": "fjord.jpg",
+  "title_photo": "ridge.jpg",
   "media": {
     "fjord.jpg": {
       "title": "Fjord",
@@ -150,7 +151,21 @@ this manifest adds an alias and a translated caption.
 }
 ```
 
-Replace `fjord.jpg` with an actual filename, or omit `title_photo` and `media`.
+Use filenames from the album after applying filters. Both photos stay in
+the grid. You can use the same file for both, or omit either field or set
+it to `null` for its default.
+
+- `highlight_photo` represents the album in collections, recent albums and
+  search results. It defaults to the lexicographically first filename,
+  independently of the album's sort order.
+- `title_photo` adds a centered, cropped banner across the full window,
+  500 pixels high. By default there is no banner.
+
+**Upgrading an older library** — Older versions used `title_photo` for the
+album card. To keep that look, rename it to `highlight_photo` before the
+next sync. If you already set both, they now apply independently. Restart
+the updated server before syncing.
+
 All fields in album manifests are optional, so a file containing only `tags`
 or `media` is valid. A manifest caption always wins, including a translation
 or an explicit `"caption": ""` to suppress embedded text. Only the resulting

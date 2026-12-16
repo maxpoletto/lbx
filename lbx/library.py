@@ -30,6 +30,8 @@ GRID_DEFAULTS = {
     "show_photo_numbers": True,
 }
 ROOT_FIELDS = {"version", "name", "author", "url", "max_size", "upload_mode", "featured_tags", "cache_formats"}
+PHOTO_FIELDS = ("highlight_photo", "title_photo")
+ALBUM_FIELDS = {"aliases", "media", *PHOTO_FIELDS}
 FIELDS = {
     *ROOT_FIELDS,
     "title",
@@ -40,13 +42,9 @@ FIELDS = {
     "tags",
     "sort_order",
     "filter",
-    "aliases",
-    "title_photo",
-    "highlight_photo",
-    "media",
+    *ALBUM_FIELDS,
     *GRID_DEFAULTS,
 }
-ALBUM_FIELDS = {"aliases", "title_photo", "highlight_photo", "media"}
 
 
 class LibraryValidationError(LBXError):
@@ -159,9 +157,9 @@ def validate_manifest(manifest, *, root, album):
     for key in ("title", "description"):
         if key in manifest:
             localized(manifest[key], key)
-    for key in ("title_photo", "highlight_photo"):
-        if key in manifest and not isinstance(manifest[key], str):
-            raise LBXError(f"{key} must be text")
+    for key in PHOTO_FIELDS:
+        if manifest.get(key) is not None and not isinstance(manifest[key], str):
+            raise LBXError(f"{key} must be a filename or null")
     if "enabled" in manifest and type(manifest["enabled"]) is not bool:
         raise LBXError("enabled must be true or false")
     validate_grid(manifest)
@@ -350,7 +348,7 @@ def inventory(root, credentials, *, progress=None):
             "sort_order": manifest.get("sort_order", parent["sort_order"] if parent else "taken"),
             "grid": {key: manifest.get(key, default) for key, default in parent_grid.items()},
             "aliases": manifest.get("aliases", []),
-            "title_photo": manifest.get("title_photo", manifest.get("highlight_photo")),
+            **{key: manifest.get(key) for key in PHOTO_FIELDS},
             "manifest_hash": digest(manifest),
         }
         nodes.append(node)
@@ -386,8 +384,9 @@ def inventory(root, credentials, *, progress=None):
                     "Inventory", found_files, bytes_done=found_bytes, detail=f"{found_directories:,} directories"
                 )
             )
-        if node["title_photo"] and node["title_photo"] not in included:
-            errors.append(f"{manifest_path}: title_photo must name an included photo")
+        for key in PHOTO_FIELDS:
+            if node[key] is not None and node[key] not in included:
+                errors.append(f"{manifest_path}: {key} must name an included photo")
         if set(manifest.get("media", {})) - included:
             warnings.append(f"{directory}: metadata refers to absent or filtered photos")
         for entry in entries:

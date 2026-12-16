@@ -389,12 +389,9 @@ def edit_album(directory, *, credentials=None):
         if is_root:
             edit_featured_tags(data, known)
             edit_library_defaults(data)
-        else:
-            if album.photos or data.get("title_photo"):
-                edit_field(data, "title_photo", "Cover photo", data.get("highlight_photo") or "automatic", album.photos)
-            cover = data.get("title_photo", data.get("highlight_photo"))
-            if cover and cover not in album.photos:
-                raise LBXError(f"{path}: {cover} is not an included photo")
+        elif album.photos or data.get("highlight_photo") or data.get("title_photo"):
+            edit_field(data, "highlight_photo", "Highlight photo (album card)", "first filename", album.photos)
+            edit_field(data, "title_photo", "Title photo (wide banner)", "none", album.photos)
         edit_publishing(album, data, credentials)
         validate_manifest(data, root=is_root, album=not is_root)
         if data == album.manifest:

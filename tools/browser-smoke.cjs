@@ -23,6 +23,16 @@ async function checkCovers(page) {
   }
 }
 
+async function checkBanner(page) {
+  const banner = page.locator(".album-banner");
+  await banner.waitFor();
+  assert.ok(await banner.evaluate(el => {
+    const bounds = el.getBoundingClientRect();
+    return bounds.width === document.documentElement.clientWidth &&
+      bounds.height === 500 && getComputedStyle(el).objectFit === "cover";
+  }));
+}
+
 async function checkPhotoOrder(page, columns) {
   assert.equal(await page.locator("#photo-grid").evaluate(grid =>
     getComputedStyle(grid).gridTemplateColumns.split(" ").length), columns);
@@ -97,6 +107,7 @@ async function checkPhotoOrder(page, columns) {
     await checkReturnToResults(page);
     await page.locator(".brand").click();
     await page.locator(".album-card").filter({hasText: "Mountains and rivers"}).click();
+    await checkBanner(page);
     await checkPhotoOrder(page, 5);
     const firstTile = page.locator("[data-photo]").first();
     const normalWidth = (await firstTile.boundingBox()).width;
@@ -164,6 +175,7 @@ async function checkPhotoOrder(page, columns) {
     await mobile.locator("#collections-menu summary").tap();
     await mobile.locator("#collections-menu a").filter({hasText: "Travel"}).tap();
     await mobile.locator(".album-card").filter({hasText: "Mountains and rivers"}).click();
+    await checkBanner(mobile);
     await mobile.waitForLoadState("networkidle");
     assert.equal(await mobile.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
     await mobile.waitForFunction(() => [...document.querySelectorAll(".photo-tile img")].every(image => image.complete && image.naturalWidth > 0));
