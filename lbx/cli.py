@@ -605,12 +605,16 @@ its keys work. Only list and show accept the read-only --server selector.""",
         paths=False,
         print0=False,
         url=None,
+        from0=False,
+        albums=None,
     )
     actions = access.add_subparsers(dest="action")
     for action, description in (
         ("list", "List key names, status and expiry"),
         ("show", "Show albums for a key or explain an album's access requirements"),
         ("create", "Create a named key locally. Run sync to publish"),
+        ("grant", "Add a key to private albums. Preview changes before applying locally"),
+        ("remove", "Remove a key from selected private albums, preserving other grants"),
         ("revoke", "Invalidate a key everywhere after sync. Preview unless --apply is supplied"),
         ("share", "Print an invitation to a folder, album or photo using local keys"),
     ):
@@ -618,10 +622,13 @@ its keys work. Only list and show accept the read-only --server selector.""",
         credential_argument(command)
         if action in ("list", "show"):
             command.add_argument("--json", action="store_true", help="Print a machine-readable report")
-        if action in ("create", "revoke"):
+        if action in ("create", "revoke", "grant", "remove"):
             command.add_argument("key", nargs="?", help="Key name. Omit to choose interactively.")
-        if action == "revoke":
-            command.add_argument("--apply", action="store_true", help="Save the revocation locally")
+        if action in ("revoke", "grant", "remove"):
+            command.add_argument("--apply", action="store_true", help="Write local changes. Run sync to publish.")
+        if action in ("grant", "remove"):
+            command.add_argument("albums", nargs="*", help="Album paths relative to the master. Omit for a picker.")
+            command.add_argument("--from0", action="store_true", help="Read NUL-separated album paths from stdin")
         elif action == "create":
             command.add_argument(
                 "--expires", type=int, metavar="DAYS", help="Positive days until expiry (default never)"

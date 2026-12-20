@@ -613,6 +613,38 @@ starts. The keys work everywhere they grant access. The browser remembers
 keys across visits in a signed cookie. Private media, search results and
 listings require permission on every request.
 
+### Change several albums together
+
+```sh
+lbx my-photos access grant family 2026/hausstock 2026/rigi
+lbx my-photos access grant family 2026/hausstock 2026/rigi --apply
+lbx my-photos access remove family 2026/rigi --apply
+lbx my-photos sync
+```
+
+Omit the paths at a terminal to open the album picker. Type to filter,
+move with arrows or Tab, toggle with Space, clear the filter with Ctrl-U
+and press Enter to review. Ctrl-C cancels. With explicit paths, the
+default is a preview. Add `--apply` to save locally.
+
+These commands edit the selected albums' private groups. They preserve
+parent rules, refuse to empty a group and leave visibility unchanged.
+Use `album` to set private visibility first. A blocked grant identifies
+the ancestor that prevents access. LBX checks the whole batch before
+saving. Each manifest is replaced atomically. If interrupted, review
+the reported paths and repeat the command before syncing.
+
+Use NUL-separated paths for a pipeline. This previews adding `friends`
+to the private albums that `family` can open alone.
+
+```sh
+lbx my-photos access show family --print0 |
+  lbx my-photos access grant friends --from0
+```
+
+`--from0` also accepts absolute paths from `find -print0` within the
+master. Every target must identify an album by its real path.
+
 ### Revoke a key everywhere
 
 `lbx my-photos access revoke family` previews the change and warns about

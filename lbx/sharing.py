@@ -10,7 +10,9 @@ from urllib.parse import urlencode
 from .access import Access, expiry_text
 from .album import ask
 from .credentials import MAX_VIEWER_KEYS, credential_path, owner_command, permits, read_owner
+from .grants import apply_changes, input_paths, preview
 from .library import inventory
+from .picker import choose_albums
 from .urls import LOOPBACK_HOSTS, content_url, parse_server_url
 from .util import LBXError, read_json, write_json
 
@@ -117,7 +119,7 @@ def manage_access(args, report):
             require_terminal()
             print("Tab completes choices. Type ? to list them. Ctrl-C cancels.")
             Access([], keys).list_keys()
-            choices = ["show", "create", "revoke", "share"]
+            choices = ["show", "create", "grant", "remove", "revoke", "share"]
             while args.action not in choices:
                 args.action = ask("Action (" + ", ".join(choices) + ") or Enter to finish", choices=choices)
                 if not args.action:
@@ -126,6 +128,8 @@ def manage_access(args, report):
         access = Access(tree.nodes if tree else [], keys)
         if args.action in ("create", "revoke"):
             return edit_key(args, path, owner, access)
+        if args.action in ("grant", "remove"):
+            return edit_grants(args, path, owner, tree, access)
         if args.action == "share":
             return share_link(args, owner, tree, access)
 
@@ -138,6 +142,38 @@ def manage_access(args, report):
         else:
             args.key = [ask("Key", choices=list(access.keys))]
     access.show(args)
+
+
+def edit_grants(args, owner_path, owner, tree, access):
+    guided = not (args.albums or args.from0)
+    if guided:
+        require_terminal()
+        name = args.key or choose_key(access)
+        paths = choose_albums(
+            [path for path in access.albums if access.nodes[path]["enabled"] and access.local_group(path)]
+        )
+    else:
+        if not args.key:
+            raise LBXError("Supply a key name")
+        name = args.key
+        paths = input_paths(tree.root, args.albums, args.from0)
+    print(f"Master  {tree.root} · {args.action} {name}", file=sys.stderr)
+    changes = preview(access, args.action, name, paths)
+    if not changes:
+        print("No changes.", file=sys.stderr)
+        return
+    if guided:
+        if ask("Save changes?", "y/N").lower() not in ("y", "yes"):
+            print("Cancelled. No changes saved.")
+            return
+    elif not args.apply:
+        print("Preview only. Repeat with --apply to save locally.", file=sys.stderr)
+        return
+    apply_changes(tree, changes, owner_path, owner, name, args.action)
+    print(
+        f"Saved {len(changes)} albums. Run {owner_command('sync', args.root, args.credentials)} to publish.",
+        file=sys.stderr,
+    )
 
 
 def select_destination(tree, path):

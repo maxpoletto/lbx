@@ -50,7 +50,11 @@ validates manifests and builds snapshots. `snapshot.py` checks the projected
 tree at negotiation and commit, including inherited access rules. `db.py`
 owns the schema and transactions. `storage.py` handles portable object keys
 and `images.py` inspects and renders photographs. `web.py` serves pages and
-the owner API. `cli.py` implements the owner workflow.
+the owner API. `cli.py` dispatches owner commands and `profiles.py` resolves
+master identities and credentials. `access.py` evaluates permissions on
+both inventories and published revisions. `sharing.py` handles the guided
+workflow and invitations. `grants.py` validates a complete batch before
+replacing each selected manifest. `picker.py` handles terminal selection.
 `album.py` and `sharing.py` use prompt_toolkit for interactive completion
 and plain prompts for redirected input. The editor and scanner share
 filename filter matching. `credentials.py` reads the owner file and checks
