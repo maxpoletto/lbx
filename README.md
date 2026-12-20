@@ -702,14 +702,14 @@ records. Audit works with filesystem storage only.
 
 ### Running the server
 
-For development, the launcher also includes Gunicorn. On a deployed server,
-install `.[server]` in a virtual environment local to that server and invoke
-its `gunicorn` executable instead:
+For development the launcher includes Gunicorn. For production use the
+[locked image or offline server bundle](docs/deployment.md) and invoke
+the installed Gunicorn under a service manager.
 
 ```sh
-export LBX_DATA_DIR=/srv/lbx
+export LBX_DATA_DIR=/srv/lbx/data
 export LBX_API_KEY='the api_key from your owner credential file'
-./dev gunicorn --bind 127.0.0.1:8001 --workers 1 --threads 4 --timeout 180 'lbx.web:create_app()'
+/srv/lbx/venv/bin/gunicorn --bind 127.0.0.1:8001 --workers 1 --threads 4 --timeout 180 'lbx.web:create_app()'
 ```
 
 Put a TLS reverse proxy in front. Set `LBX_PROXY_HOPS=1` only when exactly one

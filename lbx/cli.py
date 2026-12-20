@@ -7,7 +7,7 @@ from pathlib import Path
 from urllib.error import HTTPError, URLError
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
-from . import profiles
+from . import __version__, profiles
 from .conversion import DEFAULT_JOBS, convert_batch
 from .credentials import credential_path, read_owner
 from .db import Repository
@@ -393,6 +393,7 @@ Select a named master (lbx my-photos tree), pass --root DIR or run inside
 the master. Use lbx library add to register an existing library.""",
         epilog="Run 'lbx help COMMAND' for details, for example 'lbx help sync'.",
     )
+    result.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
     selection = result.add_mutually_exclusive_group()
     selection.add_argument("--server", dest="remote", metavar="URL", help="Read the published library")
     selection.add_argument("--root", dest="master", type=Path, help="Master library directory")

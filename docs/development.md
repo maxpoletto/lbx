@@ -126,13 +126,21 @@ too narrow to show it. Pseudo-terminal checks also cover live HTTP upload ETA,
 cached retries, and offline image verification.
 `--no-progress` disables progress without hiding validation errors.
 
-The prototype was checked with Python 3.14, including simulated macOS/Linux
-launcher paths. The gallery/database checks also
-pass with both rollback and WAL journals. Desktop/mobile browser interactions, actual
-HTTP upload/commit/retry, and an installed wheel with the offline demo also pass.
-Docker/Compose could not be run in this environment (missing Compose plugin and
-no Docker engine access). S3 was verified through the adapter contract, without
-a live provider. The original large-library throughput target is unverified.
+## Releases
+
+Use major, minor and patch versions. During 0.x, put incompatible CLI
+changes in minor releases and keep patches compatible. The application,
+manifest and API versions are independent. Document format requirements,
+backups and recovery for any database changes.
+
+Update package constraints in `pyproject.toml` and refresh `uv.lock` with
+`uv lock --upgrade-package NAME`. Review the lock diff and the pinned
+builder, Python and proxy versions. Run the tests and build the
+[offline bundle](deployment.md#versioned-builds-and-offline-installation)
+on each target, including an S3 build. Keep downloaded dependencies out
+of Git. Record the source revision, tag the tested version and deploy the
+tested image by digest. Keep the prior release and matching backups
+available through the upgrade.
 
 ## Display upload measurements
 

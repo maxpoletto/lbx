@@ -38,6 +38,42 @@ Source uploads and image decoding can take time. The server timeout is 180
 seconds, and Caddy is configured to allow the prototype's 128 MiB request limit.
 Only upload static media that fits the prototype's documented limits.
 
+## Versioned builds and offline installation
+
+Check the installed application with `lbx --version`. The package version
+comes from `pyproject.toml`. The Docker build pins Python and uv and uses
+the same wheel builder as a native installation. The final image contains
+the runtime packages, Gunicorn, S3 support and `/app/release.json`.
+Set `LBX_REVISION` to the Git revision before building with Compose.
+
+To produce a native bundle, use a clean checkout on the same OS, processor
+architecture and Python version as the server. The build machine needs uv,
+Python with pip and venv, and access to the package index.
+
+```sh
+python3 tools/release.py dist/server --revision "$(git rev-parse HEAD)"
+```
+
+Add `--s3` for the S3 backend. Choose a new output directory for each
+build. The builder checks `uv.lock`, downloads hash-verified binary wheels
+and builds LBX with the pinned backend. It tests a clean offline install,
+dependency consistency, JPEG and WebP support, the demo and a restored
+SQLite catalog. The bundle includes wheels, a hash-locked requirements file
+and a release manifest with the target platform and artifact hashes.
+
+Transfer the entire bundle through a trusted channel. To install from it
+without a package index, run these commands in the bundle directory.
+
+```sh
+python3 -m venv /srv/lbx/venv
+/srv/lbx/venv/bin/python -m pip install --no-index --require-hashes --find-links wheels -r requirements.txt
+/srv/lbx/venv/bin/python -m pip check
+/srv/lbx/venv/bin/lbx --version
+```
+
+Use the installed Gunicorn under your service manager. Keep the application,
+data directory and owner credentials separate. Back up before upgrades.
+
 ## S3-compatible objects
 
 The Docker image includes the optional S3 dependency. Set `LBX_S3_BUCKET` and
