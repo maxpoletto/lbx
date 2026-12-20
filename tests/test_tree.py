@@ -69,8 +69,7 @@ def test_visibility_summary_matches_doctor_and_tracks_unsynced_changes(library, 
 
 
 def test_tree_requires_exactly_one_directory(tmp_path, capsys):
-    with pytest.raises(SystemExit):
-        main(["tree"])
+    assert main(["tree"]) == 1
     with pytest.raises(SystemExit):
         main(["tree", "master", "--data", "server"])
     missing = tmp_path / "missing"

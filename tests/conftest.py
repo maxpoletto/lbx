@@ -13,7 +13,8 @@ OWNER_KEY = "owner-" + "x" * 40
 
 
 @pytest.fixture(autouse=True)
-def isolated_settings(monkeypatch):
+def isolated_settings(monkeypatch, tmp_path):
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
     # Keep local deployment settings and credentials out of temporary libraries.
     for name in ("LBX_API_KEY", "LBX_CREDENTIALS", "LBX_SERVER", "LBX_S3_BUCKET", "LBX_PROXY_HOPS"):
         monkeypatch.delenv(name, raising=False)

@@ -7,6 +7,7 @@ from pathlib import Path
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
+from . import profiles
 from .conversion import DEFAULT_JOBS, convert_batch
 from .credentials import credential_path, read_owner
 from .db import Repository
@@ -15,14 +16,17 @@ from .library import LibraryValidationError, inventory, scan, scan_inventory, va
 from .progress import ProgressDisplay, ProgressEvent, byte_size
 from .storage import storage_from_environment
 from .tree import print_inventory, server_tree
-from .urls import LOOPBACK_HOSTS, parse_server_url
+from .urls import LOOPBACK_HOSTS, parse_server_url, server_origin
 from .util import LBXError, canonical, new_identity, read_json, write_json
 
 DEFAULT_PORT = 8001
 
 
-def initialize(root, *, name="My photographs", author="", credentials=None):
+def initialize(root, *, name="My photographs", author="", credentials=None, library=None, server=None):
     root = Path(root).resolve()
+    identity = new_identity()
+    if library and not credentials:
+        credentials = profiles.prepare_directory(identity["site_id"], root) / "owner.json"
     path = credential_path(root, credentials).resolve()
     if path.is_relative_to(root):
         raise LBXError("Keep owner credentials outside the master library")
@@ -43,13 +47,12 @@ def initialize(root, *, name="My photographs", author="", credentials=None):
             validate_manifest(manifest, root=True, album=False)
         except LBXError as exc:
             raise LBXError(f"{manifest_path}: {exc}") from exc
-    identity = new_identity()
     write_json(
         path,
         {
             "site_id": identity["site_id"],
             "api_key": secrets.token_urlsafe(32),
-            "server": f"http://127.0.0.1:{DEFAULT_PORT}",
+            "server": server or f"http://127.0.0.1:{DEFAULT_PORT}",
             "access": {},
         },
         private=True,
@@ -68,6 +71,8 @@ def initialize(root, *, name="My photographs", author="", credentials=None):
                 "filter": ["include:*"],
             },
         )
+    if library:
+        profiles.save(library, root, path, server)
     return path
 
 
@@ -350,15 +355,21 @@ def serve(args):
 def parser():
     result = argparse.ArgumentParser(
         prog="lbx",
-        usage="%(prog)s [-h] COMMAND ...",
+        usage="%(prog)s [-h] [LIBRARY | --root DIR] COMMAND ...",
         formatter_class=argparse.RawDescriptionHelpFormatter,
         description="""Publish a photo directory as a self-hosted gallery.
 
 Keep photos in leaf albums and set library defaults in the root manifest.json.
 Run serve with a separate data directory. Preview changes with sync --dry-run
-on the master computer, then run sync to publish.""",
+on the master computer, then run sync to publish.
+
+Select a named master (lbx my-photos tree), pass --root DIR or run inside
+the master. Use lbx library add to register an existing library.""",
         epilog="Run 'lbx help COMMAND' for details, for example 'lbx help sync'.",
     )
+    selection = result.add_mutually_exclusive_group()
+    selection.add_argument("--root", dest="master", type=Path, help="Master library directory")
+    selection.add_argument("--library", dest="library_name", help="Registered library name")
     commands = result.add_subparsers(
         prog=result.prog, dest="command", required=True, metavar="COMMAND", help=argparse.SUPPRESS
     )
@@ -388,8 +399,8 @@ on the master computer, then run sync to publish.""",
             "--credentials", type=Path, help="Owner JSON (default: <root>.owner.json, outside the library)"
         )
 
-    def library_arguments(command):
-        command.add_argument("root", type=Path, help="Master library directory")
+    def library_arguments(command, required=False):
+        command.add_argument("root", type=Path, nargs=None if required else "?", help="Master library directory")
         credential_argument(command)
 
     def remote_arguments(command):
@@ -403,9 +414,27 @@ on the master computer, then run sync to publish.""",
     demo.add_argument("--no-serve", action="store_true", help="Prepare the demo without starting the server")
 
     init = setup("init", "Initialize a master library and owner credentials")
-    library_arguments(init)
+    library_arguments(init, required=True)
+    init.add_argument("--library", help="Register a name and keep credentials in the private profile")
+    init.add_argument("--server", help="Server origin, e.g. https://photos.example.org")
     init.add_argument("--name", default="My photographs")
     init.add_argument("--author", default="")
+
+    library = setup("library", "Register, list or update named libraries")
+    operations = library.add_subparsers(dest="operation", required=True)
+    operations.add_parser("list", help="Show names, master paths and servers")
+    for operation in ("add", "set"):
+        cmd = operations.add_parser(
+            operation, help="Register a master" if operation == "add" else "Update paths or URL"
+        )
+        cmd.add_argument("name")
+        cmd.add_argument("--root", type=Path, required=operation == "add")
+        cmd.add_argument("--server", help="Gallery origin (HTTPS by default)")
+        credential_argument(cmd)
+    rename = operations.add_parser("rename", help="Change a local name")
+    rename.add_argument("name")
+    rename.add_argument("new_name")
+    operations.add_parser("forget", help="Remove only the registration").add_argument("name")
 
     album = setup(
         "album",
@@ -416,7 +445,7 @@ on the master computer, then run sync to publish.""",
         "visibility and assign key labels created with lbx access. "
         "Press Tab to complete tags and choices. Review changes before saving.",
     )
-    album.add_argument("directory", type=Path, help="Library root or existing leaf album")
+    album.add_argument("directory", type=Path, nargs="?", help="Library root or existing leaf album")
     album.add_argument("--credentials", type=Path, help="Owner JSON for access label completion")
 
     tree = inspect(
@@ -426,7 +455,7 @@ on the master computer, then run sync to publish.""",
         "Folder totals include descendants. Each AND group requires one active key. "
         "Use lbx album to edit visibility and lbx access to manage keys.",
     )
-    source = tree.add_mutually_exclusive_group(required=True)
+    source = tree.add_mutually_exclusive_group()
     source.add_argument("root", type=Path, nargs="?", help="Master library to inventory without hashing photos")
     source.add_argument("--data", type=Path, help="Read the SQLite database in a server data directory")
     tree.add_argument(
@@ -619,6 +648,7 @@ private level, including parent folders.""",
     for title, entries in groups.items():
         listing = "\n".join(f"  {name:<{width}}  {summary}" for name, summary in entries)
         result.description += f"\n\n{title}\n{listing}"
+    result.set_defaults(commands=tuple(commands.choices))
     return result
 
 
@@ -631,10 +661,25 @@ def main(argv=None):
         argv = [argv[0], "--help"]
     if len(argv) > 1 and argv[0] == "access" and argv[1] not in ("manage", "create", "list", "revoke", "-h", "--help"):
         argv = ["access", "manage", *argv[1:]]
-    args = parser().parse_args(argv)
+    cli = parser()
+    if argv and not argv[0].startswith("-") and argv[0] not in cli.get_default("commands"):
+        argv = ["--library", *argv]
+    args = cli.parse_args(argv)
     try:
-        if args.command == "init":
-            path = initialize(args.root, name=args.name, author=args.author, credentials=args.credentials)
+        profiles.select(args)
+        if args.command == "library":
+            profiles.manage(args)
+        elif args.command == "init":
+            if args.library:
+                profiles.check_name(args.library, args.commands)
+            path = initialize(
+                args.root,
+                name=args.name,
+                author=args.author,
+                credentials=args.credentials,
+                library=args.library,
+                server=server_origin(args.server) if args.server else None,
+            )
             print(
                 f"Library initialized: {args.root}\nOwner credentials: {path}\n"
                 "Run lbx doctor on the library to check its layout.\n"

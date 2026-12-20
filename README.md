@@ -82,6 +82,36 @@ from parent manifests still apply.
 
 Only the root `manifest.json` is required.
 
+### Name a library
+
+Register a master once on the machine that holds your photos.
+
+```sh
+lbx library add my-photos --root /Volumes/Photos/exports --server https://photos.example.org
+lbx library list
+lbx my-photos tree --summary
+lbx my-photos album 2026/hausstock
+lbx my-photos sync --dry-run
+```
+
+For a new master use `lbx init DIR --library my-photos --server URL`.
+A local name is independent of the title shown to visitors. You can also
+select a master with `lbx --root DIR tree`, use `lbx tree DIR`, or run
+`lbx tree` anywhere inside the master. Album paths after a library name
+or `--root` are relative to that master.
+
+Profiles live in `$XDG_CONFIG_HOME/lbx/libraries/<site_id>/`, normally
+`~/.config/lbx/libraries/<site_id>/`. A named initialization stores
+`owner.json` there. Registration references your existing owner file in
+place. Back up that file and the master, including `.lbx/identity.json`.
+Only share the API credential with the gallery server.
+
+Use `lbx library set my-photos --root DIR` after moving a master. LBX checks
+its identity. Set `--credentials FILE` if the owner file moved too. Change
+the registered origin with `--server URL` (bare hosts use HTTPS).
+`lbx library rename my-photos trips` changes the local name.
+`lbx library forget trips` leaves all photos and credentials in place.
+
 ### Edit library settings or an album
 
 Point the interactive editor at the library root to review its settings.
@@ -414,9 +444,9 @@ Keep that server running, then sync in another terminal:
 ./dev lbx sync ./photos
 ```
 
-The default credential file is a sibling of the library: `photos.owner.json`.
+For an unnamed library the default credential file is a sibling of the library: `photos.owner.json`.
 It is created with mode `0600`, outside the master tree. Pass `--credentials`
-to choose another location. Server URLs can be set with `--server`,
+to choose another location. For unregistered masters set the server URL with `--server`,
 `LBX_SERVER`, or the credential file's `server` field. Remote sync requires
 HTTPS; local loopback HTTP works for development.
 

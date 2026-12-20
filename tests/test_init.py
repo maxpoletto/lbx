@@ -29,7 +29,7 @@ def test_help_groups_commands_by_task(capsys):
     output = capsys.readouterr().out
     assert "positional arguments" not in output
     groups = {
-        "Set up and edit": ["demo", "init", "album"],
+        "Set up and edit": ["demo", "init", "library", "album"],
         "Inspect and plan": ["tree", "doctor", "estimate", "benchmark"],
         "Publish and serve": ["serve", "sync", "status"],
         "Manage access and share": ["access", "share"],

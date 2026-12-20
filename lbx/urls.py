@@ -21,5 +21,18 @@ def parse_server_url(value):
     return parsed
 
 
+def server_origin(value):
+    parsed = parse_server_url(value if "://" in value else "https://" + value)
+    if parsed.path or (parsed.scheme == "http" and parsed.hostname not in LOOPBACK_HOSTS):
+        raise LBXError("Use a server origin with HTTPS or loopback HTTP and no path")
+    host = parsed.hostname
+    if ":" in host:
+        host = f"[{host}]"
+    port = parsed.port
+    default = 443 if parsed.scheme == "https" else 80
+    suffix = f":{port}" if port and port != default else ""
+    return f"{parsed.scheme}://{host}{suffix}"
+
+
 def content_url(path):
     return "/" + quote(path, safe="/")
