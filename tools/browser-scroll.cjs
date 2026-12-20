@@ -36,6 +36,11 @@ async function checkGrid(browser, mobile) {
   await page.keyboard.press("ArrowRight");
   await waitForPhoto(49);
   assert.match(page.url(), /image-057.jpg/);
+  const pendingDownload = page.waitForEvent("download");
+  await page.locator("#download-photo").click();
+  const download = await pendingDownload;
+  assert.equal(download.suggestedFilename(), "image-057.jpg");
+  assert.equal(await download.failure(), null);
   await page.keyboard.press("Escape");
   await page.waitForURL(url);
   assert.ok(await tile(49).evaluate(el => el === document.activeElement));
