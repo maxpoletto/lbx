@@ -341,7 +341,7 @@ if (dataElement && typeof HTMLDialogElement !== "undefined") {
     label.hidden = !photo.has_title && !photo.has_caption;
     label.scrollTop = 0;
     $("lightbox-counter").textContent = String(photo.number).padStart(2, "0") + " / " + String(data.total).padStart(2, "0");
-    $("download-photo").href = photo.image + "?size=original&download=1";
+    $("download-photo").href = photo.download;
     $("previous-photo").disabled = index === 0;
     $("next-photo").disabled = index === data.total - 1;
     $("details-name").textContent = photo.filename;

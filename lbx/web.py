@@ -230,12 +230,19 @@ def create_app(data_dir=None, api_key=None, storage=None):
 
     @app.get("/_/m/<token>")
     def media_bytes(token):
+        entry = request.args.get("entry")
+        where = ""
+        params = [token, canonical(g.labels)]
+        if entry is not None:
+            album, _, filename = entry.rpartition("/")
+            where = " AND m.album=? AND m.filename=?"
+            params.extend((album, filename))
         with repository.connect() as db:
             source = db.execute(
-                f"""SELECT s.hash, s.metadata, state.site FROM sources s JOIN media m ON m.source_hash=s.hash
+                f"""SELECT s.hash, s.metadata, state.site, m.filename FROM sources s JOIN media m ON m.source_hash=s.hash
                     JOIN nodes n ON n.path=m.album JOIN state ON state.id=1
-                    WHERE s.public_id=? AND {allowed_sql()} LIMIT 1""",
-                (token, canonical(g.labels)),
+                    WHERE s.public_id=? AND {allowed_sql()}{where} LIMIT 1""",
+                params,
             ).fetchone()
         if not source:
             abort(404)
@@ -247,11 +254,12 @@ def create_app(data_dir=None, api_key=None, storage=None):
         cap = site.get("max_size", 0)
         display_edge = stored_display_edge(site, source["metadata"])
         payload = variant(repository.storage, source["hash"], size=size, fmt=fmt, cap=cap, display_edge=display_edge)
+        stem = Path(source["filename"]).stem if entry is not None else token
         response = send_file(
             io.BytesIO(payload),
             mimetype="image/webp" if fmt == "webp" else "image/jpeg",
             as_attachment=request.args.get("download") == "1",
-            download_name=f"{token}.{fmt if fmt == 'webp' else 'jpg'}",
+            download_name=f"{stem}.{fmt if fmt == 'webp' else 'jpg'}",
         )
         response.vary.add("Accept")
         return response
@@ -280,8 +288,10 @@ def create_app(data_dir=None, api_key=None, storage=None):
         item["has_caption"] = item["caption"] not in names
         item["tags"] = json.loads(item["tags"])
         item["metadata"] = json.loads(item["metadata"])
-        item["url"] = content_url(item.pop("album") + "/" + item["filename"])
+        entry = item.pop("album") + "/" + item["filename"]
+        item["url"] = content_url(entry)
         item["image"] = "/_/m/" + item.pop("public_id")
+        item["download"] = item["image"] + "?" + urlencode({"size": "original", "download": 1, "entry": entry})
         return item
 
     def photo_page(rows, page):

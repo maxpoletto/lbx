@@ -227,6 +227,11 @@ Putting a photograph in a public album also makes those bytes public when
 another reference is private. Deleting every reference makes its route return
 404 even while the unreferenced stored object remains.
 
+Lightbox downloads use the selected album entry's filename stem and the
+delivered extension (`.jpg` or `.webp`). LBX checks that exact entry against
+both the media ID and the visitor's permissions. A download by ID alone
+uses the ID as its filename to avoid revealing another album's filename.
+
 Source hashes themselves are not URLs. There is no unauthenticated content-hash
 route or access-control exception for embedding. Private embeds need a viewer
 session. Site identity must stay constant when restoring or migrating a site;
