@@ -5,7 +5,7 @@ import secrets
 import sys
 from pathlib import Path
 from urllib.error import HTTPError, URLError
-from urllib.request import Request, urlopen
+from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 from . import profiles
 from .conversion import DEFAULT_JOBS, convert_batch
@@ -15,7 +15,7 @@ from .images import DEFAULT_MAX_SIZE, MAX_UPLOAD_BYTES
 from .library import LibraryValidationError, inventory, scan, scan_inventory, validate_manifest
 from .progress import ProgressDisplay, ProgressEvent, byte_size
 from .storage import storage_from_environment
-from .tree import print_inventory, server_tree
+from .tree import print_inventory, print_published, published_report
 from .urls import LOOPBACK_HOSTS, parse_server_url, server_origin
 from .util import LBXError, canonical, new_identity, read_json, write_json
 
@@ -80,6 +80,15 @@ def owner_credentials(args):
     return read_owner(args.root, credential_path(args.root, args.credentials))
 
 
+class NoRedirects(HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        # An owner request carries a bearer credential and may contain a snapshot.
+        return None
+
+
+urlopen = build_opener(NoRedirects).open
+
+
 class Client:
     def __init__(self, server, api_key, *, allow_http=False):
         parsed = parse_server_url(server)
@@ -123,6 +132,26 @@ def client_for(args, credentials):
         os.getenv("LBX_API_KEY") or credentials["api_key"],
         allow_http=getattr(args, "allow_insecure_http", False),
     )
+
+
+def remote_report(args, endpoint="catalog"):
+    origin = server_origin(args.remote)
+    token = os.getenv("LBX_API_KEY")
+    expected = None
+    if not token:
+        matches = [profile for profile in profiles.profiles() if profile["server"] == origin]
+        if len(matches) != 1:
+            raise LBXError("Register a unique server with lbx library or supply LBX_API_KEY")
+        profile = matches[0]
+        owner = read_json(profile["credentials"])
+        expected = profile["site_id"]
+        if owner["site_id"] != expected:
+            raise LBXError("Owner file belongs to another library")
+        token = owner["api_key"]
+    report = Client(origin, token).request("GET", endpoint)
+    if expected and report.get("site_id") != expected and report.get("revision"):
+        raise LBXError("Published library identity differs from the registration")
+    return report
 
 
 def sync_library(args):
@@ -257,9 +286,6 @@ def doctor_library(args):
     with ProgressDisplay(enabled=not args.no_progress) as progress:
         credentials = owner_credentials(args)
         tree = inventory(args.root, credentials, progress=progress)
-        if args.visibility_only:
-            print_inventory(tree, credentials, summary=True)
-            return
         snapshot, files, warnings = scan_inventory(tree, credentials, rehash=True, progress=progress)
         if args.verify_images:
             from .images import inspect_image
@@ -355,7 +381,7 @@ def serve(args):
 def parser():
     result = argparse.ArgumentParser(
         prog="lbx",
-        usage="%(prog)s [-h] [LIBRARY | --root DIR] COMMAND ...",
+        usage="%(prog)s [-h] [LIBRARY | --root DIR | --server URL] COMMAND ...",
         formatter_class=argparse.RawDescriptionHelpFormatter,
         description="""Publish a photo directory as a self-hosted gallery.
 
@@ -368,6 +394,7 @@ the master. Use lbx library add to register an existing library.""",
         epilog="Run 'lbx help COMMAND' for details, for example 'lbx help sync'.",
     )
     selection = result.add_mutually_exclusive_group()
+    selection.add_argument("--server", dest="remote", metavar="URL", help="Read the published library")
     selection.add_argument("--root", dest="master", type=Path, help="Master library directory")
     selection.add_argument("--library", dest="library_name", help="Registered library name")
     commands = result.add_subparsers(
@@ -470,13 +497,7 @@ the master. Use lbx library add to register an existing library.""",
         "For a quick visibility report without reading photo contents, use lbx tree ROOT --summary.",
     )
     library_arguments(doctor)
-    checks = doctor.add_mutually_exclusive_group()
-    checks.add_argument(
-        "--visibility-only",
-        action="store_true",
-        help="Only show the visibility report, as in lbx tree ROOT --summary",
-    )
-    checks.add_argument(
+    doctor.add_argument(
         "--verify-images", action="store_true", help="Decode every unique image, as the server does on upload"
     )
     doctor.add_argument("--no-progress", action="store_true", help="Hide progress output on stderr")
@@ -705,15 +726,21 @@ def main(argv=None):
         elif args.command == "doctor":
             doctor_library(args)
         elif args.command == "tree":
-            if args.data:
-                server_tree(args.data, summary=args.summary)
+            if args.remote or args.data:
+                report = remote_report(args) if args.remote else published_report(args.data)
+                print_published(report, summary=args.summary)
             else:
                 credentials = owner_credentials(args)
                 with ProgressDisplay(compact=True) as progress:
                     tree = inventory(args.root, credentials, progress=progress)
                 print_inventory(tree, credentials, summary=args.summary)
         elif args.command == "status":
-            print(json.dumps(client_for(args, owner_credentials(args)).request("GET", "status"), indent=2))
+            report = (
+                remote_report(args, "status")
+                if args.remote
+                else client_for(args, owner_credentials(args)).request("GET", "status")
+            )
+            print(json.dumps(report, indent=2))
         elif args.command == "serve":
             serve(args)
         elif args.command == "demo":

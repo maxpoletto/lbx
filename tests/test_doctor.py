@@ -28,7 +28,7 @@ def test_visibility_counts_effective_settings_and_included_files(library, capsys
     photo(root / "trips/asia/tokyo/skip.jpg")
     photo(root / "portraits/group.jpg")
 
-    assert main(["doctor", str(root), "--visibility-only", "--no-progress"]) == 0
+    assert main(["tree", str(root), "--summary"]) == 0
     quick = capsys.readouterr()
     assert not quick.err
     rows = [" ".join(line.split()) for line in quick.out.splitlines()]
@@ -59,16 +59,14 @@ def test_visibility_only_skips_photo_contents_and_cache(library, monkeypatch, ca
         return original(path, *args, **kwargs)
 
     monkeypatch.setattr(Path, "open", checked_open)
-    assert main(["doctor", str(root), "--visibility-only"]) == 0
-    output = capsys.readouterr()
-    assert "Inventory" in output.err and "Hashing" not in output.err
-    assert "Library valid" not in output.out
     assert main(["tree", str(root), "--summary"]) == 0
-    assert capsys.readouterr().out == output.out
+    output = capsys.readouterr()
+    assert "Hashing" not in output.err
+    assert "Library valid" not in output.out
     assert not cache.exists()
 
     write_json(root / "trips/manifest.json", {"visibility": "private", "access": ["unknown"]})
-    assert main(["doctor", str(root), "--visibility-only"]) == 1
+    assert main(["tree", str(root), "--summary"]) == 1
     error = capsys.readouterr()
     assert "unknown access labels" in error.err and "Total" not in error.out
 
@@ -76,7 +74,7 @@ def test_visibility_only_skips_photo_contents_and_cache(library, monkeypatch, ca
 def test_visibility_in_empty_library_and_conflicting_checks(tmp_path, capsys):
     root = tmp_path / "empty"
     initialize(root)
-    assert main(["doctor", str(root), "--visibility-only"]) == 0
+    assert main(["tree", str(root), "--summary"]) == 0
     assert "Total 0 / 0 0 / 0 0 / 0" in " ".join(capsys.readouterr().out.split())
     with pytest.raises(SystemExit) as caught:
         main(["doctor", str(root), "--visibility-only", "--verify-images"])

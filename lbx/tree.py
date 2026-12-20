@@ -97,13 +97,26 @@ def print_inventory(tree, credentials, *, summary):
     print_tree(tree.nodes, counts, credentials.get("access", {}), summary=summary)
 
 
-def server_tree(data, *, summary):
+def published_report(data):
+    """Materialize only the directory and key information an owner can inspect."""
+
     with published_catalog(data) as (db, state):
         nodes = [
             dict(row, acl=json.loads(row["acl"]))
             for row in db.execute("SELECT path,parent,kind,enabled,acl FROM nodes")
         ]
         counts = Counter(dict(db.execute("SELECT album,count(*) FROM media GROUP BY album")))
-        keys = {row["label"]: dict(row) for row in db.execute("SELECT label,expires_at FROM access_keys")}
-    print(f"Server revision {state['revision']}")
-    print_tree(nodes, counts, keys, summary=summary)
+        keys = {row["label"]: {"expires_at": row["expires_at"]} for row in db.execute("SELECT label,expires_at FROM access_keys")}
+        return {
+            "revision": state["revision"],
+            "site_id": json.loads(state["identity"])["site_id"],
+            "synced_at": state["synced_at"],
+            "nodes": nodes,
+            "counts": counts,
+            "keys": keys,
+        }
+
+
+def print_published(report, *, summary):
+    print(f"Server revision {report['revision']}")
+    print_tree(report["nodes"], Counter(report["counts"]), report["keys"], summary=summary)

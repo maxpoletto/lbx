@@ -478,15 +478,14 @@ when redirected.
 | --- | --- | --- |
 | `estimate` | Validate the tree, deduplicate originals and sample cached image sizes. | None. |
 | `benchmark` | Time reads, hashing and local display JPEG conversion at several worker counts. | None. |
-| `tree` | Print the hierarchy and access rules or use `--summary` for totals by collection. Neither reads photo contents. | With `--data`, read the published database instead. |
+| `tree` | Print the hierarchy and access rules or use `--summary` for totals by collection. Neither reads photo contents. | Read a published revision via `lbx --server URL tree` or `tree --data DIR`. |
 | `doctor` | Validate the whole tree and rehash every supported photo; `--verify-images` also decodes each unique source. Refreshes the local hash cache. | None. |
 | `sync` | Validate the tree, hash changed files and prepare missing display JPEGs if selected. `--rehash` forces all hashes. | Negotiate missing sources, validate and store uploads, and publish metadata. |
 
 To check why a collection is missing from the gallery, run
 `./dev lbx tree ./photos --summary`. Compare the published version with
 `./dev lbx tree --data ./data --summary` on the server. A full `doctor` run
-includes the same table. The previous `doctor --visibility-only` command
-still works. Each cell counts albums and photos after filename filters,
+includes the same table. Each cell counts albums and photos after filename filters,
 including repeat copies of the same photo. Rows use top-level directory
 names. Albums directly under the library root share the `(root)` row.
 
@@ -532,6 +531,16 @@ has a 20,000-pixel bound. See the [image pipeline](docs/design.md#storage-image-
 for variant sizes and processing details.
 
 ### Inspect the hierarchy
+
+Use `lbx --server photos.example.org tree` for the live published hierarchy,
+or add `--summary` for totals. `lbx --server photos.example.org status`
+shows the revision and last sync time. Both work without the master mounted.
+LBX matches a single registered origin or uses `LBX_API_KEY` if supplied.
+This is a full owner credential. Keep it private.
+
+The global `--server` selector is read-only. Edit the master locally and
+run `sync` to publish. `--data` points at local server storage and is
+useful on the server itself.
 
 Use `tree` to check a master before sync or see what a server actually
 published. The server command runs on the host with the SQLite database.

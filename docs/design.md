@@ -183,12 +183,15 @@ the manifest with an atomic write.
 
 `tree --summary` prints visibility totals from the master inventory or,
 with `--data`, a published revision. The full `doctor` check uses the same
-report after hashing. The older `doctor --visibility-only` form still
-stops after inventory, skips the hash cache and prints just the table.
-Each album and its included photos count once under its top-level collection
+report after hashing. Each album and its included photos count once under its top-level collection
 or the root for direct leaf albums. Disabled takes precedence over private,
 then public. Private means at least one effective access requirement,
 regardless of whether a matching key is currently valid.
+
+The owner-only catalog API reads one published SQLite revision. It exposes
+site ID, revision, sync time, directory hierarchy, effective access groups,
+key names, expiry and photo counts. It excludes tokens, hashes and photo
+metadata. Only sync publishes changes to the gallery.
 
 `tree ROOT` uses the same inventory to print the complete hierarchy.
 `tree --data DIR` reads one published revision directly from SQLite. Both
@@ -286,6 +289,7 @@ All operations are owner-authenticated:
 
 ```
 GET  /_/api/v1/status
+GET  /_/api/v1/catalog
 POST /_/api/v1/sync/negotiate     # snapshot -> revision, missing hashes, retained source bytes, diff counts
 PUT  /_/api/v1/sources/<sha256>   # raw bytes; hash and image verified before insertion
 POST /_/api/v1/sync/commit        # {snapshot, revision, prune}

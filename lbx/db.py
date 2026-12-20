@@ -92,7 +92,7 @@ def published_catalog(data_dir, *, writable=False):
             db.row_factory = sqlite3.Row
             db.execute("PRAGMA foreign_keys=ON")
             db.execute("BEGIN IMMEDIATE" if writable else "BEGIN")
-            state = db.execute("SELECT revision,site FROM state WHERE id=1").fetchone()
+            state = db.execute("SELECT revision,site,synced_at,identity FROM state WHERE id=1").fetchone()
             if not state or not state["revision"] or not db.execute("SELECT 1 FROM nodes WHERE path=''").fetchone():
                 raise LBXError(f"No library published in {path}. Run sync first.")
             yield db, state

@@ -56,10 +56,10 @@ def test_published_tree_matches_master_until_local_edits(library, deployed, caps
 def test_visibility_summary_matches_doctor_and_tracks_unsynced_changes(library, deployed, capsys):
     root, owner_path, _ = library
     _, repo, _ = deployed
-    assert main(["doctor", str(root), "--visibility-only", "--no-progress"]) == 0
-    report = capsys.readouterr().out
     assert main(["tree", str(root), "--summary"]) == 0
-    assert capsys.readouterr().out == report
+    report = capsys.readouterr().out
+    assert main(["doctor", str(root), "--no-progress"]) == 0
+    assert report in capsys.readouterr().out
     write_json(root / "trips/manifest.json", {"enabled": False})
     assert main(["tree", "--summary", str(root)]) == 0
     assert "trips/ 0 / 0 0 / 0 1 / 1" in " ".join(capsys.readouterr().out.split())

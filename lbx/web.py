@@ -31,6 +31,7 @@ from .images import (
 )
 from .library import GRID_DEFAULTS, LANGUAGE, SORTS
 from .storage import storage_from_environment
+from .tree import published_report
 from .urls import content_url
 from .util import LBXError, canonical, text_value
 
@@ -164,6 +165,11 @@ def create_app(data_dir=None, api_key=None, storage=None):
     def health():
         return jsonify(status="ok")
 
+    @app.get("/_/api/v1/catalog")
+    @owner
+    def catalog():
+        return jsonify(published_report(repository.data_dir))
+
     @app.get("/_/api/v1/status")
     @owner
     def status():
@@ -174,6 +180,7 @@ def create_app(data_dir=None, api_key=None, storage=None):
             photos = db.execute("SELECT count(*) FROM media").fetchone()[0]
             sources = db.execute("SELECT count(*),coalesce(sum(byte_size),0) FROM sources").fetchone()
         return jsonify(
+            site_id=json.loads(state["identity"])["site_id"] if state["identity"] else None,
             revision=state["revision"],
             synced_at=state["synced_at"],
             albums=albums,
