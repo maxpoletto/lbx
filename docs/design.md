@@ -24,9 +24,9 @@ and a Docker image definition record the Python environment.
 | --- | --- |
 | Stable media IDs after restore or move | Truncated 144-bit HMAC-SHA256 of source SHA-256, using the master `.lbx/identity.json` secret. Identity travels to the authenticated server, not to viewers. |
 | Precious server state | All content and sharing authorization can be rebuilt from the master tree plus separate owner credentials. Sessions are expendable. No view statistics are collected. |
-| Access tokens in manifests | `access` contains labels only. Raw tokens stay in the owner's credential file; the server receives SHA-256 token hashes and expiry times. |
+| Access tokens in manifests | `access` contains key names only. Raw tokens stay in the owner's credential file; the server receives SHA-256 token hashes and expiry times. |
 | Private image URL behavior | Every image route checks current authorization. No unlisted bypass and no hash-addressed public endpoint. |
-| Arbitrarily nested privacy | Every private node on the path adds a required group. Any label within each group suffices; every group must be satisfied. Public descendants do not cancel private ancestors. |
+| Arbitrarily nested privacy | Every private node on the path adds a required group. Each group requires one active key. Public descendants do not cancel private ancestors. |
 | Default filter | `include:*`; globs are case-sensitive and match the filename, not the relative path. Child rules run first, then parent rules; first match wins. |
 | Incremental sync | Client always scans the tree; `(size, mtime_ns, ctime_ns)` caches SHA-256 locally. The server revision detects competing publication, not local changes. `--rehash` verifies every file. |
 | Deletion | Compare the complete local snapshot to server metadata. CLI and server both refuse removal without `--prune`. No client deletion history is needed. |
@@ -101,7 +101,7 @@ pagination. Empty albums count if accessible. An otherwise accessible
 non-root folder with no visible albums returns 404 on a direct visit.
 The root can still show the empty library state.
 Photo counts and covers exclude inaccessible albums. The tag index is cached
-by published revision and active access labels. Search suggestions run in
+by published revision and active key names. Search suggestions run in
 the browser using localized names of visible folders and all visible tags
 included in the page. Selecting a suggestion opens the folder or an exact
 tag search. A leading `#` also selects an exact tag. Submitting plain text
@@ -121,7 +121,7 @@ without changing the recipient's preference.
 | `description` | Text or language object; missing or empty text falls back to local `readme.md`. Not inherited. Safe CommonMark with HTML disabled. |
 | `enabled` | True; AND with effective parent setting. |
 | `visibility` | Public; private adds an access group to all descendants. |
-| `access` | List of known key labels. Required and nonempty when private. |
+| `access` | List of known key names. Required and nonempty when private. |
 | `tags` | Sorted, deduplicated union with parent. |
 | `sort_order` | Child wins; root defaults to `taken`. |
 | `thumbnail_shape` | `"original"` keeps photo proportions (default). `"square"` center-crops album thumbnails in the browser. The closest setting wins. |
@@ -176,7 +176,7 @@ inherited restrictions and previews visibility after sync.
 Both modes read tag suggestions from folder, album and photo metadata in the
 master tree without hashing or decoding photos. The editor works offline.
 When an owner file is available, the private access prompt offers active
-labels from that file. Before initialization or without credentials, labels
+key names from that file. Before initialization or without credentials, names
 can be entered manually. `doctor` and `sync` validate them against the credentials.
 After confirmation, the editor checks for concurrent changes before replacing
 the manifest with an atomic write.
@@ -244,23 +244,21 @@ a nonempty server rejects a different identity rather than replacing a library.
 
 Owner API requests require `Authorization: Bearer <api_key>`. `init` generates
 256-bit random API and identity secrets, stored separately. Sharing tokens are
-256-bit random URL-safe values. Labels are human-readable references, not
-secrets. The prototype supports optional expiries and local revocation followed
-by sync. There is no server-only key lifecycle state to lose during a rebuild.
+256-bit random URL-safe values. The owner file holds these tokens and their
+expiry times. Manifests contain key names. Revoking a key preserves its name
+so manifests still validate. Publish all local changes with `sync`.
 
-`lbx access ROOT` lists key labels and status, then offers to create or
-revoke a key. The guided editor checks for concurrent changes to the owner
-file before saving. The explicit `access create ROOT LABEL` form also prints
-the token. Revoking a key preserves its label so manifests still validate.
+`lbx access list` and `lbx access show` use the master or an authenticated
+published catalog. Each private level appends a group of alternatives.
+The report follows the parent chain to identify the source of each group.
+A disabled ancestor blocks all access. The global `--server` selector
+only accepts read-only commands.
 
-`lbx share ROOT [PATH]` inventories the local tree without hashing images
-or updating the cache. It offers included photos and enabled destinations,
-checks each inherited private requirement and asks which active key to
-use when needed. Folder links must also unlock at least one album. A
-preview shows the destination and labels before printing any secret.
-Passing both a path and `--label` retains the direct form, which checks
-key status and path syntax without consulting manifests. This also lets
-scripts link to server aliases. Neither mode contacts the server.
+`lbx access share` checks local manifests, active keys and enabled
+destinations without hashing photos. Folder links must open at least one
+album. Alias paths resolve to the canonical destination. The CLI reports
+how many other private albums the supplied keys can open, then prints the
+invitation locally.
 
 Opening `?key=TOKEN` (repeat for multiple keys) validates token hashes, puts up
 to 24 hashes in a signed cookie, and redirects to the URL without keys. A form
@@ -296,7 +294,7 @@ POST /_/api/v1/sync/commit        # {snapshot, revision, prune}
 ```
 
 The snapshot contains site settings, effective nodes, media references, access
-labels/hashes/expiries, and site identity. It includes every directory and every
+key names, token hashes and expiries, and site identity. It includes every directory and every
 included photo, not just changed manifests. Source bytes are separately
 negotiated and uploaded once per distinct hash. A local stat cache avoids
 rehashing unchanged photographs. Include/exclude changes and ancestor metadata

@@ -173,7 +173,7 @@ def validate_manifest(manifest, *, root, album):
         if key in manifest:
             string_list(manifest[key], key)
     if manifest.get("visibility") == "private" and not manifest.get("access"):
-        raise LBXError("A private node requires at least one access label")
+        raise LBXError("A private node requires at least one access key")
     for rule in manifest.get("filter", []):
         action, sep, pattern = rule.partition(":")
         if action not in ("include", "exclude") or not sep or not pattern:
@@ -320,7 +320,7 @@ def inventory(root, credentials, *, progress=None):
             site_manifest = manifest
         unknown_labels = set(manifest.get("access", [])) - keys.keys()
         if unknown_labels:
-            errors.append(f"{manifest_path}: unknown access labels: {', '.join(sorted(unknown_labels))}")
+            errors.append(f"{manifest_path}: unknown access keys: {', '.join(sorted(unknown_labels))}")
         filters = manifest.get("filter", []) + (parent["filters"] if parent else [])
         tags = sorted(set(manifest.get("tags", [])) | set(parent["tags"] if parent else []))
         acl = list(parent["acl"]) if parent else []

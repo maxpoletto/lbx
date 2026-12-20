@@ -469,11 +469,11 @@ the master. Use lbx library add to register an existing library.""",
         description="Choose the library root for site settings and album defaults, "
         "or a leaf album for its title, description, tags, sort order, highlight photo and title banner. "
         "Both let you enable or disable publishing, choose public or private "
-        "visibility and assign key labels created with lbx access. "
+        "visibility and assign key names created with lbx access. "
         "Press Tab to complete tags and choices. Review changes before saving.",
     )
     album.add_argument("directory", type=Path, nargs="?", help="Library root or existing leaf album")
-    album.add_argument("--credentials", type=Path, help="Owner JSON for access label completion")
+    album.add_argument("--credentials", type=Path, help="Owner JSON for key name completion")
 
     tree = inspect(
         "tree",
@@ -579,76 +579,65 @@ the master. Use lbx library add to register an existing library.""",
 
     access = sharing(
         "access",
-        "List, create or revoke sharing keys",
-        usage="lbx access ROOT [--credentials FILE]\n       lbx access {create,list,revoke} ...",
+        "Inspect permissions, manage keys and print invitations",
         formatter_class=argparse.RawDescriptionHelpFormatter,
-        description="""Run lbx access ROOT to see your keys, create one or revoke one.
-A label such as family names a secret key in the owner file. Set an album
-to private with lbx album and assign the label. Run lbx sync to publish
-the changes, then use lbx share to print a link for a visitor.
-
-Use lbx tree ROOT to see which albums require each label. Anyone with the
-key can use it wherever that label grants access.""",
+        description="""Run lbx access inside a master for a guided menu with Tab completion.
+Use lbx album to set private visibility, then sync to publish local changes.
+Each private level requires one active key. A link grants access wherever
+its keys work. Only list and show accept the read-only --server selector.""",
         epilog="""Examples
-  lbx access ./photos
-  lbx access create ./photos family --expires 90
-  lbx access list ./photos
-  lbx access revoke ./photos family
-  lbx sync ./photos
-
-Use lbx help access create for options. Pass --credentials FILE to use
-a different owner file.""",
+  lbx my-photos access list
+  lbx --root ./photos access show family
+  lbx --server photos.example.org access show 2026/rigi
+  lbx my-photos access share 2026/rigi --key family""",
     )
-    actions = access.add_subparsers(dest="action", required=True, metavar="ACTION")
-    for action, summary in (
-        ("manage", "List keys and guide creation or revocation"),
-        ("create", "Create a key with an optional expiry in days"),
-        ("list", "Show labels, status and expiry dates without revealing keys"),
-        ("revoke", "Invalidate a key and its existing sessions after the next sync"),
+    credential_argument(access)
+    access.set_defaults(
+        credentials=None,
+        key=None,
+        expires=None,
+        apply=False,
+        server=None,
+        path=None,
+        subject=None,
+        album=None,
+        json=False,
+        paths=False,
+        print0=False,
+        url=None,
+    )
+    actions = access.add_subparsers(dest="action")
+    for action, description in (
+        ("list", "List key names, status and expiry"),
+        ("show", "Show albums for a key or explain an album's access requirements"),
+        ("create", "Create a named key locally. Run sync to publish"),
+        ("revoke", "Invalidate a key everywhere after sync. Preview unless --apply is supplied"),
+        ("share", "Print an invitation to a folder, album or photo using local keys"),
     ):
-        command = actions.add_parser(action, help=summary, description=summary + ".")
-        library_arguments(command)
-        if action != "list":
-            command.set_defaults(label=None, expires=None)
+        command = actions.add_parser(action, help=description, description=description + ".")
+        credential_argument(command)
+        if action in ("list", "show"):
+            command.add_argument("--json", action="store_true", help="Print a machine-readable report")
         if action in ("create", "revoke"):
-            command.add_argument("label", nargs="?", help="Key name. Omit to choose interactively.")
-        if action == "create":
-            command.description += (
-                " With a label, the command prints the secret token. "
-                "Omit the label for guided creation without printing the token. "
-                "Use the label in lbx album, then run lbx sync."
-            )
+            command.add_argument("key", nargs="?", help="Key name. Omit to choose interactively.")
+        if action == "revoke":
+            command.add_argument("--apply", action="store_true", help="Save the revocation locally")
+        elif action == "create":
             command.add_argument(
-                "--expires", type=int, metavar="DAYS", help="Positive whole days until expiry (default never)"
+                "--expires", type=int, metavar="DAYS", help="Positive days until expiry (default never)"
             )
-
-    share = sharing(
-        "share",
-        "Print a link to a folder, album or photo",
-        formatter_class=argparse.RawDescriptionHelpFormatter,
-        description="""Run lbx share ROOT to choose a folder, album or photo with Tab.
-LBX reads local manifests, helps you choose active keys for private
-levels and shows the destination before printing a link. Public links
-need no keys. Disabled albums cannot be opened with a key. Use lbx tree
-ROOT to inspect inherited permissions before sharing.
-
-Create keys with lbx access, assign labels with lbx album and run lbx
-sync before sharing. Anyone with the link can use its keys everywhere
-they grant access. LBX prints the URL locally and sends no messages.""",
-        epilog="""Examples
-  lbx share ./photos
-  lbx share ./photos trips/norway
-  lbx share ./photos trips/norway/fjord.jpg --label family
-  lbx share ./photos trips/norway --label friends --label guests
-
-With both PATH and --label, LBX prints the URL without prompts or a
-library scan. Check the path and supply a matching label for each
-private level, including parent folders.""",
-    )
-    library_arguments(share)
-    share.add_argument("path", nargs="?", help="Path relative to the library root. Use . for the home page.")
-    share.add_argument("--label", action="append", help="Key label to include. Repeat for multiple keys.")
-    share.add_argument("--server", help="Base URL visitors can reach (default LBX_SERVER or owner file)")
+        elif action == "show":
+            command.add_argument("subject", nargs="?", help="Key name or album path")
+            by = command.add_mutually_exclusive_group()
+            by.add_argument("--key", action="append", help="Key name. Repeat to evaluate a combination.")
+            by.add_argument("--album", help="Album path relative to the master")
+            command.add_argument("--paths", action="store_true", help="Print unlocked private album paths only")
+            command.add_argument("--print0", action="store_true", help="Print NUL-separated unlocked paths")
+        elif action == "share":
+            command.add_argument("path", nargs="?", help="Folder, album or photo. Omit to choose with Tab.")
+            command.add_argument("--key", action="append", help="Key name. Repeat for private parent folders.")
+            command.add_argument("--url", help="Public gallery URL for this invitation")
+            command.epilog = "Example: lbx access share trips/norway --key friends --key guests"
 
     audit = maintain(
         "audit",
@@ -678,10 +667,6 @@ def main(argv=None):
         argv = sys.argv[1:]
     if argv and argv[0] == "help":
         argv = [*argv[1:], "--help"]
-    if len(argv) == 1 and argv[0] in ("access", "share"):
-        argv = [argv[0], "--help"]
-    if len(argv) > 1 and argv[0] == "access" and argv[1] not in ("manage", "create", "list", "revoke", "-h", "--help"):
-        argv = ["access", "manage", *argv[1:]]
     cli = parser()
     if argv and not argv[0].startswith("-") and argv[0] not in cli.get_default("commands"):
         argv = ["--library", *argv]
@@ -755,13 +740,9 @@ def main(argv=None):
                 args.credentials = credentials
                 serve(args)
         elif args.command == "access":
-            from .sharing import manage_keys
+            from .sharing import manage_access
 
-            manage_keys(args)
-        elif args.command == "share":
-            from .sharing import share_link
-
-            share_link(args, owner_credentials(args))
+            manage_access(args, remote_report(args) if args.remote else None)
         elif args.command == "audit":
             from .audit import audit
 
@@ -772,7 +753,7 @@ def main(argv=None):
                 f"Consistent metadata backup: {args.output}\nAlso copy the object store, master identity, and owner credentials."
             )
     except (EOFError, KeyboardInterrupt):
-        if args.command not in ("access", "share"):
+        if args.command != "access":
             raise
         print("lbx: Cancelled.", file=sys.stderr)
         return 1

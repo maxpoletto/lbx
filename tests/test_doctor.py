@@ -68,7 +68,7 @@ def test_visibility_only_skips_photo_contents_and_cache(library, monkeypatch, ca
     write_json(root / "trips/manifest.json", {"visibility": "private", "access": ["unknown"]})
     assert main(["tree", str(root), "--summary"]) == 1
     error = capsys.readouterr()
-    assert "unknown access labels" in error.err and "Total" not in error.out
+    assert "unknown access keys" in error.err and "Total" not in error.out
 
 
 def test_visibility_in_empty_library_and_conflicting_checks(tmp_path, capsys):

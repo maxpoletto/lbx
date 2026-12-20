@@ -121,7 +121,7 @@ def select(args):
             raise LBXError("--server selects a read-only report. Choose a local master for edits and sync.")
         return
     explicit = args.library_name or args.master
-    if args.command not in {"tree", "doctor", "benchmark", "estimate", "status", "sync", "album", "access", "share"}:
+    if args.command not in {"tree", "doctor", "benchmark", "estimate", "status", "sync", "album", "access"}:
         if explicit:
             raise LBXError(f"{args.command} does not accept a master selector")
         return

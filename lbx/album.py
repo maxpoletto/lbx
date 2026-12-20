@@ -243,7 +243,7 @@ def edit_list(data, key, label, choices=None):
         answer = ask("Next entry" if values else label, "" if values else ", ".join(original) or "none", choices or ())
         if answer and answer != "-":
             if choices is not None and answer not in choices:
-                print("Choose an active label with Tab or create a key with lbx access.")
+                print("Choose an active key with Tab or create a key with lbx access.")
                 continue
             if key == "filter":
                 try:
@@ -258,7 +258,7 @@ def edit_list(data, key, label, choices=None):
         elif not values and original:
             return
         if key == "access" and data.get("visibility") == "private" and not values:
-            print("Private visibility requires at least one access label.")
+            print("Private visibility requires at least one access key.")
             continue
         if values != original:
             if values:
@@ -350,9 +350,9 @@ def edit_publishing(album, data, credentials):
             if not choices and data.get("visibility") == "private" and not data.get("access"):
                 command = owner_command("access", album.root, credentials)
                 raise LBXError(f"No active keys. Run {command} to create one first.")
-        print("Any one of these labels unlocks this level. Enter one per line, then a blank line.")
-        print("Use key labels from lbx access. Keep secret tokens out of the manifest.")
-        edit_list(data, "access", "Access label", choices)
+        print("Any one of these keys unlocks this level. Enter one per line, then a blank line.")
+        print("Use key names from lbx access. Keep secret tokens out of the manifest.")
+        edit_list(data, "access", "Key name", choices)
     if album.disabled_by or not data.get("enabled", True):
         print("After sync this will be disabled.")
     elif album.inherited_access or data.get("visibility") == "private":

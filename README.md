@@ -50,7 +50,7 @@ and [credits](lbx/demo_assets/README.md); the albums are examples.
 Explore the private demo collection with an invitation:
 
 ```sh
-./dev lbx share .demo/library keepsakes --label family --credentials .demo/owner.json
+./dev lbx --root .demo/library access share keepsakes --key family --credentials .demo/owner.json
 ```
 
 Use arrow keys or swipe to move between photographs, **Esc** to close, and **/**
@@ -124,7 +124,7 @@ The root prompts cover the library name, home page heading, author, website
 URL, description, tags, sorting, [featured tags](#gallery-navigation), image
 limits and [album layout](#album-layout).
 You can also change filename filters, enable or disable the library, and set
-its visibility. For a private library, enter existing sharing key **labels**.
+its visibility. For a private library, enter existing sharing key **names**.
 LBX checks them against the owner credentials during `doctor` or `sync`.
 Only the root manifest changes. Albums keep their local overrides.
 
@@ -140,8 +140,8 @@ to private in the same edit. Review who can see it after sync before saving.
 Disabling a parent hides every descendant. Choosing public for an album
 keeps any private requirements on its parents.
 
-For private access, enter one key label per line. Any one of these labels
-unlocks that level. Press **Tab** for active labels from the owner file,
+For private access, enter one key name per line. Any one of these keys
+unlocks that level. Press **Tab** for active keys from the owner file,
 or pass `--credentials PATH` if it lives elsewhere. See [Private sharing](#private-sharing).
 
 In either mode, **Enter** keeps the current setting. Type `-` to reset it.
@@ -563,84 +563,62 @@ Directory         Photos  Access
 A trailing slash marks a folder. Its count includes every photo in its
 subtree after filename filters, including repeat copies and disabled albums.
 Access includes all inherited restrictions. Expired and revoked keys are
-marked next to their labels. The report contains private names but no keys
+marked next to their names. The report contains private names but no tokens
 or invitation links.
 
 ## Private sharing
 
-Use `tree` to inspect permissions, `access` to manage keys and `share` to
-print an invitation link. The `album` editor assigns labels to albums.
-You can do all four without running a full `doctor` check.
+Run `lbx my-photos access` for a guided menu. Inside the master you can
+simply use `lbx access`. Tab completes names and paths, and `?` lists
+choices. Scripted commands work without a terminal.
 
-Run `./dev lbx access ./photos` to see existing sharing keys, including
-their expiry dates. Choose **create** and give the key a label such as
-`family`. Leave the number of days blank for no expiry. Review the change
-and confirm to save it in the owner file. The guided flow keeps the secret
-token out of the terminal.
-
-Use `./dev lbx album ./photos/trips/norway` to enable the album, set its
-visibility to **private** and add the **label** `family`. Keep the secret
-token out of manifests.
-
-Sync the changes, then build a link interactively.
+### Inspect access
 
 ```sh
-./dev lbx sync ./photos
-./dev lbx share ./photos
+lbx my-photos access list
+lbx my-photos access show family
+lbx my-photos access show 2026/Alps
+lbx my-photos access show --key family --key hiking
+lbx --server photos.example.org access show family --json
 ```
 
-Press **Tab** to choose a folder or album. For an album, choose a photo
-or press **Enter** to link to the album. You can also start with a path
-relative to the root, such as `./dev lbx share ./photos trips/norway`.
-LBX checks the local manifests and picks the required keys, asking which
-label to use when several match. Public links need no keys.
+A key report shows where the key is assigned, the private albums a new
+visitor can open with it and the number of public albums. An album report
+explains inherited rules and lists keys that work alone. In the tree above,
+`family` opens Coast. Alps needs `hiking` as well. Use `--album` or `--key`
+to disambiguate identical names. Add `--json` to either report or `list`.
+For scripts, `show family --paths` prints just the unlocked private albums.
 
-Check the server URL before printing the link. The default
-`http://127.0.0.1:8001` works only on the server's computer. Use your
-gallery's HTTPS URL for remote visitors.
-
-**Treat an invitation link like a password.** The path controls where the
-visitor starts. The keys in the URL grant access everywhere those labels
-apply, even when you link to a single photo. Use a separate label to
-restrict an invitation to one album.
-
-### Sharing from scripts
-
-You can also manage keys directly. The explicit `create` command below
-prints the token, so keep its output private.
+### Create a key and print an invitation
 
 ```sh
-./dev lbx access create ./photos family --expires 90
-./dev lbx access list ./photos
+lbx my-photos access create family --expires 90
+lbx my-photos album trips/norway
+lbx my-photos sync
+lbx my-photos access share trips/norway --key family
 ```
 
-The corresponding folder or album manifest might contain
+Omit `--expires` for no expiry. In the album editor set visibility to
+private and add the **key name** `family`. Its **token** stays in the
+owner file. Only the name goes in manifests.
 
-```json
-{
-  "title": "Norway",
-  "visibility": "private",
-  "access": ["family"]
-}
-```
+Run `access share` without a path to pick a folder, album or photo.
+Repeat `--key` to satisfy every private level. LBX validates the destination
+and active keys locally. Scripts receive the URL on stdout and scope
+information on stderr. Use `--url https://photos.example.org` to override
+the public address for this link. LBX never sends a message.
 
-```sh
-./dev lbx sync ./photos
-./dev lbx share ./photos trips/norway --label family
-```
+**Treat an invitation like a password.** The path chooses where a visitor
+starts. The keys work everywhere they grant access. The browser remembers
+keys across visits in a signed cookie. Private media, search results and
+listings require permission on every request.
 
-With both a path and `--label`, `share` checks the keys and prints just
-the URL. This form skips the local inventory, so check the destination
-and include a matching key for each private ancestor. Repeat `--label`
-when different levels need different keys. Keys accumulate in a signed, HttpOnly
-cookie; the token is removed from the URL after redemption. All media routes
-enforce the same access checks. Knowing an image ID or its SHA-256 hash does
-not bypass privacy. Private content is omitted from search, listings, covers,
-and counts until authorized. Responses ask crawlers not to index the site.
+### Revoke a key everywhere
 
-`lbx access revoke ./photos family` followed by `lbx sync ./photos` revokes
-existing sessions as well as links. Key management changes remain local until
-sync. Nothing sends invitations or messages automatically.
+`lbx my-photos access revoke family` previews the change and warns about
+groups that would lose their last active key. Repeat with `--apply` to
+save locally and run `lbx my-photos sync` to invalidate that key in links
+and existing sessions. Saved copies of photos remain with recipients.
 
 ## Durability and deployment
 

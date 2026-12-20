@@ -144,7 +144,7 @@ def test_edit_root_guides_library_and_inherited_settings(library, monkeypatch, c
     assert "Library  " in output and "Cover photo" not in output
     assert "summer" in output.split("Tag [none]")[1]
     assert "max_size must be an integer" in output and "thumbnail_size must be an integer" in output
-    assert "Invalid filter rule" in output and "requires at least one access label" in output
+    assert "Invalid filter rule" in output and "requires at least one access key" in output
     assert "thumbnail_size  240" in output and "show_captions  false" in output
     assert read_json(path) == {
         "version": "1",
@@ -334,7 +334,7 @@ def test_enable_album_and_assign_private_labels_in_one_edit(library, monkeypatch
         == 0
     )
     output = capsys.readouterr().out
-    assert "Choose an active label" in output and "will be private" in output
+    assert "Choose an active key" in output and "will be private" in output
     assert "inner-secret" not in output
     assert read_json(path) == {"aliases": ["old"], "enabled": True, "visibility": "private", "access": ["inner"]}
     assert owner.read_bytes() == before

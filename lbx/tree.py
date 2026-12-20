@@ -106,7 +106,10 @@ def published_report(data):
             for row in db.execute("SELECT path,parent,kind,enabled,acl FROM nodes")
         ]
         counts = Counter(dict(db.execute("SELECT album,count(*) FROM media GROUP BY album")))
-        keys = {row["label"]: {"expires_at": row["expires_at"]} for row in db.execute("SELECT label,expires_at FROM access_keys")}
+        keys = {
+            row["label"]: {"expires_at": row["expires_at"]}
+            for row in db.execute("SELECT label,expires_at FROM access_keys")
+        }
         return {
             "revision": state["revision"],
             "site_id": json.loads(state["identity"])["site_id"],

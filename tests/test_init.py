@@ -32,7 +32,7 @@ def test_help_groups_commands_by_task(capsys):
         "Set up and edit": ["demo", "init", "library", "album"],
         "Inspect and plan": ["tree", "doctor", "estimate", "benchmark"],
         "Publish and serve": ["serve", "sync", "status"],
-        "Manage access and share": ["access", "share"],
+        "Manage access and share": ["access"],
         "Maintain the server": ["audit", "backup"],
     }
     for title, commands in groups.items():
