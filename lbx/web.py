@@ -201,8 +201,14 @@ def create_app(data_dir=None, api_key=None, storage=None):
     def upload(source_hash):
         with tempfile.SpooledTemporaryFile(max_size=UPLOAD_SPOOL_BYTES) as stream:
             total = 0
+            # Gunicorn marks the stream as terminated. Werkzeug treats a read
+            # past the configured limit as a 413, even if it only checks for EOF.
+            limit = request.max_content_length
+            request.max_content_length = limit + 1
             while chunk := request.stream.read(1024 * 1024):
                 total += len(chunk)
+                if total > limit:
+                    abort(413)
                 stream.write(chunk)
             repository.upload(
                 source_hash,
