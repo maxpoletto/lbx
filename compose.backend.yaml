@@ -1,0 +1,10 @@
+# Run behind an existing HTTPS proxy on this host.
+services:
+  lbx:
+    extends:
+      file: compose.service.yaml
+      service: lbx
+    ports:
+      - "127.0.0.1:8001:8001"
+volumes:
+  lbx_data:

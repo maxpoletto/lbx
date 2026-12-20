@@ -1,17 +1,8 @@
 services:
   lbx:
-    build:
-      context: .
-      args:
-        LBX_REVISION: ${LBX_REVISION:-local}
-    restart: unless-stopped
-    environment:
-      LBX_API_KEY: ${LBX_API_KEY:?Set LBX_API_KEY in .env}
-      LBX_PROXY_HOPS: "1"
-    volumes:
-      - lbx_data:/data
-    expose:
-      - "8001"
+    extends:
+      file: compose.service.yaml
+      service: lbx
   caddy:
     image: caddy:2@sha256:ba5419d52b77fc3e52d78418342ed27f009d9d36dbae790d12a5dfbbde1b4ab7
     restart: unless-stopped

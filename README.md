@@ -714,7 +714,8 @@ export LBX_API_KEY='the api_key from your owner credential file'
 
 Put a TLS reverse proxy in front. Set `LBX_PROXY_HOPS=1` only when exactly one
 trusted proxy fronts the application and the application port is inaccessible
-to clients. The [Docker/Caddy example](docs/deployment.md) includes HTTPS setup.
+to clients. The [deployment guide](docs/deployment.md) covers Docker with Caddy and
+[existing Apache or nginx installations](docs/deployment.md#using-an-existing-apache-or-nginx-server).
 SQLite uses the portable rollback journal by default; set
 `LBX_SQLITE_JOURNAL=WAL` on a local disk that supports SQLite shared memory.
 

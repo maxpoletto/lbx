@@ -38,6 +38,46 @@ Source uploads and image decoding can take time. The server timeout is 180
 seconds, and Caddy is configured to allow the prototype's 128 MiB request limit.
 Only upload static media that fits the prototype's documented limits.
 
+## Using an existing Apache or nginx server
+
+Give LBX its own HTTPS host, e.g. `photos.example.org`. Serve it at `/`
+because the gallery, media and API use root-relative paths. The existing
+web server owns TLS. All requests go through Gunicorn, including media
+and the owner API. Keep the object directory outside the document root.
+
+Choose one backend on the same host as the proxy.
+
+- **Container** — set `LBX_API_KEY` in a private `.env` and run
+  `docker compose -f compose.backend.yaml up --build -d`. This starts LBX
+  alone with the data volume and binds port 8001 to IPv4 loopback.
+  Use the same `-f compose.backend.yaml` for maintenance commands below.
+- **Native** — install the [server bundle](#versioned-builds-and-offline-installation)
+  under a dedicated service account. Configure `LBX_DATA_DIR` for persistent
+  storage, supply `LBX_API_KEY` through a private service environment file
+  and set `LBX_PROXY_HOPS=1`. Use the [Gunicorn command](../README.md#running-the-server).
+
+Install one virtual host using the matching example. Replace the example
+hostname and certificate paths, check the configuration and reload the proxy.
+
+- [nginx](../deploy/nginx.conf) belongs in the `http` context. Use
+  `nginx -t`. The example streams uploads and disables proxy caching.
+- [Apache 2.4](../deploy/apache.conf) needs `ssl`, `headers`, `proxy` and
+  `proxy_http`. Adjust the access log directory and use `apachectl configtest`.
+
+Both examples allow 128 MiB requests, use a 190-second upstream timeout
+and replace forwarded headers. Keep Gunicorn reachable only by the trusted
+proxy. The single-hop setting assumes just one proxy supplies the client
+address, original host and scheme. Review that assumption before adding
+a CDN, load balancer or other proxy. Keep query strings, cookies and
+authorization headers out of all access and diagnostic logs. Preserve the
+gallery's `private, no-store` and `Set-Cookie` headers.
+
+Verify `https://photos.example.org/_/health` and run
+`lbx --server photos.example.org status` with the owner credential.
+After the first sync, compare `lbx --server photos.example.org tree --summary`
+with the local report. Test a private invitation in a fresh browser. The
+redirect should remove the query and the session cookie should be Secure.
+
 ## Versioned builds and offline installation
 
 Check the installed application with `lbx --version`. The package version
@@ -76,7 +116,7 @@ data directory and owner credentials separate. Back up before upgrades.
 
 ## S3-compatible objects
 
-The Docker image includes the optional S3 dependency. Set `LBX_S3_BUCKET` and
+The Docker image and bundles built with `--s3` include the S3 dependency. Set `LBX_S3_BUCKET` and
 provide AWS SDK credentials (for example `AWS_ACCESS_KEY_ID`,
 `AWS_SECRET_ACCESS_KEY`, and `AWS_DEFAULT_REGION`) in the application environment.
 For another provider set `LBX_S3_ENDPOINT` to its HTTPS endpoint and optionally

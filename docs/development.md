@@ -126,6 +126,17 @@ too narrow to show it. Pseudo-terminal checks also cover live HTTP upload ETA,
 cached retries, and offline image verification.
 `--no-progress` disables progress without hiding validation errors.
 
+## HTTPS proxy checks
+
+On Linux, put `openssl`, `apache2`, `nginx` and `caddy` on PATH and run
+`LBX_PROXY_TESTS=1 ./dev pytest -q tests/test_proxies.py`. Set
+`LBX_APACHE_MODULES` if modules live outside `/usr/lib/apache2/modules`.
+Use `-k nginx`, `-k apache` or `-k caddy` for one proxy. Tests launch
+unprivileged processes on ephemeral loopback ports using temporary TLS
+certificates. Allow 512 MiB of temporary space. Each test publishes a
+128 MiB file, checks forwarded headers, redeems a private invitation,
+downloads a photo, revokes access, syncs and checks the logs for tokens.
+
 ## Releases
 
 Use major, minor and patch versions. During 0.x, put incompatible CLI
