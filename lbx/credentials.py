@@ -8,6 +8,8 @@ from pathlib import Path
 
 from .util import LBXError, read_json
 
+MAX_VIEWER_KEYS = 24
+
 
 def token_hash(token):
     return hashlib.sha256(token.encode()).hexdigest()
@@ -19,7 +21,7 @@ def credential_path(root, explicit=None):
 
 
 def owner_command(command, root, credentials):
-    args = ["lbx", command, str(root)]
+    args = ["lbx", "--root", str(root), command] if command == "access" else ["lbx", command, str(root)]
     if credentials:
         args.extend(["--credentials", str(credentials)])
     return shlex.join(args)
@@ -31,6 +33,10 @@ def read_owner(root, path):
     if owner.get("site_id") != identity.get("site_id"):
         raise LBXError("These owner credentials belong to another collection")
     return owner
+
+
+def permits(enabled, groups, names):
+    return bool(enabled) and all(names.intersection(group) for group in groups)
 
 
 def active(key):

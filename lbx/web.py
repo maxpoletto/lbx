@@ -18,7 +18,7 @@ from markupsafe import Markup
 from werkzeug.exceptions import HTTPException
 from werkzeug.middleware.proxy_fix import ProxyFix
 
-from .credentials import token_hash
+from .credentials import MAX_VIEWER_KEYS, token_hash
 from .db import Conflict, Repository, allowed_sql, can_view
 from .images import (
     CACHE_FORMATS,
@@ -37,7 +37,6 @@ from .util import LBXError, canonical, text_value
 
 PAGE_SIZE = 48
 PHOTO_COLUMNS = "m.album, m.filename, m.title, m.caption, m.tags, s.public_id, s.metadata"
-MAX_VIEWER_KEYS = 24
 CARD_PAGE_SIZE = 24
 HOME_PREVIEW = 12  # Two rows at the widest layout.
 SECTIONS = {"collections": "Collections", "tags": "Tags", "albums": "Recent albums"}

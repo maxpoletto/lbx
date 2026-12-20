@@ -9,6 +9,7 @@ import time
 from contextlib import closing, contextmanager
 from pathlib import Path
 
+from .credentials import permits
 from .images import MAX_SIZE_LIMIT, inspect_image, source_key
 from .snapshot import validate_snapshot
 from .util import LBXError, all_text, canonical, digest, is_digest
@@ -79,7 +80,7 @@ def allowed_sql(alias="n"):
 
 
 def can_view(node, labels):
-    return node["enabled"] and all(set(group) & set(labels) for group in json.loads(node["acl"]))
+    return permits(node["enabled"], json.loads(node["acl"]), set(labels))
 
 
 @contextmanager
