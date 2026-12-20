@@ -1,4 +1,4 @@
-# Working on the prototype
+# Working on LBX
 
 ```sh
 ./dev pytest -q
@@ -37,7 +37,8 @@ Run `./dev python -c 'import sys; print(sys.executable)'` to see the interpreter
 No shared `.venv` is required. Direct `uv run`/`uv sync` commands use `.venv`
 unless you set `UV_PROJECT_ENVIRONMENT` yourself.
 
-The source directory is mounted from macOS into the Linux VM. A virtual
+When sharing the source directory between macOS and a Linux VM, use
+separate virtual environments. A virtual
 environment created there contains host-specific interpreter paths and native
 packages, so copying it or repointing its Python symlink does not make it
 portable. Recreate environments on each host; share `pyproject.toml` and
@@ -55,8 +56,8 @@ master identities and credentials. `access.py` evaluates permissions on
 both inventories and published revisions. `sharing.py` handles the guided
 workflow and invitations. `grants.py` validates a complete batch before
 replacing each selected manifest. `picker.py` handles terminal selection.
-`album.py` and `sharing.py` use prompt_toolkit for interactive completion
-and plain prompts for redirected input. The editor and scanner share
+`album.py` and `sharing.py` use prompt_toolkit for interactive completion.
+Access commands require explicit arguments on pipes. The editor and scanner share
 filename filter matching. `credentials.py` reads the owner file and checks
 its library identity. Network requests can use an API key override without
 saving it to the file.
@@ -161,7 +162,7 @@ as sync and leaves the library untouched. For end-to-end tests, time a real
 sync to a fresh temporary server directory for each run. Reusing a populated
 server skips conversions. A dry run omits transfer and server processing.
 
-The initial end-to-end experiment used a six-CPU ARM Linux VM, Python 3.14,
+The reference benchmark used a six-CPU ARM Linux VM, Python 3.14,
 and 16 synthetic 6000 × 4000 JPEGs made by tiling the bundled photos and
 saving at qualities 92 and 95. The files totaled 125 MiB. Each trial used
 `sync --rehash --no-progress`, display uploads capped at 2400 px, a fresh

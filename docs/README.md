@@ -1,12 +1,14 @@
-# Documentation
+# LBX documentation
 
-These guides describe the current Python prototype:
-
-- [Project README](../README.md): setup, the owner workflow, `doctor` versus
-  `sync`, progress reporting, and private sharing. Start here for everyday use.
-- [Design](design.md): manifest fields and defaults, hierarchy rules, identity,
-  access control, the sync protocol, image processing, and prototype limits.
-- [Deployment](deployment.md): HTTPS with Docker/Caddy, storage, backups, and
-  recovery.
-- [Development](development.md): host-specific Python environments, package
-  layout, tests, and browser checks.
+- [Everyday use](../README.md) covers setup, albums, storage estimates,
+  validation, publication and browsing.
+- [Named libraries](../README.md#name-a-library) explains registration,
+  choosing a master and moving a library.
+- [Access and invitations](../README.md#private-sharing) covers permission
+  reports, interactive editing, pipelines and revocation.
+- [Design](design.md) describes manifests, identity, access checks, the
+  publication protocol, image processing and operating limits.
+- [Deployment](deployment.md) covers Caddy, Apache, nginx, offline
+  installation, persistent storage, backups and recovery.
+- [Development](development.md) covers host-specific Python environments,
+  package layout, release builds, browser tests and HTTPS checks.

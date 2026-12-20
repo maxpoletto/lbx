@@ -1,10 +1,8 @@
 # LBX
 
-A self-hosted photo library. Your directories are the source
-of truth; LBX turns them into a responsive gallery with stable paths, private
-sharing, full-text search, and a keyboard/touch lightbox.
+LBX turns your photo directories into a self-hosted gallery with stable
+paths, private sharing, full-text search and a keyboard/touch lightbox.
 
-This is a working Python prototype built from the original project goals.
 It uses Flask, SQLite, and Pillow, with plain HTML, CSS, and
 JavaScript. There is no frontend build, external font, database service, or
 runtime image service.
@@ -75,7 +73,8 @@ description such as IPTC `Caption-Abstract` when available, then an embedded
 title. If neither exists, the caption defaults to the filename without the
 final extension (`DSC_0001.JPG` becomes `DSC_0001`). The photo title still
 defaults to `DSC_0001`. The lightbox skips filename-only titles and captions.
-Open **Details** to see the filename. Names keep their original case, spaces,
+Open **Details** to see the filename. Downloads use that filename's stem
+and the extension of the delivered JPEG or WebP. Names keep their original case, spaces,
 underscores, and punctuation.
 Albums add no tags or description by default; tags and other inherited settings
 from parent manifests still apply.
@@ -725,22 +724,17 @@ environment variables. Keep the bucket private: images are served through LBX.
 SQLite remains on local disk. Relative object keys are identical across both
 backends, so migrating requires copying objects, not rewriting the database.
 
-## Scope and verification
+## Limits and verification
 
-Implemented: nested folders, localized titles/captions (`?lang=it`), inherited
-tags/filtering/sorting, aliases, incremental source uploads, deletion previews,
-atomic metadata publication, deduplication, access-checked media, EXIF metadata
-and rotation, bounded JPEG/WebP variants, search, pagination, downloads, and
-consistent database backups.
+The upload limit is 128 MiB and the decode limit is 60 megapixels.
+Full-library metadata negotiation scales with the collection size. LBX
+generates image derivatives on first request. All delivered images,
+including downloads, respect `max_size` and omit source EXIF. In display
+mode the full-resolution originals stay on the master.
 
-Deferred: video/HEIC/RAW/animated media, AVIF output, background image workers,
-subtree sync, S3 cleanup, statistics, and browser-based administration.
-The upload limit is 128 MiB and the decode limit is 60 megapixels. Full-library
-metadata negotiation is O(collection size); this prototype is not yet validated
-at the original 100,000-photo target. Image derivatives are generated on first
-request. All delivered images, including downloads, respect `max_size` and
-omit source EXIF; raw source files are retained but never served directly.
-S3 has contract tests; it has not been tested against a live provider here.
+LBX supports still images. It has no subtree sync, S3 cleanup, visitor
+statistics or browser-based administration. The S3 tests use a simulated
+SDK client.
 
 ```sh
 ./dev pytest -q
@@ -749,7 +743,3 @@ S3 has contract tests; it has not been tested against a live provider here.
 [Documentation guide](docs/README.md) lists the current guides.
 [Resolved design](docs/design.md) explains the choices and protocol.
 [Development notes](docs/development.md) cover the package and browser checks.
-
-LBX retains the original goals: a durable forever home, easy migration, a
-filesystem-first workflow, low ongoing costs, and an interface that makes room
-for the photographs.

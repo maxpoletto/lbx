@@ -1,22 +1,36 @@
-# LBX prototype design
-
-This document describes the executable Python prototype and supersedes the
-earlier proposed Go schema/protocol. The goals in the README still apply.
+# LBX design
 
 ## Architecture
 
-One owner, one library, one server. The master filesystem holds photographs and
-JSON manifests. The CLI validates that tree, negotiates missing source hashes,
-uploads them, and publishes one complete metadata projection. Flask serves
-server-rendered pages and a small JavaScript lightbox. SQLite stores metadata
-and FTS5 indexes. Filesystem or private S3 storage holds immutable sources and
-regenerable derivatives. There is no viewer/admin write UI or frontend build.
+Each server publishes one library. An owner can manage several libraries
+from the same computer. The master filesystem holds photos and JSON
+manifests. A separate private owner file holds API and viewer credentials.
+The CLI validates the master, negotiates missing sources, uploads them
+and publishes a complete revision of the metadata and access rules.
 
-Python suits this prototype's imaging workflow and iteration needs. Flask and
-Pillow are the principal dependencies; SQLite, hashing, credential files, and
-the HTTP client use Python's standard library. Go's single-binary advantage is
-real, but was not needed to make a useful, maintainable prototype. A lockfile
-and a Docker image definition record the Python environment.
+Flask renders pages and serves the JavaScript lightbox. SQLite holds
+metadata and FTS5 indexes. Filesystem or private S3 storage holds immutable
+sources and regenerable derivatives. Pillow handles image processing.
+The [server bundle and image](deployment.md#versioned-builds-and-offline-installation)
+use the runtime dependencies locked in `uv.lock`.
+
+## Selecting a library
+
+A [local profile](../README.md#name-a-library) maps a name to the master
+path, owner file and server origin. The directory name is the stable
+`site_id` from the master's identity. A profile contains no secret
+tokens. A library name can change independently of its public title.
+
+| CLI selection | Data source | Available operations |
+| --- | --- | --- |
+| Name, `--root DIR` or discovery inside the master | Master files | Inspect, edit and publish |
+| `--server URL` | Authenticated owner API | Read `status`, `tree`, `access list` and `access show` |
+| `--data DIR` on the server | Local database and objects | Run `serve`, `tree`, `audit` and `backup` |
+
+A remote report uses a unique registered origin or an explicit
+`LBX_API_KEY`. It works without the photo volume mounted. Editing
+permissions requires the master. Only `sync` publishes those edits.
+The server can be rebuilt from the master and the owner file.
 
 ## Design decisions
 
@@ -37,14 +51,14 @@ and a Docker image definition record the Python environment.
 | Maximum size | `max_size` caps every delivered representation, including downloads. `0` removes the site cap; this prototype's original derivative is bounded to 20,000 pixels. Raw source bytes are never served to viewers. |
 | Sort values | Strings throughout: `name`, `mtime`, `taken`, each optionally followed by `:rev`. Taken time falls back to file mtime; filename breaks ties. |
 | Storage setting | Deployment environment only. Object keys are backend-independent. No bucket names, paths, or credentials in manifests. |
-| TLS | Reverse proxy, with an included Caddy example. The CLI refuses remote HTTP unless explicitly allowed for development. |
+| TLS | Reverse proxy using Caddy, Apache or nginx. The CLI refuses remote HTTP unless explicitly allowed for development. |
 | SQLite and backup | Single transactional metadata writer with revision checks. Portable rollback journal by default, optional WAL. SQLite backup API plus immutable objects; pause sync for a consistent pair. |
 | Folder text | Folders and albums share the same localized title/description representation. |
 
 ## Master tree and manifest contract
 
 ```
-photos.owner.json                 # outside the master; mode 0600
+photos.owner.json                 # default for unnamed masters, mode 0600
 photos/
   .lbx/
     identity.json                 # durable site ID and HMAC secret; back up
@@ -140,10 +154,8 @@ Albums can set `aliases` (unique relative paths), `highlight_photo` for the
 card, `title_photo` for a 500 px full-width banner, and `media`. Both image
 fields accept an included filename, omission or null. The default card
 uses the smallest filename in binary order. The default banner is absent.
-The server keeps existing card choices in `nodes.cover` and adds a nullable
-`nodes.title_photo` column. Older snapshots without a `highlight_photo`
-field use their single photo setting as the card. New clients send both
-fields, even when null.
+The server stores the card selection in `nodes.cover` and the optional
+banner filename in `nodes.title_photo`.
 
 Media metadata is an object
 keyed by filename with optional `title`, `caption`, and `tags`. Media titles and
@@ -181,10 +193,10 @@ can be entered manually. `doctor` and `sync` validate them against the credentia
 After confirmation, the editor checks for concurrent changes before replacing
 the manifest with an atomic write.
 
-`tree --summary` prints visibility totals from the master inventory or,
-with `--data`, a published revision. The full `doctor` check uses the same
-report after hashing. Each album and its included photos count once under its top-level collection
-or the root for direct leaf albums. Disabled takes precedence over private,
+`tree --summary` prints visibility totals from a master inventory or a
+published revision. A full `doctor` check includes the same report after
+hashing. Each album and its included photos count once under the top-level
+collection or the root for direct leaf albums. Disabled takes precedence over private,
 then public. Private means at least one effective access requirement,
 regardless of whether a matching key is currently valid.
 
@@ -254,6 +266,14 @@ The report follows the parent chain to identify the source of each group.
 A disabled ancestor blocks all access. The global `--server` selector
 only accepts read-only commands.
 
+The guided menu and explicit commands use the same permission checks.
+`grant` and `remove` change local groups on private albums. They preserve
+the rules on parent folders. After preview, LBX checks the owner file,
+identity and directory inventory again. It checks each selected manifest
+against the inventoried content before replacing that file atomically.
+An interrupted batch lists completed and pending paths. Repeating the
+command skips satisfied changes. Global revocation updates the owner file.
+
 `lbx access share` checks local manifests, active keys and enabled
 destinations without hashing photos. Folder links must open at least one
 album. Alias paths resolve to the canonical destination. The CLI reports
@@ -309,8 +329,7 @@ with HTTP 400 and leaves the published revision unchanged.
 The snapshot's `source_hash` is the local master's SHA-256 in both modes.
 In display mode, `display_sources` maps that hash and `max_size` to the hash of
 the stored JPEG. Negotiation returns missing master hashes and confirms the
-upload mode. A display client stops before uploading to an older server that
-does not confirm it. The client checks each missing master's hash again,
+upload mode. The client requires confirmation before display uploads. The client checks each missing master's hash again,
 applies EXIF orientation, resizes without upscaling and flattens transparency
 against the gallery background. It encodes a quality-92 JPEG with only
 capture time, camera, lens and exposure fields. Captions still come from
@@ -401,8 +420,7 @@ Schema lives beside its implementation in `lbx/db.py`:
 There are no irreplaceable server-generated media IDs, duplicate blob ownership,
 or FTS columns drawn from unrelated tables.
 
-The server adds the `nodes.grid` JSON column on startup for existing databases.
-Until the next sync, previously published albums use the default layout.
+The `nodes.grid` JSON column stores effective album layout settings.
 Changing the grid only updates metadata. All layouts use the same image files.
 
 ```
@@ -450,13 +468,13 @@ and images needing rotation go through the renderer without a cache write
 at that size. This also applies to downloads and existing display uploads.
 Original-mode sources always go through the renderer.
 The root `cache_formats` list permits `"jpeg"`, `"webp"`, or both exactly once.
-The default is `["jpeg"]`, including on servers with older snapshots.
+The default is `["jpeg"]`.
 The browser's Accept header determines the preferred enabled format. List
 order breaks ties and supplies the default when Accept is absent. An explicit
 `fmt` overrides Accept. Unknown formats return 400, disabled formats or no
 acceptable format return 406. Switching formats keeps existing cache entries.
-Accept and Cookie are included in cache variation. Download
-means a processed display copy, not raw original bytes.
+Accept and Cookie are included in cache variation. Downloads always use
+a processed display copy.
 
 Supported inputs: static JPEG, PNG, WebP, single-page TIFF, up to 128 MiB per
 upload and Pillow's 60-million-pixel decode limit. Corrupt, animated, and
@@ -487,8 +505,7 @@ and load tests should precede claims about 100,000-photo deployments.
 
 S3 uses standard AWS SDK credentials and private buckets; objects are proxied
 through LBX so checks cannot be bypassed with public object URLs. The S3 adapter
-has contract tests, but no live cloud integration was exercised for this
-prototype. Backend migration consists of copying the same object keys and
+has contract tests that use a simulated SDK client. Backend migration consists of copying the same object keys and
 changing deployment environment. No absolute storage URIs are stored in SQLite.
 
 Pause sync for `lbx backup` plus object copying. The SQLite backup API handles
