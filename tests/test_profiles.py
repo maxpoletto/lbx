@@ -84,3 +84,29 @@ def test_registered_sync_uses_registered_origin(library, deployed, monkeypatch):
     assert not calls
     assert main(["mine", "sync"]) == 0
     assert calls == ["sync/negotiate"]
+
+
+def test_empty_selectors_never_fall_back_to_the_working_master(library, monkeypatch):
+    root, owner, _ = library
+    monkeypatch.chdir(root)
+    before = owner.read_bytes()
+    for option in ("--server", "--library", "--root"):
+        assert main([option, "", "access", "create", "unexpected"]) == 1
+    assert owner.read_bytes() == before
+
+
+def test_owner_option_on_access_is_preserved_by_subcommands(library, tmp_path):
+    root, owner, credentials = library
+    custom = tmp_path / "custom.json"
+    write_json(custom, credentials, private=True)
+    assert main(["--root", str(root), "access", "--credentials", str(custom), "create", "other"]) == 0
+    assert read_json(owner) == credentials
+    assert "other" in read_json(custom)["access"]
+
+
+def test_named_access_targets_profile_and_uses_its_public_origin(library, capsys):
+    root, _, _ = library
+    assert main(["library", "add", "mine", "--root", str(root), "--server", "photos.example"]) == 0
+    assert main(["mine", "access", "grant", "outer", "private/family", "--apply"]) == 0
+    assert main(["mine", "access", "share", "private/family", "--key", "outer"]) == 0
+    assert capsys.readouterr().out.startswith("https://photos.example/private/family?key=")

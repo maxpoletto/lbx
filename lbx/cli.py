@@ -26,7 +26,7 @@ def initialize(root, *, name="My photographs", author="", credentials=None, libr
     root = Path(root).resolve()
     identity = new_identity()
     if library and not credentials:
-        credentials = profiles.prepare_directory(identity["site_id"], root) / "owner.json"
+        credentials = profiles.config_path(identity["site_id"]).with_name("owner.json")
     path = credential_path(root, credentials).resolve()
     if path.is_relative_to(root):
         raise LBXError("Keep owner credentials outside the master library")
@@ -47,6 +47,8 @@ def initialize(root, *, name="My photographs", author="", credentials=None, libr
             validate_manifest(manifest, root=True, album=False)
         except LBXError as exc:
             raise LBXError(f"{manifest_path}: {exc}") from exc
+    if library:
+        profiles.prepare_directory(identity["site_id"], root)
     write_json(
         path,
         {
@@ -396,7 +398,7 @@ the master. Use lbx library add to register an existing library.""",
     result.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
     selection = result.add_mutually_exclusive_group()
     selection.add_argument("--server", dest="remote", metavar="URL", help="Read the published library")
-    selection.add_argument("--root", dest="master", type=Path, help="Master library directory")
+    selection.add_argument("--root", dest="master", metavar="DIR", help="Master library directory")
     selection.add_argument("--library", dest="library_name", help="Registered library name")
     commands = result.add_subparsers(
         prog=result.prog, dest="command", required=True, metavar="COMMAND", help=argparse.SUPPRESS
@@ -422,9 +424,12 @@ the master. Use lbx library add to register an existing library.""",
     sharing = group("Manage access and share")
     maintain = group("Maintain the server")
 
-    def credential_argument(command):
+    def credential_argument(command, *, default=None):
         command.add_argument(
-            "--credentials", type=Path, help="Owner JSON (default: <root>.owner.json, outside the library)"
+            "--credentials",
+            type=Path,
+            default=default,
+            help="Owner JSON outside the library (default: profile or <root>.owner.json)",
         )
 
     def library_arguments(command, required=False):
@@ -590,7 +595,7 @@ its keys work. Only list and show accept the read-only --server selector.""",
   lbx my-photos access list
   lbx --root ./photos access show family
   lbx --server photos.example.org access show 2026/rigi
-  lbx my-photos access share 2026/rigi --key family""",
+  lbx my-photos access grant family 2026/hausstock 2026/rigi\n  lbx my-photos access share 2026/rigi --key family""",
     )
     credential_argument(access)
     access.set_defaults(
@@ -620,7 +625,8 @@ its keys work. Only list and show accept the read-only --server selector.""",
         ("share", "Print an invitation to a folder, album or photo using local keys"),
     ):
         command = actions.add_parser(action, help=description, description=description + ".")
-        credential_argument(command)
+        # Keep --credentials supplied before the action when it is omitted here.
+        credential_argument(command, default=argparse.SUPPRESS)
         if action in ("list", "show"):
             command.add_argument("--json", action="store_true", help="Print a machine-readable report")
         if action in ("create", "revoke", "grant", "remove"):

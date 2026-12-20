@@ -113,6 +113,10 @@ def discover(start):
 
 def select(args):
     """Resolve a master once for all commands. Never create a missing mount."""
+    if "" in (args.library_name, args.master, args.remote):
+        raise LBXError("Library selectors cannot be empty")
+    if args.master:
+        args.master = Path(args.master)
     if args.remote:
         if (
             args.command not in {"tree", "status"}
