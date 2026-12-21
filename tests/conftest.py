@@ -22,6 +22,7 @@ def isolated_settings(monkeypatch, tmp_path):
         "LBX_SERVER",
         "LBX_S3_BUCKET",
         "LBX_S3_MIN_SIZE",
+        "LBX_S3_PREWARM",
         "LBX_S3_CACHE_MIB",
         "LBX_PROXY_HOPS",
     ):

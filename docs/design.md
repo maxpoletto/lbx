@@ -335,6 +335,12 @@ negotiated and uploaded once per distinct hash. A local stat cache avoids
 rehashing unchanged photographs. Include/exclude changes and ancestor metadata
 changes are still discovered by every scan.
 
+An S3 server can request local previews by returning `prewarm: true` at
+negotiation. The CLI supplies the site's `cap` and one `fmt` per enabled
+format on source PUTs. The server validates these hints and derives local
+sizes from the same decoded image used for validation. The server alone
+chooses storage placement. Missing hints leave previews to the first request.
+
 The server validates the entire snapshot at both negotiation and commit.
 Each child of a disabled folder must also be disabled. Each private group
 on a parent must still be required by the child, which may narrow the
@@ -479,13 +485,14 @@ originals from previous syncs and backups can require additional space.
 The display sizes are `thumb=480`, `small=800`, `medium=1600`, `large=2400`,
 and `original=20000`. The effective bound is the smaller of that size and the
 site cap (unless the cap is zero). No upscaling occurs. Different sizes that
-resolve to the same bound share a derivative. Variants are generated lazily and
-written atomically. Transparency is flattened to the gallery paper color.
+resolve to the same bound share a derivative. Variants are generated on
+request unless prepared at upload. Writes are atomic. Transparency is flattened to the gallery paper color.
 In display mode, JPEG requests that fit the uploaded image at its current
 dimensions reuse its compressed pixels. LBX removes metadata segments and
 trailing data from its single-scan JPEGs in memory. Other JPEG encodings
-and images needing rotation go through the renderer without a cache write
-at that size. This also applies to downloads and existing display uploads.
+and images needing rotation go through the renderer. S3 deployments can
+keep a local copy for small sizes and an evictable copy of larger images.
+This also applies to downloads and existing display uploads.
 Original-mode sources always go through the renderer.
 The root `cache_formats` list permits `"jpeg"`, `"webp"`, or both exactly once.
 The default is `["jpeg"]`.

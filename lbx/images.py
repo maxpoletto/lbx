@@ -69,7 +69,7 @@ def exif_settings(image):
         return dict(exif)
 
 
-def inspect_image(stream, *, display_size=None):
+def inspect_image(stream, *, display_size=None, on_decoded=None):
     with open_source(stream) as image:
         if display_size is not None and (image.format != "JPEG" or max(image.size) > display_size):
             raise LBXError("Expected a display JPEG within max_size")
@@ -95,6 +95,8 @@ def inspect_image(stream, *, display_size=None):
             except (KeyError, TypeError, ValueError, ZeroDivisionError):
                 pass
         image.load()  # Validate compressed pixels before accepting an upload.
+        if on_decoded:
+            on_decoded(image)
         return result
 
 
@@ -219,6 +221,23 @@ def render_variant(raw, original, bound, fmt, *, reuse, in_place):
             return cleaned
     with resize_variant(original, bound, in_place=in_place) as image, encode_variant(image, fmt) as payload:
         return payload.getvalue()
+
+
+def prepare_local_variants(storage, source_hash, raw, image, site, *, display):
+    """Render each local size from the upload while its pixels are still available."""
+    edge = max(image.size) if display else None
+    for bound in variant_bounds(site):
+        target = storage.variant_store(bound)
+        if target is storage:
+            continue
+        for fmt in cache_formats(site):
+            key = variant_key(source_hash, bound, fmt)
+            if target.exists(key):
+                continue
+            reuse = reuse_display_jpeg(fmt, bound, edge)
+            data = render_variant(raw, image, bound, fmt, reuse=reuse, in_place=False)
+            with io.BytesIO(data) as payload:
+                target.put(key, payload)
 
 
 def variant(storage, source_hash, *, size, fmt, cap, display_edge=None):

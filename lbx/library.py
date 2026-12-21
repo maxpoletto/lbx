@@ -136,6 +136,11 @@ def validate_site(site):
             raise LBXError(f"{key} must be text")
     if "default_enabled" in site and type(site["default_enabled"]) is not bool:
         raise LBXError("default_enabled must be true or false")
+    validate_image_settings(site)
+    validate_featured_tags(site)
+
+
+def validate_image_settings(site):
     cap = site.get("max_size", 0)
     if type(cap) is not int or not 0 <= cap <= MAX_SIZE_LIMIT:
         raise LBXError(f"max_size must be an integer between 0 and {MAX_SIZE_LIMIT}")
@@ -149,7 +154,6 @@ def validate_site(site):
         string_list(formats, "cache_formats")
         if not formats or set(formats) - CACHE_FORMATS.keys() or len(set(formats)) != len(formats):
             raise LBXError('cache_formats must list "jpeg", "webp" or both, without duplicates')
-    validate_featured_tags(site)
 
 
 def validate_manifest(manifest, *, root, album):

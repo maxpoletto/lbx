@@ -10,7 +10,8 @@ from contextlib import closing, contextmanager
 from pathlib import Path
 
 from .credentials import permits
-from .images import MAX_SIZE_LIMIT, inspect_image, source_key
+from .images import MAX_SIZE_LIMIT, inspect_image, prepare_local_variants, source_key
+from .library import validate_image_settings
 from .snapshot import validate_snapshot
 from .util import LBXError, all_text, canonical, digest, is_digest
 
@@ -193,9 +194,11 @@ class Repository:
         validate_snapshot(snapshot)
         with self.connect() as db:
             plan, _ = self._plan(db, snapshot)
+            if self.storage.prewarm:
+                plan["prewarm"] = True
             return plan
 
-    def upload(self, source_hash, stream, byte_size, *, master_hash=None, display_size=None):
+    def upload(self, source_hash, stream, byte_size, *, master_hash=None, display_size=None, preview_site=None):
         if not is_digest(source_hash):
             raise LBXError("Invalid source hash")
         display_upload = master_hash is not None or display_size is not None
@@ -207,7 +210,14 @@ class Repository:
         if hashlib.file_digest(stream, "sha256").hexdigest() != source_hash:
             raise LBXError("Upload hash does not match its contents")
         stream.seek(0)
-        metadata = inspect_image(stream, display_size=display_size)
+        if preview_site is not None:
+            validate_image_settings(preview_site)
+
+        def prepare(image):
+            if self.storage.prewarm and preview_site is not None:
+                prepare_local_variants(self.storage, source_hash, stream, image, preview_site, display=display_upload)
+
+        metadata = inspect_image(stream, display_size=display_size, on_decoded=prepare)
         stream.seek(0)
         with self.connect() as db:
             state = db.execute("SELECT identity FROM state WHERE id=1").fetchone()

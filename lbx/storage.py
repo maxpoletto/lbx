@@ -12,6 +12,7 @@ from .util import LBXError, atomic_writer
 
 class Storage:
     cache = None
+    prewarm = False
 
     def variant_store(self, bound):
         return self
@@ -46,9 +47,12 @@ class FilesystemStorage(Storage):
 class S3Storage(Storage):
     MISSING_CODES = ("404", "NoSuchKey", "NotFound")
 
-    def __init__(self, bucket, *, prefix="lbx", endpoint=None, region=None, local=None, min_size=1600, cache=None):
+    def __init__(
+        self, bucket, *, prefix="lbx", endpoint=None, region=None, local=None, min_size=1600, cache=None, prewarm=True
+    ):
         import boto3
 
+        self.prewarm = prewarm and local is not None and min_size > 0
         self.local = local
         self.min_size = min_size
         self.cache = cache
@@ -131,8 +135,12 @@ def storage_from_environment(data_dir):
     else:
         min_size = nonnegative_setting("LBX_S3_MIN_SIZE", 1600)
     budget = nonnegative_setting("LBX_S3_CACHE_MIB", 10240) * 1024**2
+    prewarm = os.getenv("LBX_S3_PREWARM", "1")
+    if prewarm not in ("0", "1"):
+        raise LBXError("LBX_S3_PREWARM must be 0 or 1")
     return S3Storage(
         bucket,
+        prewarm=prewarm == "1",
         prefix=os.getenv("LBX_S3_PREFIX", "lbx"),
         endpoint=os.getenv("LBX_S3_ENDPOINT"),
         region=os.getenv("AWS_DEFAULT_REGION"),

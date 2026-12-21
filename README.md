@@ -360,7 +360,7 @@ is first viewed. To use WebP alone or let browsers choose, run
 `./dev lbx album ./photos` and select `webp` or `both` at the viewer cache
 prompt. You can also set `cache_formats` in the root `manifest.json`.
 
-| Setting | Images served and cached on demand |
+| Setting | Images served and cached |
 | --- | --- |
 | `["jpeg"]` or omitted | JPEG |
 | `["webp"]` | WebP |
@@ -798,7 +798,8 @@ your Mac and a Docker Compose configuration for the server.
 
 The upload limit is 128 MiB and the decode limit is 60 megapixels.
 Full-library metadata negotiation scales with the collection size. LBX
-generates image derivatives on first request. All delivered images,
+generates image derivatives on first request. With S3, it prepares local
+sizes during upload by default. All delivered images,
 including downloads, respect `max_size` and omit source EXIF. In display
 mode the full-resolution originals stay on the master.
 

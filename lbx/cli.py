@@ -5,13 +5,14 @@ import secrets
 import sys
 from pathlib import Path
 from urllib.error import HTTPError, URLError
+from urllib.parse import urlencode
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 from . import __version__, profiles
 from .conversion import DEFAULT_JOBS, convert_batch
 from .credentials import credential_path, read_owner
 from .db import Repository
-from .images import DEFAULT_MAX_SIZE, MAX_UPLOAD_BYTES
+from .images import DEFAULT_MAX_SIZE, MAX_UPLOAD_BYTES, cache_formats
 from .library import DEFAULT_ENABLED, LibraryValidationError, inventory, scan, scan_inventory, validate_manifest
 from .progress import ProgressDisplay, ProgressEvent, byte_size
 from .storage import storage_from_environment
@@ -185,14 +186,19 @@ def upload_size(uploads, display_size, dry_run, progress, jobs):
     return total
 
 
-def send_uploads(client, uploads, bound, total_bytes, progress, args):
+def send_uploads(client, uploads, bound, total_bytes, progress, args, *, preview_site=None):
     def send(master, photo, sha, payload):
         if args.verbose:
             progress.clear()
             print(f"Uploading {photo}", file=sys.stderr)
         endpoint = "sources/" + sha
+        options = {}
         if bound is not None:
-            endpoint += f"?master={master}&max_size={bound}"
+            options.update(master=master, max_size=bound)
+        if preview_site is not None:
+            options.update(cap=preview_site.get("max_size", 0), fmt=cache_formats(preview_site))
+        if options:
+            endpoint += "?" + urlencode(options, doseq=True)
         try:
             client.request("PUT", endpoint, raw=payload)
         except (LBXError, OSError) as exc:
@@ -288,7 +294,8 @@ def _sync_library(args, progress):
     if plan["unchanged"]:
         return f"Already up to date (revision {plan['revision']})."
     if uploads:
-        send_uploads(client, uploads, bound, total_bytes, progress, args)
+        preview_site = snapshot["site"] if plan.get("prewarm") else None
+        send_uploads(client, uploads, bound, total_bytes, progress, args, preview_site=preview_site)
     progress.message("Publishing metadata...")
     result = client.request(
         "POST", "sync/commit", {"snapshot": snapshot, "revision": plan["revision"], "prune": args.prune}

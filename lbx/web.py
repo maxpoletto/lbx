@@ -210,10 +210,17 @@ def create_app(data_dir=None, api_key=None, storage=None):
                 if total > limit:
                     abort(413)
                 stream.write(chunk)
+            preview_site = None
+            if "cap" in request.args:
+                preview_site = {
+                    "max_size": request.args.get("cap", type=int),
+                    "cache_formats": request.args.getlist("fmt"),
+                }
             repository.upload(
                 source_hash,
                 stream,
                 total,
+                preview_site=preview_site,
                 master_hash=request.args.get("master"),
                 display_size=request.args.get("max_size", type=int),
             )

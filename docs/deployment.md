@@ -141,12 +141,20 @@ to S3 and these optional settings apply.
 | --- | --- | --- |
 | `LBX_S3_MIN_SIZE` | `1600` | Variants with a pixel bound at or above this value go to S3. Use `0` for every variant or `sources` to keep all variants on disk. |
 | `LBX_S3_CACHE_MIB` | `10240` | Local budget in MiB for recently viewed large images. Set `0` to disable it. |
+| `LBX_S3_PREWARM` | `1` | Generate local sizes during upload. Use `0` to generate them on first request. |
 
 LBX compares the requested longest edge after applying the library's
 `max_size`. With the default settings, 480 and 800 px images live under
 `objects/variants/` on the local volume. The 1600 and 2400 px images use
 S3. Changing the threshold affects subsequent requests. LBX can rebuild
 missing variants from the source. Existing objects stay in place.
+
+With prewarming enabled, a sync prepares local variants in each configured
+format from the decoded upload. This spends CPU during sync and avoids
+downloading the source to serve the first thumbnail. The setting only
+affects new uploads. Existing albums and changes to size or format fill
+in on demand. Setting `LBX_S3_MIN_SIZE=sources` with prewarming enabled
+generates every configured size locally during upload.
 
 The budget covers rendered image bytes in `s3-cache.sqlite3`, a disposable
 least-recently-used cache for the S3 sizes. Allow extra room for SQLite
