@@ -12,7 +12,7 @@ from .conversion import DEFAULT_JOBS, convert_batch
 from .credentials import credential_path, read_owner
 from .db import Repository
 from .images import DEFAULT_MAX_SIZE, MAX_UPLOAD_BYTES
-from .library import LibraryValidationError, inventory, scan, scan_inventory, validate_manifest
+from .library import DEFAULT_ENABLED, LibraryValidationError, inventory, scan, scan_inventory, validate_manifest
 from .progress import ProgressDisplay, ProgressEvent, byte_size
 from .storage import storage_from_environment
 from .tree import print_inventory, print_published, published_report
@@ -65,6 +65,7 @@ def initialize(root, *, name="My photographs", author="", credentials=None, libr
             manifest_path,
             {
                 "version": "1",
+                "default_enabled": DEFAULT_ENABLED,
                 "name": name,
                 "author": author,
                 "title": name,

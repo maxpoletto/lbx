@@ -28,6 +28,7 @@ def prepare_demo(directory, *, server=None):
             {
                 "version": "1",
                 "name": "LBX demo",
+                "default_enabled": True,
                 "author": "",
                 "title": "Photo library",
                 "max_size": DEFAULT_MAX_SIZE,

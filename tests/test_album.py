@@ -126,6 +126,7 @@ def test_edit_root_guides_library_and_inherited_settings(library, monkeypatch, c
             "maybe",
             "n",
             "yes",
+            "no",
             "skip:*.png",
             "exclude:*.png",
             "include:*",
@@ -149,6 +150,7 @@ def test_edit_root_guides_library_and_inherited_settings(library, monkeypatch, c
     assert read_json(path) == {
         "version": "1",
         "name": "Archive",
+        "default_enabled": False,
         "title": "Archive",
         "author": "A. Photographer",
         "url": "https://example.org",
@@ -216,6 +218,7 @@ def test_edit_root_before_init_preserves_translations_and_resets_overrides(tmp_p
             "",
             "",
             "",
+            "",
             "y",
         )
         == 0
@@ -231,9 +234,9 @@ def test_root_defaults_and_cancel_leave_bytes_untouched(library, monkeypatch, ca
     root, _, _ = library
     path = root / "manifest.json"
     before = path.read_bytes()
-    assert run_editor(monkeypatch, root, *([""] * 18)) == 0
+    assert run_editor(monkeypatch, root, *([""] * 19)) == 0
     assert "No changes." in capsys.readouterr().out
-    assert run_editor(monkeypatch, root, "New name", *([""] * 17), "n") == 0
+    assert run_editor(monkeypatch, root, "New name", *([""] * 18), "n") == 0
     assert "Cancelled" in capsys.readouterr().out
     assert path.read_bytes() == before
 

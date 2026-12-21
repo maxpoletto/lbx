@@ -13,7 +13,7 @@ from prompt_toolkit.completion import WordCompleter
 
 from .credentials import active, credential_path, owner_command, read_owner
 from .images import CACHE_FORMATS, DEFAULT_MAX_SIZE, MAX_SIZE_LIMIT, cache_formats
-from .library import EXTENSIONS, GRID_DEFAULTS, SORTS, included_by_filters, validate_manifest
+from .library import DEFAULT_ENABLED, EXTENSIONS, GRID_DEFAULTS, SORTS, included_by_filters, validate_manifest
 from .util import LBXError, clean_path, read_json, write_json
 
 
@@ -27,6 +27,7 @@ class Album:
     photos: list[str]
     disabled_by: Path | None = None
     inherited_access: tuple[tuple[str, ...], ...] = ()
+    default_enabled: bool = True
 
 
 def load_album(directory):
@@ -76,7 +77,15 @@ def load_album(directory):
         if entry.is_file() and entry.suffix.lower() in EXTENSIONS and included_by_filters(entry.name, filters):
             photos.append(clean_path(entry.name))
     return Album(
-        folder, directory, manifest, tags, sort or "taken", sorted(photos), disabled_by, tuple(reversed(access))
+        folder,
+        directory,
+        manifest,
+        tags,
+        sort or "taken",
+        sorted(photos),
+        disabled_by,
+        tuple(reversed(access)),
+        data.get("default_enabled", DEFAULT_ENABLED),
     )
 
 
@@ -326,6 +335,7 @@ def edit_library_defaults(data):
     edit_switch(data, "show_photo_numbers", "Show photo numbers?", GRID_DEFAULTS["show_photo_numbers"])
 
     print("\nPublishing settings apply to the whole library.")
+    edit_switch(data, "default_enabled", "Enable albums that have no explicit enabled setting?", DEFAULT_ENABLED)
     print("The first matching filter wins. To replace the list, enter one rule per line, then a blank line.")
     edit_list(data, "filter", "Filename filter (e.g. exclude:*.tif or include:*)")
 
@@ -337,7 +347,7 @@ def edit_publishing(album, data, credentials, library_name):
         print(f"An ancestor disables this album in {album.disabled_by}. Enabling it here cannot override that.")
     for group in album.inherited_access:
         print("Inherited private access requires one of  " + ", ".join(group))
-    edit_switch(data, "enabled", f"Enable the {target}?", True)
+    edit_switch(data, "enabled", f"Enable the {target}?", album.default_enabled)
     edit_field(
         data, "visibility", "Local visibility (public/private, reset to public)", "public", ["public", "private"]
     )
@@ -353,7 +363,7 @@ def edit_publishing(album, data, credentials, library_name):
         print("Any one of these keys unlocks this level. Enter one per line, then a blank line.")
         print("Use key names from lbx access. Keep secret tokens out of the manifest.")
         edit_list(data, "access", "Key name", choices)
-    if album.disabled_by or not data.get("enabled", True):
+    if album.disabled_by or not data.get("enabled", album.default_enabled):
         print("After sync this will be disabled.")
     elif album.inherited_access or data.get("visibility") == "private":
         print("After sync this will be private. Each private level requires a matching key.")

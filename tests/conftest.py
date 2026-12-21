@@ -65,6 +65,9 @@ def photo(path, color="#476b63", *, orientation=None):
 def library(tmp_path):
     root = tmp_path / "master"
     credentials_path = initialize(root, name="Our photographs", author="A photographer")
+    # Viewer and workflow fixtures start with a visible gallery.
+    manifest = root / "manifest.json"
+    write_json(manifest, dict(read_json(manifest), default_enabled=True))
     credentials = read_json(credentials_path)
     credentials["api_key"] = OWNER_KEY
     credentials["access"] = {

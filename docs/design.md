@@ -90,6 +90,9 @@ are reported without being followed. The top
 `_` namespace and root `robots.txt` are reserved. Unknown manifest fields fail
 validation so a misspelled privacy field cannot quietly become public.
 
+The root-only boolean `default_enabled` defaults to `false`. It applies to
+leaf albums with no local `enabled` field, regardless of their key groups.
+
 Root-only fields include `version` (must be `"1"`), `name` (required), `author`,
 `url`, `featured_tags`, `max_size`, `cache_formats` and `upload_mode`. The `url` field is informational. Use CLI
 or server configuration to choose where to sync. `max_size` is an integer
@@ -133,7 +136,7 @@ without changing the recipient's preference.
 | --- | --- |
 | `title` | Optional; exact directory name for folders/albums, root `name` otherwise. Text or language object. Case and punctuation are preserved. Not inherited. |
 | `description` | Text or language object; missing or empty text falls back to local `readme.md`. Not inherited. Safe CommonMark with HTML disabled. |
-| `enabled` | True; AND with effective parent setting. |
+| `enabled` | Defaults to the root’s `default_enabled` for albums and `true` for folders. Every ancestor must also be enabled. |
 | `visibility` | Public; private adds an access group to all descendants. |
 | `access` | List of known key names. Required and nonempty when private. |
 | `tags` | Sorted, deduplicated union with parent. |

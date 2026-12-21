@@ -79,7 +79,12 @@ underscores, and punctuation.
 Albums add no tags or description by default; tags and other inherited settings
 from parent manifests still apply.
 
-Only the root `manifest.json` is required.
+Only the root `manifest.json` is required. **Albums start disabled.**
+Use `./dev lbx album ./photos/trips/norway` to enable the album before
+syncing. To enable all albums without a local override, set
+`"default_enabled": true` in the root manifest. Omitting that field means
+`false`, including for existing libraries. Check `lbx tree --summary`
+before syncing. Disabled photos still upload and stay hidden from viewers.
 
 ### Name a library
 
@@ -122,7 +127,8 @@ Point the interactive editor at the library root to review its settings.
 The root prompts cover the library name, home page heading, author, website
 URL, description, tags, sorting, [featured tags](#gallery-navigation), image
 limits and [album layout](#album-layout).
-You can also change filename filters, enable or disable the library, and set
+You can also change filename filters, set the album enablement default,
+enable or disable the whole library, and set
 its visibility. For a private library, enter existing sharing key **names**.
 LBX checks them against the owner credentials during `doctor` or `sync`.
 Only the root manifest changes. Albums keep their local overrides.

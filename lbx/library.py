@@ -29,7 +29,18 @@ GRID_DEFAULTS = {
     "show_captions": True,
     "show_photo_numbers": True,
 }
-ROOT_FIELDS = {"version", "name", "author", "url", "max_size", "upload_mode", "featured_tags", "cache_formats"}
+DEFAULT_ENABLED = False
+ROOT_FIELDS = {
+    "default_enabled",
+    "version",
+    "name",
+    "author",
+    "url",
+    "max_size",
+    "upload_mode",
+    "featured_tags",
+    "cache_formats",
+}
 PHOTO_FIELDS = ("highlight_photo", "title_photo")
 ALBUM_FIELDS = {"aliases", "media", *PHOTO_FIELDS}
 FIELDS = {
@@ -123,6 +134,8 @@ def validate_site(site):
     for key in ("author", "url"):
         if key in site and not isinstance(site[key], str):
             raise LBXError(f"{key} must be text")
+    if "default_enabled" in site and type(site["default_enabled"]) is not bool:
+        raise LBXError("default_enabled must be true or false")
     cap = site.get("max_size", 0)
     if type(cap) is not int or not 0 <= cap <= MAX_SIZE_LIMIT:
         raise LBXError(f"max_size must be an integer between 0 and {MAX_SIZE_LIMIT}")
@@ -344,7 +357,8 @@ def inventory(root, credentials, *, progress=None):
             "description": description,
             "tags": tags,
             "acl": acl,
-            "enabled": manifest.get("enabled", True) and (parent["enabled"] if parent else True),
+            "enabled": manifest.get("enabled", site_manifest.get("default_enabled", DEFAULT_ENABLED) if album else True)
+            and (parent["enabled"] if parent else True),
             "sort_order": manifest.get("sort_order", parent["sort_order"] if parent else "taken"),
             "grid": {key: manifest.get(key, default) for key, default in parent_grid.items()},
             "aliases": manifest.get("aliases", []),
