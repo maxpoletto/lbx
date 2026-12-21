@@ -436,7 +436,7 @@ the master. Use lbx library add to register an existing library.""",
     init.add_argument("--name", default="My photographs")
     init.add_argument("--author", default="")
 
-    library = setup("library", "Name or update local libraries")
+    library = setup("library", "Name, migrate or update local libraries")
     operations = library.add_subparsers(dest="operation", required=True)
     operations.add_parser("list", help="Show names, master paths and servers")
     for operation in ("add", "set"):
@@ -446,6 +446,14 @@ the master. Use lbx library add to register an existing library.""",
         cmd.add_argument("name")
         cmd.add_argument("--root", type=Path, required=operation == "add")
         cmd.add_argument("--server", help="Set the server URL in the master’s .lbx/config.json")
+    migrate = operations.add_parser(
+        "migrate",
+        help="Move a home-directory profile onto the photo volume",
+        description="Preview moving the keys, server and cache into the master’s .lbx directory. "
+        "With --apply, verify the new profile before keeping only the name and path on this computer.",
+    )
+    migrate.add_argument("root", type=Path, help="Existing master directory")
+    migrate.add_argument("--apply", action="store_true", help="Move the profile after checking both locations")
     rename = operations.add_parser("rename", help="Change a local name")
     rename.add_argument("name")
     rename.add_argument("new_name")

@@ -80,7 +80,7 @@ def for_root(root, expected=None):
         raise LBXError("Master and registration disagree. Check the mount or use lbx library set")
     path = config_path(root)
     if not path.is_file():
-        raise LBXError(f"Missing private profile {path}. Restore it from backup")
+        raise LBXError(f"Missing private profile {path}. Restore it from backup or run lbx library migrate {root}")
     profile = read_json(path)
     validate_profile(profile, site_id, path)
     return profile
@@ -109,6 +109,9 @@ def registrations():
     for path in sorted(directory().glob("*/config.json")):
         item = read_json(path)
         site_id = path.parent.name
+        if isinstance(item, dict) and "secret" in item:
+            # Unmigrated profiles must never be overwritten by alias commands.
+            continue
         if (
             not valid_site_id(site_id)
             or not isinstance(item, dict)
@@ -149,6 +152,10 @@ def check_name(name, commands):
 
 def manage(args):
     action = args.operation
+    if action == "migrate":
+        from .migration import migrate
+
+        return migrate(args.root, apply=args.apply)
     if action == "list":
         for item, profile in sorted(mounted_libraries(), key=lambda pair: pair[0]["name"]):
             print(item["name"], item["root"], profile["server"] if profile else "(unavailable)", sep="  ")
