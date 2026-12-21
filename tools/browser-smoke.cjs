@@ -181,7 +181,12 @@ async function checkPhotoOrder(page, columns) {
     assert.equal(locked.status(), 403);
     assert.equal(await page.getByRole("heading", {name: "Sharing key required"}).count(), 1);
     const directory = process.env.LBX_DEMO_DIR || ".demo";
-    const credentials = JSON.parse(fs.readFileSync(path.join(directory, "owner.json"), "utf8"));
+    const manifest = path.join(directory, "library", "manifest.json");
+    const {site_id: siteId} = JSON.parse(fs.readFileSync(manifest, "utf8"));
+    assert.match(siteId, /^[0-9a-f]{32}$/);
+    const home = process.env.XDG_CONFIG_HOME || path.join(require("node:os").homedir(), ".config");
+    const profile = path.join(home, "lbx", "libraries", siteId, "config.json");
+    const credentials = JSON.parse(fs.readFileSync(profile, "utf8"));
     await page.goto(base + "/keepsakes?key=" + encodeURIComponent(credentials.access.family.token));
     assert.equal(new URL(page.url()).searchParams.has("key"), false);
     await page.locator(".album-card").click();

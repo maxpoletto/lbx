@@ -19,12 +19,13 @@ and an empty S3 prefix if applicable. Verify the new gallery and your
 backups before retiring the old storage.
 
 1. Point a DNS name at a server with ports 80 and 443 reachable.
-2. Install Docker/Compose, clone this repository, and create the library/owner
-   credentials on your own computer using `lbx init`.
+2. Install Docker/Compose and clone this repository. Create your master
+   and [private profile](../README.md#name-a-library) on your own computer
+   using `lbx init`.
 3. Copy `.env.example` to `.env` on the server. Set `LBX_DOMAIN` to your DNS name
-   and `LBX_API_KEY` to the `api_key` from your owner credential file. Only this
-   API token needs to be configured on the server; do not copy the credential
-   file into the image or library. Keep `.env` private and outside version control.
+   and `LBX_API_KEY` to the `api_key` from your private `config.json`. Keep the
+   profile on the owner computer. The server only needs the API key.
+   Keep `.env` private and outside version control.
 4. Run `docker compose up --build -d`.
 5. On the owner computer, run `lbx sync /path/to/photos --server https://your.domain`.
 
@@ -112,7 +113,7 @@ python3 -m venv /srv/lbx/venv
 ```
 
 Use the installed Gunicorn under your service manager. Keep the application,
-data directory and owner credentials separate. Back up before upgrades.
+data directory and private profile separate. Back up before upgrades.
 
 ## S3-compatible objects
 
@@ -167,7 +168,7 @@ To migrate existing filesystem objects, pause sync and copy
 the shard directories. Then switch the environment and restart.
 Copy the SQLite backup when moving servers. The reverse operation copies the
 prefix contents into the new filesystem object root. Derivatives are disposable;
-source objects and the identity/credentials backups are essential.
+source objects and backups of the private profile are essential.
 
 ## Server disk cleanup
 
@@ -181,9 +182,10 @@ command never contacts S3.
 
 ## Backups and recovery
 
-Keep the master tree (including `.lbx/identity.json`) and owner credentials
-backed up separately. They can recreate the content projection on a fresh server
-with the same media URLs. New server sessions will require sharing links again.
+Back up the master tree, including the root manifest's `site_id`. Separately,
+back up `~/.config/lbx/libraries/<site_id>/config.json` on the owner computer.
+Together they can recreate the gallery with the same media URLs for identical
+uploads. New server sessions will require sharing links again.
 
 For a fast server backup, stop owner syncs, then:
 

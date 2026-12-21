@@ -41,14 +41,14 @@ Run `./dev lbx help` (or `-h`) for commands grouped by task and
 Open **http://127.0.0.1:8001**. To test on another port, run
 `./dev lbx demo --port 9000`. Demo invitation links use the chosen port.
 The demo is bundled and works offline after
-installation. It creates `.demo/library`, `.demo/owner.json`, and `.demo/server`;
-subsequent runs reuse them. The photographs have attribution in their captions
-and [credits](lbx/demo_assets/README.md); the albums are examples.
+installation. It creates `.demo/library`, `.demo/server` and a private
+[local profile](#name-a-library). Subsequent runs reuse them. Photo credits appear
+in the captions and [demo credits](lbx/demo_assets/README.md).
 
 Explore the private demo collection with an invitation:
 
 ```sh
-./dev lbx --root .demo/library access share keepsakes --key family --credentials .demo/owner.json
+./dev lbx --root .demo/library access share keepsakes --key family
 ```
 
 Use arrow keys or swipe to move between photographs, **Esc** to close, and **/**
@@ -61,11 +61,11 @@ to search. Photographs also have ordinary links that work without JavaScript.
 mkdir -p photos/trips/norway
 ```
 
-If the root `manifest.json` already exists, `init` validates and reuses it
-without changing its contents. `--name` and `--author` only set defaults when
-creating a new manifest. Existing identity or owner credential files are
-protected; an error lists their exact paths. The server's `lbx.sqlite3` is
-separate from these master-library files.
+The root `manifest.json` gets a nonsecret `site_id`. If the manifest already
+exists, `init` validates it and adds that field, preserving your other
+settings. `--name` and `--author` apply when creating a new manifest.
+An initialized master keeps its identity. Use [migration](#migrate-an-existing-library)
+if your master contains a `.lbx` directory.
 
 Copy JPEG, PNG, WebP, or TIFF photographs into `photos/trips/norway/`. That's
 enough to create an album titled `norway`. LBX uses an embedded caption or
@@ -106,17 +106,50 @@ select a master with `lbx --root DIR tree`, use `lbx tree DIR`, or run
 `lbx tree` anywhere inside the master. Album paths after a library name
 or `--root` are relative to that master.
 
-Profiles live in `$XDG_CONFIG_HOME/lbx/libraries/<site_id>/`, normally
-`~/.config/lbx/libraries/<site_id>/`. A named initialization stores
-`owner.json` there. Registration references your existing owner file in
-place. Back up that file and the master, including `.lbx/identity.json`.
-Only share the API credential with the gallery server.
+Every library, named or unnamed, has one private profile. On Unix it lives
+under `~/.config/lbx/libraries/<site_id>/`, or under `$XDG_CONFIG_HOME`
+in place of `~/.config` when set.
 
-Use `lbx library set my-photos --root DIR` after moving a master. LBX checks
-its identity. Set `--credentials FILE` if the owner file moved too. Change
-the registered origin with `--server URL` (bare hosts use HTTPS).
-`lbx library rename my-photos trips` changes the local name.
-`lbx library forget trips` leaves all photos and credentials in place.
+- **`config.json`** holds the identity secret, server URL, owner API key,
+  sharing keys and, for a named library, the local name and master path.
+  Keep this file private and back it up. LBX writes it with mode `0600`.
+- **`hash-cache.json`** is disposable. LBX rebuilds it from the photos.
+
+Only the ID belongs in the root manifest. Keep it unchanged. LBX uses it
+to match the master to the profile, including when checking a mounted
+drive. The server needs only the API key for owner authentication.
+
+After moving a named master, run `lbx library set my-photos --root NEW_DIR`.
+Change the registered origin with `lbx library set my-photos --server URL`.
+Use `lbx library rename my-photos trips` to change the local name.
+`lbx library forget trips` removes the name and path. Access by directory
+continues to use the same keys and server.
+
+### Migrate an existing library
+
+If the master has `.lbx/identity.json`, run the migration on the computer
+where you manage it. Pause edits and syncs, preview the file list, and back
+up the root manifest and listed files before applying.
+
+```sh
+./dev lbx library migrate /Volumes/Photos/exports
+./dev lbx library migrate /Volumes/Photos/exports --apply
+./dev lbx tree /Volumes/Photos/exports --summary
+```
+
+Migration runs locally. It combines the existing identity, owner credentials
+and optional registration, preserving media URLs, keys and the registered
+server. It adds `site_id` to the root manifest and moves a usable hash cache.
+After verification, LBX removes the old identity and standard owner file
+(`exports.owner.json` or the registered `owner.json`) and removes the empty
+`.lbx` directory. Unrelated files stay in place. For a moved or custom owner
+file, pass `--credentials FILE` to both migration commands. Custom files stay
+in place. The demo can be imported with `lbx library migrate .demo/library
+--credentials .demo/owner.json`.
+
+On another computer, restore the master and put its private `config.json` in
+`~/.config/lbx/libraries/<site_id>/` using the same ID. If the master
+path has changed, use `lbx library set my-photos --root NEW_DIR`.
 
 ### Edit library settings or an album
 
@@ -132,7 +165,7 @@ limits and [album layout](#album-layout).
 You can also change filename filters, set the album enablement default,
 enable or disable the whole library, and set
 its visibility. For a private library, enter existing sharing key **names**.
-LBX checks them against the owner credentials during `doctor` or `sync`.
+LBX checks them against the private profile during `doctor` or `sync`.
 Only the root manifest changes. Albums keep their local overrides.
 
 To create or update a leaf album's `manifest.json`, use its directory instead.
@@ -148,8 +181,8 @@ Disabling a parent hides every descendant. Choosing public for an album
 keeps any private requirements on its parents.
 
 For private access, enter one key name per line. Any one of these keys
-unlocks that level. Press **Tab** for active keys from the owner file,
-or pass `--credentials PATH` if it lives elsewhere. See [Private sharing](#private-sharing).
+unlocks that level. Press **Tab** for active keys from the private profile.
+See [Private sharing](#private-sharing).
 
 In either mode, **Enter** keeps the current setting. Type `-` to reset it.
 For existing translations, it prompts once per language.
@@ -425,13 +458,14 @@ Use `--verify-images` to also decode images and report corrupt sources together.
 Start the server in one terminal:
 
 ```sh
-./dev lbx serve --data ./data --credentials ./photos.owner.json
+./dev lbx --root ./photos serve --data ./data
 ```
 
 `serve` prints the absolute server data directory at startup. Relative paths
 are resolved from the directory where you run `dev`. For example, running
-`./lbx/dev lbx serve --data ./data --credentials ./photos.owner.json` from
-`~/src` uses `~/src/data` and `~/src/photos.owner.json`.
+`./lbx/dev lbx --root ./photos serve --data ./data` from `~/src` uses
+`~/src/data` and the profile for `~/src/photos`. A registered library can
+use `./dev lbx my-photos serve --data ./data`.
 
 Choose a separate `--data` directory for SQLite and uploaded image copies.
 The CLI rejects a server data directory inside an initialized master library.
@@ -453,11 +487,9 @@ Keep that server running, then sync in another terminal:
 ./dev lbx sync ./photos
 ```
 
-For an unnamed library the default credential file is a sibling of the library: `photos.owner.json`.
-It is created with mode `0600`, outside the master tree. Pass `--credentials`
-to choose another location. For unregistered masters set the server URL with `--server`,
-`LBX_SERVER`, or the credential file's `server` field. Remote sync requires
-HTTPS; local loopback HTTP works for development.
+For unnamed libraries set the server URL with `--server`, `LBX_SERVER`, or
+the private profile's `server` field. Remote sync requires HTTPS. Loopback
+HTTP works for development.
 
 Sync scans the **whole library**, uses a local stat/hash cache, uploads only
 missing content, and publishes metadata in one SQLite transaction. Editing an
@@ -614,7 +646,7 @@ lbx my-photos access share trips/norway --key family
 
 Omit `--expires` for no expiry. In the album editor enable the album, set
 visibility to private and add the **key name** `family`. Its **token** stays in the
-owner file. Only the name goes in manifests.
+private profile. Only the name goes in manifests.
 
 Run `access share` without a path to pick a folder, album or photo.
 Repeat `--key` to satisfy every private level. LBX validates the destination
@@ -723,11 +755,11 @@ and existing sessions. Saved copies of photos remain with recipients.
 
 Back up three things:
 
-1. The **master tree**, including `.lbx/identity.json`. Its site secret makes
-   media IDs stable across renames, moves, and rebuilds with identical uploaded
-   bytes. Re-encoding a display JPEG can change its media ID.
-2. The separate **owner credential file**, which contains the admin token and
-   original viewer tokens. Do not commit it or publish it.
+1. The **master tree**, including the root manifest and its `site_id`.
+2. The **private profile** (`config.json`), including the secret that keeps
+   media IDs stable for identical uploaded bytes, the API key and viewer
+   tokens. Re-encoding a display JPEG can change its media ID. Keep the
+   profile out of version control.
 3. For a fast server restore, a consistent **SQLite snapshot and object store**:
    `lbx backup --data ./data --output /backup/lbx.sqlite3`, then copy
    `data/objects/`. Keep sync paused during this pair of operations.
@@ -775,7 +807,7 @@ the installed Gunicorn under a service manager.
 
 ```sh
 export LBX_DATA_DIR=/srv/lbx/data
-export LBX_API_KEY='the api_key from your owner credential file'
+export LBX_API_KEY='the api_key from your private config.json'
 /srv/lbx/venv/bin/gunicorn --bind 127.0.0.1:8001 --workers 1 --threads 4 --timeout 180 'lbx.web:create_app()'
 ```
 

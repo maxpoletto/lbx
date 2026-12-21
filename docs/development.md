@@ -7,7 +7,7 @@
 
 The demo and `lbx serve` default to port 8001; both accept `--port 9000` for
 testing. Set `LBX_BASE_URL=http://127.0.0.1:9000` when running the browser smoke
-test against that port. Demo credentials record the chosen URL so generated
+test against that port. The demo profile records the chosen URL so generated
 invitation links point to the same server.
 
 ## Checking changes
@@ -51,16 +51,17 @@ validates manifests and builds snapshots. `snapshot.py` checks the projected
 tree at negotiation and commit, including inherited access rules. `db.py`
 owns the schema and transactions. `storage.py` handles portable object keys
 and `images.py` inspects and renders photographs. `web.py` serves pages and
-the owner API. `cli.py` dispatches owner commands and `profiles.py` resolves
-master identities and credentials. `access.py` evaluates permissions on
+the owner API. `cli.py` dispatches owner commands and `profiles.py` matches
+the root manifest's `site_id` to a private configuration. `migration.py`
+imports existing libraries offline. `access.py` evaluates permissions on
 both inventories and published revisions. `sharing.py` handles the guided
 workflow and invitations. `grants.py` validates a complete batch before
 replacing each selected manifest. `picker.py` handles terminal selection.
 `album.py` and `sharing.py` use prompt_toolkit for interactive completion.
 Access commands require explicit arguments on pipes. The editor and scanner share
-filename filter matching. `credentials.py` reads the owner file and checks
-its library identity. Network requests can use an API key override without
-saving it to the file.
+filename filter matching. `credentials.py` handles viewer key expiry and token
+hashing. Network requests can use an API key override without saving it
+to the profile.
 `estimate.py` shares the scanner's inventory and the server's image encoders
 to estimate storage locally. Tests compare the estimates for a complete
 sample against the actual sizes of distinct objects in the filesystem store.

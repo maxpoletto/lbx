@@ -4,7 +4,7 @@
 
 Each server publishes one library. An owner can manage several libraries
 from the same computer. The master filesystem holds photos and JSON
-manifests. A separate private owner file holds API and viewer credentials.
+manifests. A private profile holds the identity secret and access keys.
 The CLI validates the master, negotiates missing sources, uploads them
 and publishes a complete revision of the metadata and access rules.
 
@@ -16,12 +16,14 @@ use the runtime dependencies locked in `uv.lock`.
 
 ## Selecting a library
 
-A [local profile](../README.md#name-a-library) maps a name to the master
-path, owner file and server origin. The directory name is the stable
-`site_id` from the master's identity. A profile contains no secret
-tokens. A library name can change independently of its public title.
-The disposable `hash-cache.json` under the library's private configuration
-directory holds local stat stamps, content hashes and embedded captions.
+The root manifest's nonsecret `site_id` selects a
+[private profile](../README.md#name-a-library) on the owner's computer.
+Every profile stores the identity secret, API key, viewer keys and server
+origin. Giving the library a local name also records its master path. LBX
+checks the ID at that path before using the master. Forgetting the name
+removes both the name and path while preserving the keys and server.
+The disposable `hash-cache.json` beside the profile holds local stat stamps,
+content hashes and embedded captions.
 
 | CLI selection | Data source | Available operations |
 | --- | --- | --- |
@@ -32,15 +34,15 @@ directory holds local stat stamps, content hashes and embedded captions.
 A remote report uses a unique registered origin or an explicit
 `LBX_API_KEY`. It works without the photo volume mounted. Editing
 permissions requires the master. Only `sync` publishes those edits.
-The server can be rebuilt from the master and the owner file.
+The server can be rebuilt from the master and the private profile.
 
 ## Design decisions
 
 | Question | Implemented decision |
 | --- | --- |
-| Stable media IDs after restore or move | Truncated 144-bit HMAC-SHA256 of source SHA-256, using the master `.lbx/identity.json` secret. Identity travels to the authenticated server, not to viewers. |
-| Precious server state | All content and sharing authorization can be rebuilt from the master tree plus separate owner credentials. Sessions are expendable. No view statistics are collected. |
-| Access tokens in manifests | `access` contains key names only. Raw tokens stay in the owner's credential file; the server receives SHA-256 token hashes and expiry times. |
+| Stable media IDs after restore or move | Truncated 144-bit HMAC-SHA256 of source SHA-256, using the identity secret from the private profile. Identity travels to the authenticated server, not to viewers. |
+| Precious server state | All content and sharing authorization can be rebuilt from the master tree plus the private profile. Sessions are expendable. No view statistics are collected. |
+| Access tokens in manifests | `access` contains key names only. Raw tokens stay in the private profile. The server receives SHA-256 token hashes and expiry times. |
 | Private image URL behavior | Every image route checks current authorization. No unlisted bypass and no hash-addressed public endpoint. |
 | Arbitrarily nested privacy | Every private node on the path adds a required group. Each group requires one active key. Public descendants do not cancel private ancestors. |
 | Default filter | `include:*`; globs are case-sensitive and match the filename, not the relative path. Child rules run first, then parent rules; first match wins. |
@@ -60,11 +62,12 @@ The server can be rebuilt from the master and the owner file.
 ## Master tree and manifest contract
 
 ```
-photos.owner.json                 # default for unnamed masters, mode 0600
+~/.config/lbx/libraries/<site_id>/
+  config.json                     # private profile, mode 0600
+  hash-cache.json                 # rebuildable
+
 photos/
-  .lbx/
-    identity.json                 # durable site ID and HMAC secret; back up
-  manifest.json                   # required site/root folder
+  manifest.json                   # required root settings and site_id
   trips/
     manifest.json                 # optional folder overrides
     norway/
@@ -102,9 +105,10 @@ longest edge in pixels. In the default `"original"` upload mode, omission or
 0 removes the site cap. The optional `"display"` mode requires a positive cap.
 `init` writes 2400 when creating a new manifest. The root may use the ordinary
 folder fields too.
-`init` validates and preserves an existing root manifest, creating a default
-only when it is absent. It refuses to replace existing library identity or
-owner credential files and lists those paths in its error message.
+`init` validates any existing root settings and adds a generated `site_id`
+(32 lowercase hexadecimal digits). This field only belongs at the root.
+Keep it unchanged. A missing profile requires restoring `config.json` from
+backup. LBX refuses to reinitialize a master that already has an identity.
 
 `featured_tags` is an ordered list of distinct tag names for the home page
 and Tags menu. Omit it for all visible tags in alphabetical order, or use
@@ -191,9 +195,9 @@ inherited restrictions and previews visibility after sync.
 
 Both modes read tag suggestions from folder, album and photo metadata in the
 master tree without hashing or decoding photos. The editor works offline.
-When an owner file is available, the private access prompt offers active
-key names from that file. Before initialization or without credentials, names
-can be entered manually. `doctor` and `sync` validate them against the credentials.
+The private access prompt offers active key names from the profile.
+Before initialization, names can be entered manually. `doctor` and `sync`
+validate them against the profile.
 After confirmation, the editor checks for concurrent changes before replacing
 the manifest with an atomic write.
 
@@ -259,8 +263,8 @@ a nonempty server rejects a different identity rather than replacing a library.
 ## Authentication and privacy
 
 Owner API requests require `Authorization: Bearer <api_key>`. `init` generates
-256-bit random API and identity secrets, stored separately. Sharing tokens are
-256-bit random URL-safe values. The owner file holds these tokens and their
+independent 256-bit API and identity secrets. Sharing tokens are 256-bit
+random URL-safe values. The private profile holds the secrets, tokens and
 expiry times. Manifests contain key names. Revoking a key preserves its name
 so manifests still validate. Publish all local changes with `sync`.
 
@@ -284,11 +288,11 @@ and preserve all parent rules. Grants leave enablement unchanged.
 Removing the last local key clears that group and sets `enabled` to
 `false` in the same manifest. The preview resolves the proposed settings
 from the root down. It lists newly disabled albums and counts their
-included photos once each. After preview, LBX checks the owner file,
+included photos once each. After preview, LBX checks the private profile,
 identity and directory inventory again. It checks each selected manifest
 against the inventoried content before replacing that file atomically.
 An interrupted batch lists completed and pending paths. Repeating the
-command skips satisfied changes. Global revocation updates the owner file.
+command skips satisfied changes. Global revocation updates the private profile.
 
 `lbx access share` checks local manifests, active keys and enabled
 destinations without hashing photos. Folder links must open at least one

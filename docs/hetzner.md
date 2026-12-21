@@ -72,7 +72,7 @@ chmod 600 "$trial/credentials"
   export LBX_S3_ENDPOINT="https://${AWS_DEFAULT_REGION}.your-objectstorage.com"
   export LBX_S3_BUCKET=your-unique-bucket
   export LBX_S3_PREFIX=lbx-test
-  ./dev lbx serve --port 8011 --data "$trial/server" --credentials "$trial/master.owner.json"
+  ./dev lbx --root "$trial/master" serve --port 8011 --data "$trial/server"
 )
 ```
 
@@ -108,7 +108,8 @@ Changing the configuration alone leaves existing files behind.
 Create or edit `.env` in the server checkout. Run `chmod 600 .env` and
 keep it out of version control. The following uses Caddy.
 Replace the sample values. The LBX API key is the `api_key` from your
-**real** master’s owner JSON. The two S3 keys come from Hetzner.
+**real** master’s [private profile](../README.md#name-a-library).
+The two S3 keys come from Hetzner.
 
 ```dotenv
 COMPOSE_FILE=compose.yaml:compose.hetzner.yaml
