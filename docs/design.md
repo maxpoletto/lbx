@@ -270,6 +270,13 @@ A disabled ancestor blocks all access. The global `--server` selector
 only accepts read-only commands.
 
 The guided menu and explicit commands use the same permission checks.
+`access enable` and `access disable` set the local `enabled` flag on selected
+directories. They preserve access rules and leave child manifests alone.
+Enabling an album requires any disabled ancestors to be included explicitly.
+The picker distinguishes selecting matching albums with Space from editing
+the folder itself with Ctrl-F. Both modes preview before saving. For scripts,
+`--from0` accepts NUL-separated paths and `--apply` saves the changes.
+
 On a public album, `grant` creates a private group containing just the
 requested key. For private albums, `grant` and `remove` edit local groups
 and preserve all parent rules. Grants leave enablement unchanged.

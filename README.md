@@ -80,8 +80,9 @@ Albums add no tags or description by default; tags and other inherited settings
 from parent manifests still apply.
 
 Only the root `manifest.json` is required. **Albums start disabled.**
-Use `./dev lbx album ./photos/trips/norway` to enable the album before
-syncing. To enable all albums without a local override, set
+Run `./dev lbx --root ./photos access enable trips/norway --apply` to
+enable that album. Omit the path and `--apply` to pick albums from a tree.
+To enable all albums without a local override, set
 `"default_enabled": true` in the root manifest. Omitting that field means
 `false`, including for existing libraries. Check `lbx tree --summary`
 before syncing. Disabled photos still upload and stay hidden from viewers.
@@ -603,8 +604,8 @@ lbx my-photos sync
 lbx my-photos access share trips/norway --key family
 ```
 
-Omit `--expires` for no expiry. In the album editor set visibility to
-private and add the **key name** `family`. Its **token** stays in the
+Omit `--expires` for no expiry. In the album editor enable the album, set
+visibility to private and add the **key name** `family`. Its **token** stays in the
 owner file. Only the name goes in manifests.
 
 Run `access share` without a path to pick a folder, album or photo.
@@ -620,30 +621,50 @@ listings require permission on every request.
 
 ### Change several albums together
 
+To make two albums available to family, grant the key and enable both
+albums. Review each batch by omitting `--apply`.
+
 ```sh
 lbx my-photos access grant family 2026/hausstock 2026/rigi
 lbx my-photos access grant family 2026/hausstock 2026/rigi --apply
-lbx my-photos access remove family 2026/rigi --apply
+lbx my-photos access enable 2026/hausstock 2026/rigi --apply
 lbx my-photos sync
 ```
 
-Run `lbx my-photos access grant outdoors` to open the tree picker.
+To hide a whole collection temporarily, use its directory path.
+
+```sh
+lbx my-photos access disable 2026
+lbx my-photos access disable 2026 --apply
+lbx my-photos sync
+```
+
+The preview names the albums that will disappear and counts their photos.
+LBX edits only `2026/manifest.json`. All keys and descendant settings stay
+intact. Run `lbx my-photos access enable 2026 --apply` and sync to restore
+the collection. Albums disabled individually stay hidden. If a disabled
+collection blocks an album, include both paths in the same `enable` batch.
+
+Run `lbx my-photos access enable` for the tree picker. The same picker
+works with `disable`, `grant outdoors` and `remove outdoors`.
 Type `2026` and press **Space** on the year to select its eligible albums.
 An album's current access appears next to its name. Checkboxes show pending
-changes. A dash marks a partially selected folder. A dot marks a row that
-cannot change for this action.
+changes. A dash marks a partially selected folder. A dot means no matching
+albums can change on that row. `[F]` marks an edit to the folder itself.
 
 | Key | Action |
 | --- | --- |
 | ↑, ↓, Tab, Page Up, Page Down, Home, End | Move through the tree |
 | Space | Toggle an album or the matching albums below a folder |
-| Ctrl-A / Ctrl-N | Select all / clear all eligible matches |
+| Ctrl-F | Toggle the folder itself, including its effect on the entire subtree |
+| Ctrl-A / Ctrl-N | Select matching albums / clear selections in view |
 | Ctrl-U | Clear the filter, keeping selections |
 | Enter / Ctrl-C | Review the changes / cancel |
 
-Selections outside the filter stay intact. Ctrl-U then Ctrl-N clears the
-whole selection. Selecting a folder changes its current eligible albums.
-It leaves the folder's own rules and defaults for future albums alone.
+Ctrl-U then Ctrl-N clears the whole selection. **Space** on a year edits
+the selected albums individually. **Ctrl-F** edits the year’s own rule,
+which also applies to future albums. To enable individual albums below
+a disabled folder, select the folder itself first.
 
 An explicit path edits that album or collection's own manifest. Use `.`
 for the root. The default is a preview. Add `--apply` to save locally.
@@ -656,8 +677,9 @@ nothing. A blocked grant identifies the ancestor that prevents access.
 You can prepare keys while an album or collection is disabled. Granting
 a key leaves it disabled.
 
-Use `access remove` to undo grants on selected albums without revoking the
-key. In the remove picker, Ctrl-A selects all matching local assignments.
+Use `lbx my-photos access remove family 2026/rigi --apply` to undo a
+grant without revoking the key. In the remove picker, Ctrl-A selects all
+matching album assignments.
 **Removing the last local key disables the album or collection.** The
 preview lists newly hidden albums and counts their photos. Descendants
 keep their settings. If you enable that directory again, only inherited

@@ -1,6 +1,9 @@
+import io
+import sys
+
 import pytest
 
-from conftest import photo
+from conftest import connect_to_test_server, photo
 from lbx.cli import initialize, main
 from lbx.library import inventory
 from lbx.util import LBXError, read_json, write_json
@@ -118,3 +121,110 @@ def test_root_editor_previews_effect_on_albums_before_saving(library, monkeypatc
     monkeypatch.setattr("lbx.album.ask", answer)
     assert main(["album", str(root)]) == 0
     assert (root / "manifest.json").read_bytes() == before
+
+
+def test_enable_batch_without_keys_from_shell_or_pipe(tmp_path, monkeypatch, capsys):
+    root = tmp_path / "photos"
+    initialize(root, library="family")
+    for name in ["A B", "C", "D"]:
+        photo(root / name / "pic.jpg")
+    args = ["family", "access", "enable"]
+    paths = ["A B", str(root / "C"), "C"]
+    assert main([*args, *paths]) == 0
+    preview = capsys.readouterr().err
+    assert "2 albums" in preview and "Disabled → Public" in preview and "--apply" in preview
+    a = root / "A B/manifest.json"
+    assert not a.exists()
+    assert main([*args, *paths, "missing", "--apply"]) == 1
+    assert not a.exists()
+    monkeypatch.setattr(sys, "stdin", io.StringIO("\0".join(paths) + "\0"))
+    assert main([*args, "--from0", "--apply"]) == 0
+    assert "lbx family sync" in capsys.readouterr().err
+    assert read_json(a) == read_json(root / "C/manifest.json") == {"enabled": True}
+    assert not (root / "D/manifest.json").exists()
+    before = a.stat().st_mtime_ns
+    assert main([*args, *paths, "--apply"]) == 0
+    assert a.stat().st_mtime_ns == before
+    assert main(["family", "access", "disable", *paths, "--apply"]) == 0
+    assert read_json(a) == read_json(root / "C/manifest.json") == {"enabled": False}
+
+
+def test_disabling_collection_warns_and_restores_only_enabled_descendants(library, capsys):
+    root, _, owner = library
+    photo(root / "private/other/off/p.jpg")
+    photo(root / "private/other/on/p.jpg")
+    photo(root / "private/other/on/q.jpg")
+    write_json(root / "private/other/off/manifest.json", {"enabled": False})
+    folder = root / "private/manifest.json"
+    child = root / "private/family/manifest.json"
+    before, child_before = read_json(folder), child.read_bytes()
+    args = ["--root", str(root), "access"]
+    assert main([*args, "disable", "private"]) == 0
+    message = capsys.readouterr().err
+    assert "Warning" in message and "2 albums (3 photos)" in message
+    assert "private/family" in message and "private/other/on" in message
+    assert "private/other/off" not in message
+    assert read_json(folder) == before
+    assert main([*args, "disable", "private", "--apply"]) == 0
+    assert "2 albums (3 photos)" in capsys.readouterr().err
+    assert read_json(folder) == dict(before, enabled=False)
+    assert not states(root, owner)["private/family"]
+    assert main([*args, "enable", "private", "--apply"]) == 0
+    assert "Private · outer AND inner" in capsys.readouterr().err
+    assert read_json(folder) == dict(before, enabled=True)
+    assert child.read_bytes() == child_before
+    assert not (root / "private/other/on/manifest.json").exists()
+    current = states(root, owner)
+    assert current["private/family"] and current["private/other/on"] and not current["private/other/off"]
+
+
+def test_enable_requires_all_blocking_collections_in_same_batch(library, capsys):
+    root, _, owner = library
+    args = ["--root", str(root), "access"]
+    assert main([*args, "disable", "private", ".", "private/family", "--apply"]) == 0
+    assert "2 albums (2 photos)" in capsys.readouterr().err
+    assert main([*args, "enable", "private/family", ".", "--apply"]) == 1
+    warning = capsys.readouterr().err
+    assert "disabled collection private" in warning
+    assert not states(root, owner)[""]
+    assert main([*args, "enable", "private/family", "private", ".", "--apply"]) == 0
+    assert "2 albums (2 photos)" in capsys.readouterr().err
+    assert all(states(root, owner).values())
+
+
+def test_access_switches_publish_only_on_sync(library, deployed, monkeypatch):
+    root, _, owner = library
+    app, _, _ = deployed
+    calls = connect_to_test_server(monkeypatch, app)
+    client = app.test_client()
+    page = "/private/family/secret.jpg"
+    invitation = page + "?" + "&".join("key=" + value["token"] for value in owner["access"].values())
+    assert client.get(invitation, follow_redirects=True).status_code == 200
+    args = ["--root", str(root), "access"]
+    assert main(["--server", "photos.example", "access", "disable", "private", "--apply"]) == 1
+    assert main([*args, "disable", "private", "--apply"]) == 0
+    assert not calls and client.get(page).status_code == 200
+    assert main(["sync", str(root)]) == 0
+    assert client.get(page).status_code in (403, 404)
+    assert main([*args, "enable", "private", "--apply"]) == 0
+    assert main(["sync", str(root)]) == 0
+    assert app.test_client().get(page).status_code == 403
+    assert client.get(page).status_code == 200
+
+
+def test_guided_switch_shows_impact_before_confirmation(library, monkeypatch, capsys):
+    root, _, _ = library
+    monkeypatch.setattr("lbx.sharing.interactive", lambda: True)
+    monkeypatch.setattr("lbx.sharing.choose_albums", lambda edit: ["private"])
+
+    def answer(label, *args, **kwargs):
+        if label.startswith("Action"):
+            assert "disable" in kwargs["choices"]
+            return "disable"
+        assert "disable 1 album" in label
+        assert "private/family" in capsys.readouterr().err
+        return "n"
+
+    monkeypatch.setattr("lbx.sharing.ask", answer)
+    assert main(["--root", str(root), "access"]) == 0
+    assert "enabled" not in read_json(root / "private/manifest.json")

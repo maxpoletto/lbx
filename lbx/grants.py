@@ -2,22 +2,26 @@
 
 import sys
 from collections import defaultdict
+from dataclasses import dataclass
 from pathlib import Path
 from unicodedata import normalize
 
+from .access import Access
 from .credentials import active
-from .library import effective_access, inventory
+from .library import Inventory, effective_access, inventory, local_enabled
 from .tree import permissions
 from .util import LBXError, digest, read_json, write_json
 
+SWITCHES = {"enable": True, "disable": False}
 
-def album_paths(root, albums, values):
+
+def directory_paths(root, directories, values):
     """Map shell and master-relative paths back to actual inventory names."""
     # Compare the whole path, including the root, in one Unicode form. Never
     # reconstruct a filename from the normalized text when opening a manifest.
     index = defaultdict(set)
-    for album in albums:
-        index[normalize("NFC", str(root / album))].add(album)
+    for path in directories:
+        index[normalize("NFC", str(root / path))].add(path)
 
     selected = {}
     errors = []
@@ -44,7 +48,7 @@ def album_paths(root, albums, values):
     return list(selected)
 
 
-def input_paths(root, albums, paths, from0):
+def input_paths(root, directories, paths, from0):
     if from0:
         if paths or sys.stdin.isatty():
             raise LBXError("Use --from0 with piped paths instead of positional paths")
@@ -54,7 +58,7 @@ def input_paths(root, albums, paths, from0):
         if not data.endswith("\0"):
             raise LBXError("Incomplete input. Use --print0 or find -print0")
         paths = data[:-1].split("\0")
-    return album_paths(root, albums, paths)
+    return directory_paths(root, directories, paths)
 
 
 def updated_group(access, action, name, path):
@@ -71,13 +75,6 @@ def updated_group(access, action, name, path):
     if name not in group:
         return None
     return [item for item in group if item != name]
-
-
-def check_key(access, action, name):
-    if name not in access.keys:
-        raise LBXError(f"Unknown key: {name}")
-    if action == "grant" and name not in access.active:
-        raise LBXError(f"Key {name} is revoked or expired")
 
 
 def set_local_group(data, group):
@@ -119,27 +116,68 @@ def report_changes(tree, changes, keys):
     return len(hidden)
 
 
-def preview(tree, access, action, name, paths):
-    check_key(access, action, name)
-    changes = {}
-    errors = []
-    for path in paths:
-        try:
-            group = updated_group(access, action, name, path)
-        except LBXError as exc:
-            errors.append(f"{path}: {exc}")
-            continue
+@dataclass
+class AccessEdit:
+    """Keep picker eligibility and the batch preview on the same rules."""
+
+    tree: Inventory
+    access: Access
+    action: str
+    name: str | None = None
+
+    def __post_init__(self):
+        if self.action in SWITCHES:
+            return
+        if self.name not in self.access.keys:
+            raise LBXError(f"Unknown key: {self.name}")
+        if self.action == "grant" and self.name not in self.access.active:
+            raise LBXError(f"Key {self.name} is revoked or expired")
+
+    @property
+    def label(self):
+        return f"{self.action} {self.name}" if self.name else self.action
+
+    def change(self, path, selected):
+        data = self.tree.manifests[path]
+        if self.action in SWITCHES:
+            enabled = SWITCHES[self.action]
+            node = self.access.nodes[path]
+            if enabled:
+                parent = node["parent"]
+                while parent is not None:
+                    if parent not in selected and not self.tree.manifests[parent].get("enabled", True):
+                        raise LBXError(f"Blocked by disabled collection {parent or '.'}. Include it to enable both")
+                    parent = self.access.nodes[parent]["parent"]
+            if local_enabled(data, self.tree.manifests[""], album=node["kind"] == "album") == enabled:
+                return None
+            return dict(data, enabled=enabled)
+
+        group = updated_group(self.access, self.action, self.name, path)
         if group is None:
-            print(f"  {path or '.'}  no change · {permissions(access.nodes[path], access.keys)}", file=sys.stderr)
-            continue
-        data = tree.manifests[path].copy()
-        set_local_group(data, group)
-        if group and not access.active.intersection(group):
-            print(f"  {path or '.'}: no active keys would remain at this level.", file=sys.stderr)
-        changes[path] = data
-    if errors:
-        raise LBXError("No changes saved.\n" + "\n".join(errors))
-    return changes
+            return None
+        updated = data.copy()
+        set_local_group(updated, group)
+        return updated
+
+    def preview(self, paths):
+        changes = {}
+        errors = []
+        selected = set(paths)
+        for path in paths:
+            try:
+                data = self.change(path, selected)
+            except LBXError as exc:
+                errors.append(f"{path or '.'}: {exc}")
+                continue
+            if data is None:
+                print(f"  {path or '.'}  no change to local settings", file=sys.stderr)
+                continue
+            if self.action == "remove" and data.get("access") and not self.access.active.intersection(data["access"]):
+                print(f"  {path or '.'}: no active keys would remain at this level.", file=sys.stderr)
+            changes[path] = data
+        if errors:
+            raise LBXError("No changes saved.\n" + "\n".join(errors))
+        return changes
 
 
 def apply_changes(tree, changes, owner_path, owner, name, action):
@@ -155,7 +193,7 @@ def apply_changes(tree, changes, owner_path, owner, name, action):
         for path, updated in changes.items():
             manifest = tree.root / path / "manifest.json"
             if not manifest.parent.is_dir() or manifest.resolve() != manifest:
-                raise LBXError(f"{path}: album path changed during editing")
+                raise LBXError(f"{path}: directory changed during editing")
             data = read_json(manifest) if manifest.exists() else {}
             if digest(data) != hashes[path]:
                 raise LBXError(f"{path}: manifest changed during editing")

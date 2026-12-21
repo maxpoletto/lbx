@@ -9,7 +9,7 @@ from prompt_toolkit.keys import Keys
 from prompt_toolkit.layout import Layout, Window
 from prompt_toolkit.layout.controls import FormattedTextControl
 
-from .grants import check_key, updated_group
+from .grants import SWITCHES
 from .tree import directory_rows, permissions
 from .util import LBXError
 
@@ -21,29 +21,36 @@ def search_text(value):
 class AlbumSelection:
     """Keep pending changes separate from the current filter and existing grants."""
 
-    def __init__(self, access, action, name):
-        check_key(access, action, name)
-        self.nodes = access.nodes
-        self.eligible = set()
+    def __init__(self, edit):
+        self.edit = edit
+        self.nodes = edit.access.nodes
         self.selected = set()
+        self.searchable = {path: search_text(path) for path in edit.access.albums}
+        self.refresh()
+        self.filter("")
+
+    def refresh(self):
+        self.eligible = set()
+        self.folders = set()
         self.status = {}
-        self.searchable = {path: search_text(path) for path in access.albums}
-        for path in self.searchable:
-            status = permissions(self.nodes[path], access.keys)
+        for path, node in self.nodes.items():
+            if not path and self.edit.action not in SWITCHES:
+                continue
+            status = permissions(node, self.edit.access.keys)
             try:
-                group = updated_group(access, action, name, path)
+                change = self.edit.change(path, self.selected)
             except LBXError as exc:
-                if self.nodes[path]["enabled"]:
-                    status += f" · {exc}"
+                status += f" · {exc}"
             else:
-                if group is not None:
-                    self.eligible.add(path)
-                elif action == "grant":
+                if change is not None:
+                    targets = self.eligible if node["kind"] == "album" else self.folders
+                    targets.add(path)
+                elif self.edit.action == "grant":
                     status += " · already granted"
-                else:
+                elif self.edit.action == "remove":
                     status += " · no local grant"
             self.status[path] = status
-        self.filter("")
+        self.selected.intersection_update(self.eligible | self.folders)
 
     def filter(self, query):
         self.query = query
@@ -61,9 +68,31 @@ class AlbumSelection:
                 if album in self.eligible:
                     self.targets[path].add(album)
                 path = node["parent"]
-        self.rows = [(path, label) for path, label in directory_rows(visible) if path]
+        include_root = not query and self.edit.action in SWITCHES
+        self.rows = [(path, label) for path, label in directory_rows(visible) if path or include_root]
+
+    def update_folders(self):
+        # Selecting a disabled folder can make its children eligible to enable.
+        if self.edit.action == "enable":
+            cursor = self.cursor
+            self.refresh()
+            self.filter(self.query)
+            self.cursor = cursor
+
+    def toggle_folder(self):
+        if self.rows:
+            path, _ = self.rows[self.cursor]
+            if path in self.folders:
+                self.selected.symmetric_difference_update({path})
+                self.update_folders()
+
+    def clear(self):
+        self.selected.difference_update(path for path, _ in self.rows)
+        self.update_folders()
 
     def marker(self, path):
+        if path in self.folders and path in self.selected:
+            return "[F]"
         targets = self.targets[path]
         if not targets:
             return " · "
@@ -81,27 +110,34 @@ class AlbumSelection:
                 self.selected.update(targets)
 
 
-def choose_albums(access, action, name):
-    view = AlbumSelection(access, action, name)
-    if not view.eligible:
-        raise LBXError(f"No enabled albums need this change for {name}. Check lbx access show --key {name}.")
+def choose_albums(edit):
+    view = AlbumSelection(edit)
+    if not (view.eligible or view.folders):
+        raise LBXError(f"No albums or collections need this change: {edit.label}")
     bindings = KeyBindings()
 
     def page_size():
-        return max(1, get_app().output.get_size().rows - 5)
+        return max(1, get_app().output.get_size().rows - 6)
 
     def display():
         visible = view.targets[""]
         rows = [
-            ("bold", f"{action.capitalize()} {name}   {len(view.selected)} selected   Filter: {view.query}\n"),
-            ("", "↑/↓ or Tab move · Space toggles album or folder · Enter reviews · Ctrl-C cancels\n"),
+            (
+                "bold",
+                f"{edit.label[0].upper() + edit.label[1:]}   {len(view.selected)} selected   Filter: {view.query}\n",
+            ),
+            ("", "↑/↓ or Tab move · Space toggles matching albums · Ctrl-F toggles folder itself [F]\n"),
+            ("", "Enter reviews · Ctrl-C cancels\n"),
             ("", f"Type to filter · Ctrl-U clears · Ctrl-A all / Ctrl-N none ({len(visible)} eligible)\n"),
         ]
         size = page_size()
         first = max(0, min(view.cursor - size // 2, len(view.rows) - size))
         for index, (path, label) in enumerate(view.rows[first : first + size], first):
-            status = view.status.get(path, f"{len(view.targets[path])} eligible")
-            style = "reverse" if index == view.cursor else "" if view.targets[path] else "dim"
+            status = view.status[path]
+            if path in view.folders:
+                status = "Ctrl-F · " + status
+            selectable = view.targets[path] or path in view.folders
+            style = "reverse" if index == view.cursor else "" if selectable else "dim"
             rows.append((style, f"{view.marker(path)} {label}  {status}\n"))
         if view.rows:
             path, _ = view.rows[view.cursor]
@@ -132,13 +168,17 @@ def choose_albums(access, action, name):
     def toggle(event):
         view.toggle()
 
+    @bindings.add("c-f")
+    def toggle_folder(event):
+        view.toggle_folder()
+
     @bindings.add("c-a")
     def select_all(event):
         view.selected.update(view.targets[""])
 
     @bindings.add("c-n")
     def select_none(event):
-        view.selected.difference_update(view.targets[""])
+        view.clear()
 
     @bindings.add("enter")
     def accept(event):

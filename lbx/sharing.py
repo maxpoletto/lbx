@@ -10,7 +10,7 @@ from urllib.parse import urlencode
 from .access import Access, expiry_text
 from .album import ask
 from .credentials import MAX_VIEWER_KEYS, credential_path, owner_command, permits, read_owner
-from .grants import apply_changes, input_paths, preview, report_changes
+from .grants import SWITCHES, AccessEdit, apply_changes, input_paths, report_changes
 from .library import inventory
 from .picker import choose_albums
 from .urls import LOOPBACK_HOSTS, content_url, parse_server_url
@@ -124,7 +124,7 @@ def manage_access(args, report):
             require_terminal()
             print("Tab completes choices. Type ? to list them. Ctrl-C cancels.")
             Access([], keys).list_keys()
-            choices = ["show", "create", "grant", "remove", "revoke", "share"]
+            choices = ["show", *SWITCHES, "create", "grant", "remove", "revoke", "share"]
             while args.action not in choices:
                 args.action = ask("Action (" + ", ".join(choices) + ") or Enter to finish", choices=choices)
                 if not args.action:
@@ -133,8 +133,8 @@ def manage_access(args, report):
         access = Access(tree.nodes if tree else [], keys)
         if args.action in ("create", "revoke"):
             return edit_key(args, path, owner, access)
-        if args.action in ("grant", "remove"):
-            return edit_grants(args, path, owner, tree, access)
+        if args.action in ("grant", "remove", *SWITCHES):
+            return edit_access(args, path, owner, tree, access)
         if args.action == "share":
             return share_link(args, owner, tree, access)
 
@@ -149,19 +149,19 @@ def manage_access(args, report):
     access.show(args)
 
 
-def edit_grants(args, owner_path, owner, tree, access):
+def edit_access(args, owner_path, owner, tree, access):
     guided = not (args.albums or args.from0)
     if guided:
         require_terminal()
-        name = args.key or choose_key(access)
-        paths = choose_albums(access, args.action, name)
-    else:
-        if not args.key:
+    name = args.key
+    if args.action not in SWITCHES and not name:
+        if not guided:
             raise LBXError("Supply a key name")
-        name = args.key
-        paths = input_paths(tree.root, access.nodes, args.albums, args.from0)
-    print(f"Master  {tree.root} · {args.action} {name}", file=sys.stderr)
-    changes = preview(tree, access, args.action, name, paths)
+        name = choose_key(access)
+    edit = AccessEdit(tree, access, args.action, name)
+    paths = choose_albums(edit) if guided else input_paths(tree.root, access.nodes, args.albums, args.from0)
+    print(f"Master  {tree.root} · {edit.label}", file=sys.stderr)
+    changes = edit.preview(paths)
     if not changes:
         print("No changes.", file=sys.stderr)
         return

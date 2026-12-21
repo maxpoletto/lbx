@@ -126,21 +126,23 @@ def test_terminal_picker_keeps_selection_while_filtering(batch, library):
     from prompt_toolkit.output import DummyOutput
 
     from lbx.access import Access
+    from lbx.grants import AccessEdit
     from lbx.library import inventory
     from lbx.picker import choose_albums
 
     root, _ = batch
     owner = library[2]
-    access = Access(inventory(root, owner).nodes, owner["access"])
+    tree = inventory(root, owner)
+    edit = AccessEdit(tree, Access(tree.nodes, owner["access"]), "grant", "outer")
 
     with create_pipe_input() as pipe, create_app_session(input=pipe, output=DummyOutput()):
         pipe.send_text("hike \x15ri \r")
-        assert choose_albums(access, "grant", "outer") == ["Rigi", "Winter hike"]
+        assert choose_albums(edit) == ["Rigi", "Winter hike"]
         pipe.send_text("\t \x1b[A \r")
-        assert choose_albums(access, "grant", "outer") == ["Rigi", "Winter hike"]
+        assert choose_albums(edit) == ["Rigi", "Winter hike"]
         pipe.send_text("\x03")
         with pytest.raises(KeyboardInterrupt):
-            choose_albums(access, "grant", "outer")
+            choose_albums(edit)
 
 
 def test_guided_grant_and_declined_removal(batch, monkeypatch):
@@ -265,10 +267,10 @@ def test_public_album_in_guided_grants(batch, monkeypatch):
     monkeypatch.setattr("lbx.sharing.interactive", lambda: True)
     picked = []
 
-    def choose(access, action, name):
+    def choose(edit):
         from lbx.picker import AlbumSelection
 
-        picked.extend(AlbumSelection(access, action, name).eligible)
+        picked.extend(AlbumSelection(edit).eligible)
         return ["trips/norway"]
 
     monkeypatch.setattr("lbx.sharing.choose_albums", choose)

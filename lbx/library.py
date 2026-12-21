@@ -253,10 +253,14 @@ def stamp(stat):
     return [stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns]
 
 
+def local_enabled(manifest, site, *, album):
+    default = site.get("default_enabled", DEFAULT_ENABLED) if album else True
+    return manifest.get("enabled", default)
+
+
 def effective_access(manifest, parent, site, *, album):
     """Resolve the same inherited rules for inventory and proposed edits."""
-    default = site.get("default_enabled", DEFAULT_ENABLED) if album else True
-    enabled = manifest.get("enabled", default) and (parent is None or parent["enabled"])
+    enabled = local_enabled(manifest, site, album=album) and (parent is None or parent["enabled"])
     acl = list(parent["acl"]) if parent else []
     if manifest.get("visibility") == "private":
         acl.append(sorted(set(manifest["access"])))

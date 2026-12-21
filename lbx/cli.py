@@ -389,6 +389,7 @@ def parser():
         description="""Publish a photo directory as a self-hosted gallery.
 
 Keep photos in leaf albums and set library defaults in the root manifest.json.
+Albums start disabled. Use access enable to choose which ones to show.
 Run serve with a separate data directory. Preview changes with sync --dry-run
 on the master computer, then run sync to publish.
 
@@ -487,7 +488,7 @@ the master. Use lbx library add to register an existing library.""",
         "Show photo counts and permissions, or totals with --summary",
         description="List the full master tree or a published server revision, including private and disabled albums. "
         "Folder totals include descendants. Each AND group requires one active key. "
-        "Use lbx album to edit visibility and lbx access to manage keys.",
+        "Use lbx album for one album or lbx access for bulk changes.",
     )
     source = tree.add_mutually_exclusive_group()
     source.add_argument("root", type=Path, nargs="?", help="Master library to inventory without hashing photos")
@@ -586,17 +587,22 @@ the master. Use lbx library add to register an existing library.""",
 
     access = sharing(
         "access",
-        "Inspect permissions, manage keys and print invitations",
+        "Enable or disable content, manage keys and print invitations",
         formatter_class=argparse.RawDescriptionHelpFormatter,
         description="""Run lbx access inside a master for a guided menu with Tab completion.
-Use lbx album to set private visibility, then sync to publish local changes.
+Albums start disabled by default. Grant keys before enabling private albums.
+Use lbx album to edit one album or set default_enabled at the root.
+Run sync to publish local changes.
 Each private level requires one active key. A link grants access wherever
 its keys work. Only list and show accept the read-only --server selector.""",
         epilog="""Examples
   lbx my-photos access list
   lbx --root ./photos access show family
   lbx --server photos.example.org access show 2026/rigi
-  lbx my-photos access grant family 2026/hausstock 2026/rigi\n  lbx my-photos access share 2026/rigi --key family""",
+  lbx my-photos access grant family 2026/hausstock 2026/rigi --apply
+  lbx my-photos access enable 2026/hausstock 2026/rigi --apply
+  lbx my-photos access disable 2026
+  lbx my-photos access share 2026/rigi --key family""",
     )
     credential_argument(access)
     access.set_defaults(
@@ -620,6 +626,8 @@ its keys work. Only list and show accept the read-only --server selector.""",
         ("list", "List key names, status and expiry"),
         ("show", "Show albums for a key or explain an album's access requirements"),
         ("create", "Create a named key locally. Run sync to publish"),
+        ("enable", "Enable albums or collections with their existing permissions"),
+        ("disable", "Hide albums or collections and preserve all keys and descendant settings"),
         ("grant", "Add a local key without enabling disabled albums or collections"),
         ("remove", "Remove a local key. Removing the last key disables the album or collection"),
         ("revoke", "Invalidate a key everywhere after sync. Preview unless --apply is supplied"),
@@ -632,17 +640,22 @@ its keys work. Only list and show accept the read-only --server selector.""",
             command.add_argument("--json", action="store_true", help="Print a machine-readable report")
         if action in ("create", "revoke", "grant", "remove"):
             command.add_argument("key", nargs="?", help="Key name. Omit to choose interactively.")
-        if action in ("revoke", "grant", "remove"):
+        if action in ("revoke", "grant", "remove", "enable", "disable"):
             command.add_argument("--apply", action="store_true", help="Write local changes. Run sync to publish.")
-        if action in ("grant", "remove"):
+        if action in ("grant", "remove", "enable", "disable"):
             command.add_argument(
-                "albums", nargs="*", help="Album or collection paths from the shell or master root. Omit for a picker."
+                "albums",
+                nargs="*",
+                metavar="PATH",
+                help="Album or collection paths from the shell or master root. Omit for a picker.",
             )
             command.epilog = (
-                "In the tree, Space toggles an album or folder. Type to filter. Ctrl-A selects all matches, "
-                "Ctrl-N clears them, Ctrl-U clears the filter, and Enter reviews the batch."
+                "Explicit paths preview changes. A folder path edits just that folder's manifest. "
+                "In the picker, type to filter. Space toggles matching albums. Ctrl-F selects a folder itself. "
+                "Ctrl-A selects matching albums, Ctrl-N clears selections, Ctrl-U clears the filter, "
+                "and Enter reviews the batch."
             )
-            command.add_argument("--from0", action="store_true", help="Read NUL-separated album paths from stdin")
+            command.add_argument("--from0", action="store_true", help="Read NUL-separated paths from stdin")
         elif action == "create":
             command.add_argument(
                 "--expires", type=int, metavar="DAYS", help="Positive days until expiry (default never)"
@@ -710,6 +723,7 @@ def main(argv=None):
             print(
                 f"Library initialized: {args.root}\nOwner credentials: {path}\n"
                 "Run lbx doctor on the library to check its layout.\n"
+                "Albums start disabled by default. Use lbx access enable to choose albums.\n"
                 "Start lbx serve with a separate --data directory outside the photo tree, "
                 "then run lbx sync in another terminal."
             )
