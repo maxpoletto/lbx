@@ -75,11 +75,15 @@ def updated_group(access, action, name, path):
     return [item for item in group if item != name]
 
 
-def preview(access, action, name, paths, *, reset_visibility=False):
+def check_key(access, action, name):
     if name not in access.keys:
         raise LBXError(f"Unknown key: {name}")
     if action == "grant" and name not in access.active:
         raise LBXError(f"Key {name} is revoked or expired")
+
+
+def preview(access, action, name, paths, *, reset_visibility=False):
+    check_key(access, action, name)
     changes = {}
     errors = []
     for path in paths:

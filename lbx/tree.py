@@ -58,33 +58,39 @@ def print_summary(nodes, photos):
         print("Sync includes disabled albums. The gallery hides them from everyone.")
 
 
-def print_tree(nodes, counts, keys, *, summary):
-    if summary:
-        print_summary(nodes, counts)
-        return
-
+def directory_rows(by_path):
+    """Yield the path and indented tree label for each directory."""
     children = defaultdict(list)
-    by_path = {node["path"]: node for node in nodes}
-    # Each parent sorts before all its descendants. Roll up the album totals once.
-    paths = sorted(by_path)
-    for path in paths:
+    for path in sorted(by_path):
         if path:
             children[by_path[path]["parent"]].append(path)
-    for path in reversed(paths):
-        if path:
-            counts[by_path[path]["parent"]] += counts[path]
 
     def rows(path, prefix="", branch=""):
         node = by_path[path]
         name = path.rpartition("/")[2] or "."
         directory = prefix + branch + name + ("/" if node["kind"] == "folder" else "")
-        yield directory, f"{counts[path]:,}", permissions(node, keys)
+        yield path, directory
         if branch:
             prefix += "│   " if branch == "├── " else "    "
         for child in children[path]:
             yield from rows(child, prefix, "└── " if child == children[path][-1] else "├── ")
 
-    table = [("Directory", "Photos", "Access"), *rows("")]
+    yield from rows("")
+
+
+def print_tree(nodes, counts, keys, *, summary):
+    if summary:
+        print_summary(nodes, counts)
+        return
+
+    by_path = {node["path"]: node for node in nodes}
+    # Each parent sorts before all its descendants. Roll up the album totals once.
+    for path in sorted(by_path, reverse=True):
+        if path:
+            counts[by_path[path]["parent"]] += counts[path]
+    table = [("Directory", "Photos", "Access")]
+    for path, directory in directory_rows(by_path):
+        table.append((directory, f"{counts[path]:,}", permissions(by_path[path], keys)))
     width = max(wcswidth(row[0]) for row in table)
     digits = max(len(row[1]) for row in table)
     for directory, count, access in table:

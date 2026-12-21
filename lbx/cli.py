@@ -638,6 +638,10 @@ its keys work. Only list and show accept the read-only --server selector.""",
             command.add_argument(
                 "albums", nargs="*", help="Album paths from the shell or master root. Omit for a picker."
             )
+            command.epilog = (
+                "In the tree, Space toggles an album or folder. Type to filter. Ctrl-A selects all matches, "
+                "Ctrl-N clears them, Ctrl-U clears the filter, and Enter reviews the batch."
+            )
             if action == "remove":
                 command.add_argument(
                     "--reset-visibility",

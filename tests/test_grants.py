@@ -87,7 +87,7 @@ def test_grants_stay_local_until_sync_and_remote_edits_are_rejected(batch, deplo
 def test_concurrent_change_during_review_cancels_batch(batch, monkeypatch):
     root, access = batch
     monkeypatch.setattr("lbx.sharing.interactive", lambda: True)
-    monkeypatch.setattr("lbx.sharing.choose_albums", lambda choices: ["Rigi", "Winter hike"])
+    monkeypatch.setattr("lbx.sharing.choose_albums", lambda *args: ["Rigi", "Winter hike"])
 
     def confirm(*args):
         write_json(root / "Winter hike/manifest.json", {"title": "changed elsewhere"})
@@ -118,27 +118,33 @@ def test_interruption_reports_progress_and_can_be_retried(batch, monkeypatch, ca
     assert read_json(root / "Winter hike/manifest.json")["access"] == ["inner", "outer"]
 
 
-def test_terminal_picker_keeps_selection_while_filtering():
+def test_terminal_picker_keeps_selection_while_filtering(batch, library):
     from prompt_toolkit.application import create_app_session
     from prompt_toolkit.input import create_pipe_input
     from prompt_toolkit.output import DummyOutput
 
+    from lbx.access import Access
+    from lbx.library import inventory
     from lbx.picker import choose_albums
+
+    root, _ = batch
+    owner = library[2]
+    access = Access(inventory(root, owner).nodes, owner["access"])
 
     with create_pipe_input() as pipe, create_app_session(input=pipe, output=DummyOutput()):
         pipe.send_text("hike \x15ri \r")
-        assert choose_albums(["Rigi", "Winter hike", "Other"]) == ["Rigi", "Winter hike"]
+        assert choose_albums(access, "grant", "outer") == ["Rigi", "Winter hike"]
         pipe.send_text("\t \x1b[A \r")
-        assert choose_albums(["Rigi", "Other"]) == ["Other", "Rigi"]
+        assert choose_albums(access, "grant", "outer") == ["Rigi", "Winter hike"]
         pipe.send_text("\x03")
         with pytest.raises(KeyboardInterrupt):
-            choose_albums(["Rigi"])
+            choose_albums(access, "grant", "outer")
 
 
 def test_guided_grant_and_declined_removal(batch, monkeypatch):
     root, access = batch
     monkeypatch.setattr("lbx.sharing.interactive", lambda: True)
-    monkeypatch.setattr("lbx.sharing.choose_albums", lambda choices: ["Rigi"])
+    monkeypatch.setattr("lbx.sharing.choose_albums", lambda *args: ["Rigi"])
     answers = iter(["grant", "outer", "y", "remove", "outer", "n"])
     monkeypatch.setattr("lbx.sharing.ask", lambda *args, **kwargs: next(answers))
     assert main(access) == 0
@@ -257,8 +263,10 @@ def test_public_album_in_guided_grants(batch, monkeypatch):
     monkeypatch.setattr("lbx.sharing.interactive", lambda: True)
     picked = []
 
-    def choose(choices):
-        picked.extend(choices)
+    def choose(access, action, name):
+        from lbx.picker import AlbumSelection
+
+        picked.extend(AlbumSelection(access, action, name).eligible)
         return ["trips/norway"]
 
     monkeypatch.setattr("lbx.sharing.choose_albums", choose)
@@ -292,7 +300,7 @@ def test_reset_last_local_key_needs_explicit_opt_in(batch, capsys):
 def test_guided_removal_warns_before_making_albums_public(batch, monkeypatch):
     root, access = batch
     monkeypatch.setattr("lbx.sharing.interactive", lambda: True)
-    monkeypatch.setattr("lbx.sharing.choose_albums", lambda choices: ["Rigi", "Winter hike"])
+    monkeypatch.setattr("lbx.sharing.choose_albums", lambda *args: ["Rigi", "Winter hike"])
     prompts = []
 
     def decline(label, *args):

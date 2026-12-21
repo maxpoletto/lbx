@@ -617,14 +617,29 @@ listings require permission on every request.
 ```sh
 lbx my-photos access grant family 2026/hausstock 2026/rigi
 lbx my-photos access grant family 2026/hausstock 2026/rigi --apply
-lbx my-photos access remove family 2026/rigi --apply
+lbx my-photos access remove family 2026/rigi --reset-visibility --apply
 lbx my-photos sync
 ```
 
-Omit the paths at a terminal to open the album picker. Type to filter,
-move with arrows or Tab, toggle with Space, clear the filter with Ctrl-U
-and press Enter to review. Ctrl-C cancels. With explicit paths, the
-default is a preview. Add `--apply` to save locally.
+Run `lbx my-photos access grant outdoors` to open the tree picker.
+Type `2026` and press **Space** on the year to select its eligible albums.
+An album's current access appears next to its name. Checkboxes show pending
+changes. A dash marks a partially selected folder. A dot marks a row that
+cannot change for this action.
+
+| Key | Action |
+| --- | --- |
+| ↑, ↓, Tab, Page Up, Page Down, Home, End | Move through the tree |
+| Space | Toggle an album or the matching albums below a folder |
+| Ctrl-A / Ctrl-N | Select all / clear all eligible matches |
+| Ctrl-U | Clear the filter, keeping selections |
+| Enter / Ctrl-C | Review the changes / cancel |
+
+Selections outside the filter stay intact. Ctrl-U then Ctrl-N clears the
+whole selection. Selecting a folder changes its current eligible albums.
+It leaves the folder's own rules and defaults for future albums alone.
+
+With explicit paths, the default is a preview. Add `--apply` to save locally.
 
 **Granting a key to a public album makes it private.** The key becomes
 its only local requirement. LBX creates an album manifest if needed and
@@ -633,13 +648,15 @@ key as another alternative. A grant already covered by an ancestor does
 nothing. A blocked grant identifies the ancestor that prevents access.
 
 Use `access remove` to undo grants on selected albums without revoking the
-key. Removing the last local key restores inherited visibility. **With
+key. In the remove picker, Ctrl-A selects all matching local assignments.
+Removing the last local key restores inherited visibility. **With
 no private ancestor this makes the album public after sync.** The picker
 asks for confirmation. Scripts must explicitly pass `--reset-visibility`
 to allow this, plus `--apply` to save.
 
 LBX checks the whole batch before saving and replaces each manifest
-atomically. If interrupted, review the reported paths and repeat the command before syncing.
+atomically. If interrupted, review the reported paths and repeat the
+command before syncing.
 
 Use NUL-separated paths for a pipeline. This previews adding `friends`
 to the private albums that `family` can open alone.

@@ -149,13 +149,7 @@ def edit_grants(args, owner_path, owner, tree, access):
     if guided:
         require_terminal()
         name = args.key or choose_key(access)
-        paths = choose_albums(
-            [
-                path
-                for path in access.albums
-                if access.nodes[path]["enabled"] and (args.action == "grant" or name in access.local_group(path))
-            ]
-        )
+        paths = choose_albums(access, args.action, name)
     else:
         if not args.key:
             raise LBXError("Supply a key name")
