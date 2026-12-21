@@ -444,6 +444,15 @@ the master. Use lbx library add to register an existing library.""",
         cmd.add_argument("name")
         cmd.add_argument("--root", type=Path, required=operation == "add")
         cmd.add_argument("--server", help="Gallery origin (HTTPS by default)")
+    migrate = operations.add_parser(
+        "migrate",
+        help="Import a master with a .lbx identity into a private profile",
+        description="Preview the local import of the identity, sharing keys and server. "
+        "With --apply, verify the profile before removing the original LBX files. Custom owner files are retained.",
+    )
+    migrate.add_argument("root", type=Path, help="Existing master directory")
+    migrate.add_argument("--credentials", type=Path, help="Path to a moved or custom owner file")
+    migrate.add_argument("--apply", action="store_true", help="Write the profile and retire the listed files")
     rename = operations.add_parser("rename", help="Change a local name")
     rename.add_argument("name")
     rename.add_argument("new_name")

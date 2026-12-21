@@ -133,6 +133,10 @@ def check_name(name, commands):
 
 def manage(args):
     action = args.operation
+    if action == "migrate":
+        from .migration import migrate
+
+        return migrate(args.root, credentials=args.credentials, apply=args.apply)
     if action == "list":
         for item in sorted(profiles(), key=lambda item: item["name"]):
             print(item["name"], item["root"], item["server"], sep="  ")
