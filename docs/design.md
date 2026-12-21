@@ -419,10 +419,12 @@ returns 409 and the CLI asks the owner to retry negotiation.
 
 The CLI validates locally before making requests. Dry runs negotiate and print
 diff counts and storage totals without uploading, publishing, or updating
-the local hash cache. The server reports `disabled_albums` as the paths of
-enabled albums in the published revision that become disabled in this
-snapshot. New albums and removed paths are excluded. The CLI warns before
-uploading and lists these paths in verbose and dry-run output.
+the local hash cache. The server reports `enabled_albums` and
+`disabled_albums` for paths that are albums in both revisions and change
+effective enablement. The CLI warns before hiding albums. Verbose and
+dry-run output shows the server URL and revision, lists the changed paths
+with their new visibility, and counts the affected photos. These changes
+can be published without uploading any files.
 
 The server returns `retained_source_bytes`, the sum of
 recorded source sizes excluding objects that need replacement. The client

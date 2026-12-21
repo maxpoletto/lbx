@@ -512,9 +512,11 @@ to disable it.
 By default, `sync` reuses one terminal line and shows the current filename.
 Redirecting stderr hides the live display. Use `sync -v` (`--verbose`) for
 phase summaries, individual warnings, the change counts and each upload path.
-Dry runs always show the plan and warnings. Deletion counts and blocking
-errors are always shown. `doctor` lists all warnings and keeps phase summaries
-when redirected.
+Dry runs and verbose syncs show the server URL and revision, plus existing
+albums that would become enabled or disabled. A change to album visibility
+can require **zero uploads**. Run `sync` to publish it even if the file
+counts are unchanged. Deletion counts and blocking errors are always shown.
+`doctor` lists all warnings and keeps phase summaries when redirected.
 
 | Command | Local work | Server work |
 | --- | --- | --- |
@@ -589,8 +591,11 @@ The global `--server` selector is read-only. Edit the master locally and
 run `sync` to publish. `--data` points at local server storage and is
 useful on the server itself.
 
-Use `tree` to check a master before sync or see what a server actually
-published. The server command runs on the host with the SQLite database.
+A library name or path shows the **local master**, including unpublished
+edits. A report headed `Server revision` shows the published settings.
+If an album looks public locally but is missing from the site, compare
+the two trees and use `sync --dry-run` to check the destination and pending
+changes. Run the `--data` form on the host with the SQLite database.
 
 ```sh
 ./dev lbx tree ./photos

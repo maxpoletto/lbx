@@ -16,7 +16,7 @@ from .images import DEFAULT_MAX_SIZE, MAX_UPLOAD_BYTES, cache_formats
 from .library import DEFAULT_ENABLED, LibraryValidationError, inventory, scan, scan_inventory, validate_manifest
 from .progress import ProgressDisplay, ProgressEvent, byte_size
 from .storage import storage_from_environment
-from .tree import album_counts, print_inventory, print_published, published_report
+from .tree import album_counts, print_inventory, print_published, published_report, visibility
 from .urls import LOOPBACK_HOSTS, parse_server_url, server_origin
 from .util import LBXError, canonical, new_identity, read_json
 
@@ -199,6 +199,25 @@ def send_uploads(client, uploads, bound, total_bytes, progress, args, *, preview
     progress(ProgressEvent("Uploading", len(uploads), len(uploads), sent, total_bytes, finished=True))
 
 
+def report_album_changes(plan, snapshot, progress, *, detailed):
+    for field, action in (("disabled_albums", "hide"), ("enabled_albums", "enable")):
+        paths = plan.get(field)
+        if not paths or (action == "enable" and not detailed):
+            continue
+        progress.clear()
+        changed = set(paths)
+        photos = sum(item["album"] in changed for item in snapshot["media"])
+        prefix = "Warning: this" if action == "hide" else "This"
+        message = f"{prefix} sync would {action} {album_counts(len(paths), photos)}."
+        if detailed:
+            print(message, file=sys.stderr)
+            states = {node["path"]: visibility(node) for node in snapshot["nodes"]}
+            for path in paths:
+                print(f"  {path}  {states[path]}", file=sys.stderr)
+        else:
+            print(message, "Use --dry-run to review paths before syncing.", file=sys.stderr)
+
+
 def _sync_library(args, progress):
     credentials = args.profile
     snapshot, files, warnings = scan(
@@ -228,21 +247,15 @@ def _sync_library(args, progress):
             f"Switching to {plan['upload_mode']} uploads. Previous uploads stay on the server even with --prune.",
             file=sys.stderr,
         )
-    if disabled := plan.get("disabled_albums"):
+    detailed = args.dry_run or args.verbose
+    if detailed:
         progress.clear()
-        paths = set(disabled)
-        photos = sum(item["album"] in paths for item in snapshot["media"])
-        warning = f"Warning: this sync would hide {album_counts(len(disabled), photos)}."
-        if args.dry_run or args.verbose:
-            print(warning, file=sys.stderr)
-            for path in disabled:
-                print(f"  {path}", file=sys.stderr)
-        else:
-            print(warning, "Use --dry-run to review paths before syncing.", file=sys.stderr)
+        print(f"Server  {client.server} · revision {plan['revision']}", flush=True)
+    report_album_changes(plan, snapshot, progress, detailed=detailed)
     removals = plan["remove"] or plan["remove_nodes"]
     uploads = [(h, files[h]) for h in plan["missing"]]
     total_bytes = upload_size(uploads, bound, args.dry_run, progress, args.jobs)
-    if args.verbose or args.dry_run or removals:
+    if detailed or removals:
         progress.clear()
         print(f"{plan['albums']} albums · {plan['photos']} photographs · {len(plan['missing'])} source uploads")
         print(
@@ -473,7 +486,9 @@ the master. Use lbx library add to register an existing library.""",
     tree = inspect(
         "tree",
         "Show photo counts and permissions, or totals with --summary",
-        description="List the full master tree or a published server revision, including private and disabled albums. "
+        description="A library name or path shows the local master, including unpublished edits. "
+        "Use tree --data DIR or lbx --server URL tree to inspect a published revision. "
+        "Both views include private and disabled albums. "
         "Folder totals include descendants. Each AND group requires one active key. "
         "Use lbx album for one album or lbx access for bulk changes.",
     )
@@ -572,7 +587,11 @@ With LBX_API_KEY set
         metavar="N",
         help="Parallel display JPEG conversions, also for dry runs (default %(default)s, 1 for serial)",
     )
-    sync.add_argument("--dry-run", action="store_true", help="Preview changes and upload bytes without publishing")
+    sync.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="Preview album enablement, file changes and upload bytes without publishing",
+    )
     sync.add_argument("--prune", action="store_true", help="Apply deletions detected in the master tree")
     sync.add_argument("--rehash", action="store_true", help="Hash every file rather than trusting the local stat cache")
     sync.add_argument("--no-progress", action="store_true", help="Hide progress output on stderr")

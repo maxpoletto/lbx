@@ -258,3 +258,46 @@ def test_sync_warns_for_published_albums_hidden_by_manual_edits(library, deploye
     assert "private/family" not in summary
     assert main([*args, "--dry-run"]) == 0
     assert "would hide" not in capsys.readouterr().err
+
+
+def test_preview_and_publish_reenabled_albums_without_uploads(library, deployed, monkeypatch, capsys):
+    root, _, owner = library
+    app, repo, _ = deployed
+    client = app.test_client()
+    calls = connect_to_test_server(monkeypatch, app)
+    sync = ["sync", str(root), "--no-progress"]
+    year = root / "1900"
+    for album in ("first", "early prints", "family photos"):
+        photo(year / album / "pic.jpg")
+    write_json(year / "early prints/manifest.json", {"enabled": False})
+    private = {"visibility": "private", "access": ["outer"]}
+    write_json(year / "family photos/manifest.json", dict(private, enabled=False))
+    assert main(sync) == 0
+    revision = repo.state()["revision"]
+    assert client.get("/1900").data.count(b'class="cover album-card"') == 1
+
+    write_json(year / "early prints/manifest.json", {"enabled": True})
+    write_json(year / "family photos/manifest.json", dict(private, enabled=True))
+    capsys.readouterr()
+    calls.clear()
+    assert main([*sync, "--dry-run"]) == 0
+    preview = capsys.readouterr()
+    assert "0 source uploads" in preview.out
+    assert owner["server"] in preview.out and f"revision {revision}" in preview.out
+    assert "enable 2 albums (2 photos)" in preview.err
+    assert "1900/early prints  Public" in preview.err
+    assert "1900/family photos  Private" in preview.err
+    assert "1900/first" not in preview.err
+    assert repo.state()["revision"] == revision
+    assert client.get("/1900").data.count(b'class="cover album-card"') == 1
+
+    assert main(sync) == 0
+    assert calls == ["sync/negotiate", "sync/negotiate", "sync/commit"]
+    page = client.get("/1900").data
+    assert page.count(b'class="cover album-card"') == 2
+    assert b'href="/1900/early%20prints"' in page and b"family%20photos" not in page
+    assert client.get("/1900/early%20prints").status_code == 200
+    shared = client.get("/1900", query_string={"key": owner["access"]["outer"]["token"]}, follow_redirects=True)
+    assert shared.data.count(b'class="cover album-card"') == 3
+    assert main([*sync, "--dry-run"]) == 0
+    assert "would enable" not in capsys.readouterr().err

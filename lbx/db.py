@@ -141,9 +141,14 @@ class Repository:
         state = db.execute("SELECT * FROM state WHERE id=1").fetchone()
         if state["identity"] and json.loads(state["identity"]) != snapshot["identity"]:
             raise Conflict("This server belongs to another collection; use a fresh data directory")
-        # Keep every path for pruning and flag only previously enabled albums.
-        remote_nodes = dict(db.execute("SELECT path, kind = 'album' AND enabled FROM nodes"))
+        # Keep every path for pruning. Only existing albums can change enablement.
+        remote_nodes = dict(db.execute("SELECT path, CASE WHEN kind='album' THEN enabled END FROM nodes"))
         local_nodes = {n["path"] for n in snapshot["nodes"]}
+        switched = {True: [], False: []}
+        for node in snapshot["nodes"]:
+            previous_enabled = remote_nodes.get(node["path"])
+            if node["kind"] == "album" and previous_enabled is not None and previous_enabled != node["enabled"]:
+                switched[node["enabled"]].append(node["path"])
         remote = {(r[0], r[1]): r[2] for r in db.execute("SELECT album,filename,source_hash FROM media")}
         # Negotiate by the master's hash so the client can skip conversion
         # entirely on cache hits. Published media always reference stored bytes.
@@ -181,11 +186,8 @@ class Repository:
             "update": sum(remote[k] != local[k] for k in local.keys() & remote.keys()),
             "remove": len(remote.keys() - local.keys()),
             "remove_nodes": len(remote_nodes.keys() - local_nodes),
-            "disabled_albums": sorted(
-                n["path"]
-                for n in snapshot["nodes"]
-                if n["kind"] == "album" and not n["enabled"] and remote_nodes.get(n["path"])
-            ),
+            "disabled_albums": sorted(switched[False]),
+            "enabled_albums": sorted(switched[True]),
             "albums": sum(n["kind"] == "album" for n in snapshot["nodes"]),
             "photos": len(local),
         }, snapshot
