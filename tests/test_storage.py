@@ -5,8 +5,8 @@ import pytest
 from PIL import Image
 
 from lbx.images import source_key, variant
-from lbx.storage import FilesystemStorage, S3Storage
-from lbx.util import read_json, write_json
+from lbx.storage import FilesystemStorage, S3Storage, storage_from_environment
+from lbx.util import LBXError, read_json, write_json
 
 
 def test_interrupted_json_write_preserves_contents_and_permissions(tmp_path):
@@ -162,3 +162,103 @@ def test_s3_small_plans_and_restricted_buckets_use_head(s3, monkeypatch):
     calls.clear()
     assert storage.missing_sources({"abc"}) == {"abc"}
     assert calls == ["HEAD"]
+
+
+@pytest.fixture
+def hybrid(tmp_path, s3, monkeypatch):
+    monkeypatch.setenv("LBX_S3_BUCKET", "private-bucket")
+    monkeypatch.setenv("LBX_S3_PREFIX", "archive")
+
+    def build():
+        return storage_from_environment(tmp_path / "server")
+
+    return build, s3[1], s3[2]
+
+
+def upload_image(storage):
+    stream = io.BytesIO()
+    image = Image.new("RGB", (1700, 1100))
+    exif = Image.Exif()
+    exif[272] = "Test Camera"
+    image.save(stream, "JPEG", exif=exif)
+    stream.seek(0)
+    storage.put(source_key("abc"), stream)
+
+
+def test_split_and_cache_defaults_on_cold_and_warm_requests(hybrid, tmp_path):
+    build, objects, calls = hybrid
+    storage = build()
+    assert storage.cache.budget == 10 * 1024**3
+    upload_image(storage)
+    calls.clear()
+
+    def render(store, size, cap=2400):
+        return variant(store, "abc", size=size, fmt="jpeg", cap=cap)
+
+    thumb = render(storage, "small")
+    assert calls == ["GET"]
+    assert len(objects) == 1
+    assert (tmp_path / "server/objects/variants/v1/abc/800.jpeg").read_bytes() == thumb
+    calls.clear()
+    medium = render(storage, "medium")
+    assert calls == ["GET", "GET", "PUT"]
+    assert ("private-bucket", "archive/variants/v1/abc/1600.jpeg") in objects
+    calls.clear()
+    assert render(build(), "medium") == medium
+    assert render(build(), "small") == thumb
+    assert calls == []
+    render(storage, "large", cap=1599)
+    assert calls == ["GET"]
+
+
+def test_all_remote_and_no_lru(hybrid, monkeypatch):
+    build, objects, calls = hybrid
+    monkeypatch.setenv("LBX_S3_MIN_SIZE", "0")
+    monkeypatch.setenv("LBX_S3_CACHE_MIB", "0")
+    store = build()
+    upload_image(store)
+    calls.clear()
+    for _ in range(2):
+        variant(store, "abc", size="thumb", fmt="webp", cap=0)
+    assert calls == ["GET", "GET", "PUT", "GET"]
+    assert len(objects) == 2
+
+
+def test_only_sources_remote_and_cached_remote_hits(hybrid, monkeypatch):
+    build, objects, calls = hybrid
+    monkeypatch.setenv("LBX_S3_MIN_SIZE", "sources")
+    store = build()
+    upload_image(store)
+    original = variant(store, "abc", size="original", fmt="jpeg", cap=0)
+    assert len(objects) == 1
+    monkeypatch.setenv("LBX_S3_MIN_SIZE", "1600")
+    monkeypatch.setenv("LBX_S3_CACHE_MIB", "2")
+    store = build()
+    assert store.cache.budget == 2 * 1024**2
+    objects["private-bucket", "archive/variants/v1/abc/20000.jpeg"] = original
+    calls.clear()
+    for _ in range(2):
+        assert variant(store, "abc", size="original", fmt="jpeg", cap=0) == original
+    assert calls == ["GET"]
+
+
+def test_reused_display_upload_has_a_clean_local_copy_and_no_extra_remote_copy(hybrid):
+    build, objects, calls = hybrid
+    storage = build()
+    upload_image(storage)
+    calls.clear()
+    for _ in range(2):
+        data = variant(storage, "abc", size="large", fmt="jpeg", cap=2400, display_edge=1700)
+        with Image.open(io.BytesIO(data)) as image:
+            assert not image.getexif()
+    assert calls == ["GET"] and len(objects) == 1
+
+
+@pytest.mark.parametrize(
+    ("name", "value"),
+    [("LBX_S3_MIN_SIZE", "-1"), ("LBX_S3_MIN_SIZE", "bad"), ("LBX_S3_CACHE_MIB", "1.5"), ("LBX_S3_CACHE_MIB", "-1")],
+)
+def test_invalid_storage_configuration_fails_at_startup(hybrid, monkeypatch, name, value):
+    monkeypatch.setenv(name, value)
+    with pytest.raises(LBXError, match=name):
+        hybrid[0]()

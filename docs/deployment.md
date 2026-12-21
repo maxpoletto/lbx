@@ -131,8 +131,32 @@ read/write/head permission within that prefix; it does not need public bucket
 access or object deletion for this prototype. For fast syncs, also allow
 listing the `sources/` prefix. SQLite still uses the local volume.
 
-To migrate existing filesystem objects, pause sync, copy the **contents** of
-`/data/objects/` to the chosen S3 prefix, then switch the environment and restart.
+### Choosing the storage split
+
+Storage placement is a server setting. With no `LBX_S3_BUCKET` everything
+stays under the data directory. With a bucket configured all uploads go
+to S3 and these optional settings apply.
+
+| Variable | Default | Meaning |
+| --- | --- | --- |
+| `LBX_S3_MIN_SIZE` | `1600` | Variants with a pixel bound at or above this value go to S3. Use `0` for every variant or `sources` to keep all variants on disk. |
+| `LBX_S3_CACHE_MIB` | `10240` | Local budget in MiB for recently viewed large images. Set `0` to disable it. |
+
+LBX compares the requested longest edge after applying the library's
+`max_size`. With the default settings, 480 and 800 px images live under
+`objects/variants/` on the local volume. The 1600 and 2400 px images use
+S3. Changing the threshold affects subsequent requests. LBX can rebuild
+missing variants from the source. Existing objects stay in place.
+
+The budget covers rendered image bytes in `s3-cache.sqlite3`, a disposable
+least-recently-used cache for the S3 sizes. Allow extra room for SQLite
+overhead, temporary uploads, the catalog and smaller images. Disk copies
+of reusable display JPEGs contain only the delivered image. Full-resolution
+uploads are never put in this cache. A restart applies a smaller budget.
+
+To migrate existing filesystem objects, pause sync and copy
+`/data/objects/sources/` to the chosen S3 prefix under `sources/`. Preserve
+the shard directories. Then switch the environment and restart.
 Copy the SQLite backup when moving servers. The reverse operation copies the
 prefix contents into the new filesystem object root. Derivatives are disposable;
 source objects and the identity/credentials backups are essential.

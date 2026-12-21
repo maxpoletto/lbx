@@ -208,27 +208,47 @@ def display_pixels(data):
     return None
 
 
+def variant_key(source_hash, bound, fmt):
+    return f"variants/v1/{source_hash}/{bound}.{fmt}"
+
+
+def render_variant(raw, original, bound, fmt, *, reuse, in_place):
+    if reuse and max(original.size) <= bound and original.getexif().get(274, 1) == 1:
+        raw.seek(0)
+        if cleaned := display_pixels(raw.read()):
+            return cleaned
+    with resize_variant(original, bound, in_place=in_place) as image, encode_variant(image, fmt) as payload:
+        return payload.getvalue()
+
+
 def variant(storage, source_hash, *, size, fmt, cap, display_edge=None):
-    """Return the processed bytes, using a single object read on a cache hit."""
+    """Read the local cache, then the configured store, then render on a miss."""
     bound = variant_bound(size, cap)
+    target = storage.variant_store(bound)
     reuse = reuse_display_jpeg(fmt, bound, display_edge)
-    key = f"variants/v1/{source_hash}/{bound}.{fmt}"
-    if not reuse:
+    key = variant_key(source_hash, bound, fmt)
+    cache_key = f"display/v1/{source_hash}" if reuse else key
+    if target.cache:
+        data = target.cache.get(cache_key)
+        if data is not None:
+            return data
+
+    # A display upload can serve as its own large JPEG. Keep a local copy
+    # when this size belongs on disk and its source lives in the bucket.
+    persist = not reuse or target is not storage
+    data = None
+    if persist:
         try:
-            with storage.open(key) as cached:
-                return cached.read()
+            with target.open(key) as cached:
+                data = cached.read()
         except FileNotFoundError:
             pass
-
-    with storage.open(source_key(source_hash)) as raw, open_source(raw) as original:
-        if reuse and max(original.size) <= bound and original.getexif().get(274, 1) == 1:
-            raw.seek(0)
-            if cleaned := display_pixels(raw.read()):
-                return cleaned
-        with resize_variant(original, bound, in_place=True) as image, encode_variant(image, fmt) as payload:
-            # Keep the bytes for this response before an object-store client
-            # can close the stream. A full-size display JPEG needs no cache.
-            data = payload.getvalue()
-            if not reuse:
-                storage.put(key, payload)
-            return data
+    if data is None:
+        with storage.open(source_key(source_hash)) as raw, open_source(raw) as original:
+            data = render_variant(raw, original, bound, fmt, reuse=reuse, in_place=True)
+        if persist:
+            with io.BytesIO(data) as payload:
+                target.put(key, payload)
+    if target.cache:
+        target.cache.put(cache_key, data)
+    return data

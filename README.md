@@ -396,8 +396,10 @@ photo library. It works offline and leaves the library and hash cache unchanged.
 
 Use `--sample 64` for a larger sample. `--sample 0` skips image encoding.
 In display mode that leaves only local original sizes to report. Budget
-separately for backups and growth. With S3, uploads and cached images go
-in the bucket. SQLite and temporary upload space stay on the server.
+separately for backups and growth. With S3, uploads and large variants go in
+the bucket. The estimate covers the image set across both stores. Allow
+additional local space for the [disk cache](docs/deployment.md#choosing-the-storage-split)
+and any display JPEGs copied locally to serve smaller sizes.
 
 For an **existing server**, use `./dev lbx sync ./photos --dry-run` to see
 the extra bytes needed for this upload. In display mode this encodes every
@@ -787,7 +789,7 @@ SQLite uses the portable rollback journal by default; set
 S3-compatible storage is supported through `.[s3]` and `LBX_S3_BUCKET`, optional
 `LBX_S3_ENDPOINT`, `LBX_S3_PREFIX`, and the standard AWS credential/region
 environment variables. Keep the bucket private: images are served through LBX.
-SQLite remains on local disk. Relative object keys are identical across both
+SQLite and smaller images stay on disk. Relative object keys are identical across both
 backends, so migrating requires copying objects, not rewriting the database.
 The [Hetzner setup guide](docs/hetzner.md) includes a one-photo test from
 your Mac and a Docker Compose configuration for the server.

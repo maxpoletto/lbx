@@ -1,9 +1,10 @@
 # Hetzner Object Storage for LBX
 
 LBX keeps the SQLite catalog and temporary upload space on the server.
-The private bucket holds **both uploaded sources and all generated image
-sizes**. The server checks access and serves images through LBX. Only the
-server needs Hetzner credentials.
+The private bucket holds uploads and large variants. By default LBX keeps
+480 and 800 px variants on local disk and allows 10 GiB for recently viewed
+large images. The server checks access and serves images through LBX.
+Only the server needs Hetzner credentials.
 
 This guide starts with a small test on your Mac, then shows a deployment on
 a Linux server. You can skip the Mac test. Use a separate server data
@@ -87,7 +88,8 @@ trial="$HOME/lbx-s3-test"
 The first sync uploads one photo. The second should report that the server
 is up to date. Open [the sample album](http://127.0.0.1:8011/sample) and
 click the photo. In the Hetzner Console, verify that `lbx-test/sources/`
-contains the upload and `lbx-test/variants/` contains a generated thumbnail.
+contains the upload. Look under `~/lbx-s3-test/server/objects/variants/` for
+the 800 px image and in `lbx-test/variants/` for a requested large image.
 The local catalog is `~/lbx-s3-test/server/lbx.sqlite3`. A successful dry
 run alone cannot confirm that writes work.
 
@@ -114,10 +116,15 @@ LBX_DOMAIN=photos.example.org
 LBX_API_KEY=YOUR_LBX_OWNER_API_KEY
 LBX_S3_BUCKET=your-unique-bucket
 LBX_S3_PREFIX=my-photos
+LBX_S3_MIN_SIZE=1600
+LBX_S3_CACHE_MIB=10240
 HETZNER_S3_REGION=fsn1
 HETZNER_S3_ACCESS_KEY=YOUR_HETZNER_ACCESS_KEY
 HETZNER_S3_SECRET_KEY=YOUR_HETZNER_SECRET_KEY
 ```
+
+Change [the storage split](deployment.md#choosing-the-storage-split)
+with `LBX_S3_MIN_SIZE` and `LBX_S3_CACHE_MIB`. Both are optional.
 
 For [an existing Apache or nginx proxy](deployment.md#using-an-existing-apache-or-nginx-server),
 set `COMPOSE_FILE=compose.backend.yaml:compose.hetzner.yaml` and omit
@@ -159,8 +166,9 @@ Run these commands on the Mac. Check the registered URL first.
 Check visibility and upload size before running `./dev lbx my-photos sync`.
 Use `"upload_mode": "original"` in the root manifest to store originals.
 In display mode the bucket gets resized JPEGs. Disabled albums also upload.
-After sync, open an album and look for `my-photos/sources/` and
-`my-photos/variants/` in the bucket. Keep separate backups of your originals.
+After sync, check `my-photos/sources/` in the bucket. Large variants appear
+under `my-photos/variants/` on demand, except when a display upload can be
+reused. Keep separate backups of your originals.
 
 For 64 or more known sources LBX uses a paginated listing under
 `sources/` to check for missing objects. Allow the server to list that

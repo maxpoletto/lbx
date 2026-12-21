@@ -523,7 +523,14 @@ Sync still serializes a full metadata snapshot and rebuilds effective metadata
 in O(N), with a 128 MiB HTTP request limit. A streaming/delta protocol, job queue,
 and load tests should precede claims about 100,000-photo deployments.
 
-S3 uses standard AWS SDK credentials and private buckets; objects are proxied
+S3 deployments use [server-side placement settings](deployment.md#choosing-the-storage-split).
+Source objects always go to the bucket. Each variant's effective pixel
+bound determines its store. Large rendered images share a byte-limited
+local LRU across requests and restarts. This cache has its own SQLite
+file and never participates in source inventory checks. The viewer checks
+access before reading either store or the LRU.
+
+S3 uses standard AWS SDK credentials and private buckets. Objects are proxied
 through LBX so checks cannot be bypassed with public object URLs. The S3 adapter
 has contract tests that use a simulated SDK client. Backend migration consists of copying the same object keys and
 changing deployment environment. No absolute storage URIs are stored in SQLite.
