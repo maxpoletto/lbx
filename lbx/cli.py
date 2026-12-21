@@ -15,7 +15,7 @@ from .images import DEFAULT_MAX_SIZE, MAX_UPLOAD_BYTES
 from .library import DEFAULT_ENABLED, LibraryValidationError, inventory, scan, scan_inventory, validate_manifest
 from .progress import ProgressDisplay, ProgressEvent, byte_size
 from .storage import storage_from_environment
-from .tree import print_inventory, print_published, published_report
+from .tree import album_counts, print_inventory, print_published, published_report
 from .urls import LOOPBACK_HOSTS, parse_server_url, server_origin
 from .util import LBXError, canonical, new_identity, read_json, write_json
 
@@ -250,6 +250,17 @@ def _sync_library(args, progress):
             f"Switching to {plan['upload_mode']} uploads. Previous uploads stay on the server even with --prune.",
             file=sys.stderr,
         )
+    if disabled := plan.get("disabled_albums"):
+        progress.clear()
+        paths = set(disabled)
+        photos = sum(item["album"] in paths for item in snapshot["media"])
+        warning = f"Warning: this sync would hide {album_counts(len(disabled), photos)}."
+        if args.dry_run or args.verbose:
+            print(warning, file=sys.stderr)
+            for path in disabled:
+                print(f"  {path}", file=sys.stderr)
+        else:
+            print(warning, "Use --dry-run to review paths before syncing.", file=sys.stderr)
     removals = plan["remove"] or plan["remove_nodes"]
     uploads = [(h, files[h]) for h in plan["missing"]]
     total_bytes = upload_size(uploads, bound, args.dry_run, progress, args.jobs)

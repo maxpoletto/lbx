@@ -84,8 +84,9 @@ Run `./dev lbx --root ./photos access enable trips/norway --apply` to
 enable that album. Omit the path and `--apply` to pick albums from a tree.
 To enable all albums without a local override, set
 `"default_enabled": true` in the root manifest. Omitting that field means
-`false`, including for existing libraries. Check `lbx tree --summary`
-before syncing. Disabled photos still upload and stay hidden from viewers.
+`false`, including for existing libraries. Check `lbx tree --summary` locally
+and `lbx sync --dry-run` against your server before syncing. Disabled photos
+still upload and stay hidden from viewers.
 
 ### Name a library
 
@@ -522,6 +523,11 @@ no upload. LBX caches the result even when a photo has no embedded caption.
 bytes to upload and the projected total for stored sources, including
 previous uploads retained after `--prune`. These figures exclude SQLite and
 the image cache. Dry runs skip uploads, publication and local cache updates.
+
+If a sync will disable previously enabled albums, LBX warns with album
+and photo counts. `sync --dry-run` lists their paths before publication,
+including changes made by editing a manifest by hand. A regular sync
+continues after the warning. Use `--verbose` to list paths during sync.
 
 Sync uses the same HTTP upload protocol for local and remote servers; there is
 currently no local batch-copy/import mode. Uploads are sequential. The server

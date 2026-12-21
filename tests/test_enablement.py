@@ -228,3 +228,33 @@ def test_guided_switch_shows_impact_before_confirmation(library, monkeypatch, ca
     monkeypatch.setattr("lbx.sharing.ask", answer)
     assert main(["--root", str(root), "access"]) == 0
     assert "enabled" not in read_json(root / "private/manifest.json")
+
+
+def test_sync_warns_for_published_albums_hidden_by_manual_edits(library, deployed, monkeypatch, capsys):
+    root, _, _ = library
+    app, repo, _ = deployed
+    connect_to_test_server(monkeypatch, app)
+    args = ["sync", str(root)]
+    before = repo.state()
+    photo(root / "private/new/pic.jpg")
+    write_json(root / "private/manifest.json", {"enabled": False})
+    assert main([*args, "--dry-run"]) == 0
+    warning = capsys.readouterr().err
+    assert "1 album (1 photo)" in warning and "private/family" in warning
+    assert "private/new" not in warning and "trips/norway" not in warning
+    assert repo.state() == before
+
+    # An existing library without default_enabled may hide every published album.
+    path = root / "manifest.json"
+    data = read_json(path)
+    del data["default_enabled"]
+    write_json(path, data)
+    assert main([*args, "--dry-run"]) == 0
+    warning = capsys.readouterr().err
+    assert "2 albums (2 photos)" in warning and "private/family" in warning and "trips/norway" in warning
+    assert main(args) == 0
+    summary = capsys.readouterr().err
+    assert "2 albums (2 photos)" in summary and "--dry-run" in summary
+    assert "private/family" not in summary
+    assert main([*args, "--dry-run"]) == 0
+    assert "would hide" not in capsys.readouterr().err

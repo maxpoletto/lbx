@@ -323,7 +323,7 @@ All operations are owner-authenticated:
 ```
 GET  /_/api/v1/status
 GET  /_/api/v1/catalog
-POST /_/api/v1/sync/negotiate     # snapshot -> revision, missing hashes, retained source bytes, diff counts
+POST /_/api/v1/sync/negotiate     # snapshot -> revision, missing hashes, storage, diff counts, disabled albums
 PUT  /_/api/v1/sources/<sha256>   # raw bytes; hash and image verified before insertion
 POST /_/api/v1/sync/commit        # {snapshot, revision, prune}
 ```
@@ -404,7 +404,12 @@ returns 409 and the CLI asks the owner to retry negotiation.
 
 The CLI validates locally before making requests. Dry runs negotiate and print
 diff counts and storage totals without uploading, publishing, or updating
-the local hash cache. The server returns `retained_source_bytes`, the sum of
+the local hash cache. The server reports `disabled_albums` as the paths of
+enabled albums in the published revision that become disabled in this
+snapshot. New albums and removed paths are excluded. The CLI warns before
+uploading and lists these paths in verbose and dry-run output.
+
+The server returns `retained_source_bytes`, the sum of
 recorded source sizes excluding objects that need replacement. The client
 adds the sizes of distinct missing sources to project total source storage.
 In display mode the dry run encodes missing JPEGs locally. If different

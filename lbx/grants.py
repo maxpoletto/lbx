@@ -9,7 +9,7 @@ from unicodedata import normalize
 from .access import Access
 from .credentials import active
 from .library import Inventory, effective_access, inventory, local_enabled
-from .tree import permissions
+from .tree import album_counts, permissions
 from .util import LBXError, digest, read_json, write_json
 
 SWITCHES = {"enable": True, "disable": False}
@@ -107,9 +107,7 @@ def report_changes(tree, changes, keys):
     for affected, description in ((hidden, "Warning: disabling"), (visible, "Enabling")):
         if affected:
             count = sum(len(files) for album, files, _ in tree.albums if album["path"] in affected)
-            albums = "album" if len(affected) == 1 else "albums"
-            photos = "photo" if count == 1 else "photos"
-            print(f"{description} {len(affected)} {albums} ({count:,} {photos}) after sync", file=sys.stderr)
+            print(f"{description} {album_counts(len(affected), count)} after sync", file=sys.stderr)
             for path, permission in affected.items():
                 if path not in changes:
                     print(f"    {path}  {permission}", file=sys.stderr)

@@ -33,6 +33,12 @@ def permissions(node, keys):
     return status + " · " + " AND ".join(groups)
 
 
+def album_counts(albums, photos):
+    album_unit = "album" if albums == 1 else "albums"
+    photo_unit = "photo" if photos == 1 else "photos"
+    return f"{albums:,} {album_unit} ({photos:,} {photo_unit})"
+
+
 def print_summary(nodes, photos):
     """Count each album and its included files once, using inherited settings."""
     groups = defaultdict(Counter)
