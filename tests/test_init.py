@@ -24,6 +24,18 @@ def test_help_matches_short_option(command, capsys):
         assert "manifest.json" in output and "sync --dry-run" in output
 
 
+@pytest.mark.parametrize("args", [["serve", "-h"], ["my-photos", "serve", "-h"], ["help", "serve"]])
+def test_serve_help_shows_local_and_standalone_usage(args, capsys):
+    with pytest.raises(SystemExit) as result:
+        main(args)
+    assert result.value.code == 0
+    output = capsys.readouterr().out
+    assert output.startswith("usage: lbx [LIBRARY | --root DIR] serve ")
+    assert "lbx my-photos serve --data" in output
+    assert "lbx --root ./photos serve --data" in output
+    assert "LBX_API_KEY" in output and "lbx serve --data" in output
+
+
 def test_help_groups_commands_by_task(capsys):
     with pytest.raises(SystemExit) as result:
         main(["help"])

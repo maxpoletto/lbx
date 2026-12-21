@@ -461,6 +461,13 @@ are resolved from the directory where you run `dev`. For example, running
 `~/src/data` and the profile for `~/src/photos`. A registered library can
 use `./dev lbx my-photos serve --data ./data`.
 
+The name and `--root` forms read the API key from the mounted master.
+On a separate host, set `LBX_API_KEY` in the service environment to the
+`api_key` from the master's `.lbx/config.json`. For a development server
+run `lbx serve --data /srv/lbx/data` on that host. It needs neither the
+master nor a local registration. For production, see
+[Running the server](#running-the-server).
+
 Choose a separate `--data` directory for SQLite and uploaded image copies.
 The CLI rejects a server data directory inside an initialized master library.
 Before the first successful sync, the homepage

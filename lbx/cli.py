@@ -535,9 +535,17 @@ the master. Use lbx library add to register an existing library.""",
     server = publish(
         "serve",
         "Run the local development server",
-        description="Select a library by name or --root to read its private API key, or set LBX_API_KEY. "
-        "Use a separate data directory outside the master.",
-        epilog="Example: lbx my-photos serve --data ./gallery",
+        prog="lbx [LIBRARY | --root DIR] serve",
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+        description="Select a mounted master by local name or path to load its API key.\n"
+        "On a standalone server, set LBX_API_KEY in the service environment.\n"
+        "That server needs neither the master nor a local name.",
+        epilog="""With the master mounted
+  lbx my-photos serve --data ./gallery
+  lbx --root ./photos serve --data ./gallery
+
+With LBX_API_KEY set
+  lbx serve --data /srv/lbx/data""",
     )
     server.add_argument(
         "--data",
