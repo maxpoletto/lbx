@@ -205,10 +205,10 @@ def test_stricter_child_access_is_valid_regardless_of_node_order(deployed):
 
 
 def test_cli_sync_dry_run_and_real_publish(library, tmp_path, monkeypatch, capsys):
-    root, credentials_path, credentials = library
+    root, _, credentials = library
     app = create_app(tmp_path / "cli-server", api_key=credentials["api_key"])
     connect_to_test_server(monkeypatch, app)
-    arguments = ["sync", str(root), "--credentials", str(credentials_path)]
+    arguments = ["sync", str(root)]
     assert main([*arguments, "--dry-run"]) == 0
     assert app.extensions["lbx"].state()["revision"] == 0
     assert main(arguments) == 0

@@ -10,7 +10,6 @@ from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 from . import __version__, profiles
 from .conversion import DEFAULT_JOBS, convert_batch
-from .credentials import credential_path, read_owner
 from .db import Repository
 from .images import DEFAULT_MAX_SIZE, MAX_UPLOAD_BYTES, cache_formats
 from .library import DEFAULT_ENABLED, LibraryValidationError, inventory, scan, scan_inventory, validate_manifest
@@ -18,69 +17,44 @@ from .progress import ProgressDisplay, ProgressEvent, byte_size
 from .storage import storage_from_environment
 from .tree import album_counts, print_inventory, print_published, published_report
 from .urls import LOOPBACK_HOSTS, parse_server_url, server_origin
-from .util import LBXError, canonical, new_identity, read_json, write_json
+from .util import LBXError, canonical, new_identity, read_json
 
 DEFAULT_PORT = 8001
 
 
-def initialize(root, *, name="My photographs", author="", credentials=None, library=None, server=None):
+def initialize(root, *, name="My photographs", author="", library=None, server=None):
     root = Path(root).resolve()
-    identity = new_identity()
-    if library and not credentials:
-        credentials = profiles.config_path(identity["site_id"]).with_name("owner.json")
-    path = credential_path(root, credentials).resolve()
-    if path.is_relative_to(root):
-        raise LBXError("Keep owner credentials outside the master library")
-    identity_path = root / ".lbx/identity.json"
-    existing = [
-        (label, location)
-        for label, location in (("Library identity", identity_path), ("Owner credentials", path))
-        if location.exists()
-    ]
-    if existing:
-        details = "\n".join(f"  {label}: {location}" for label, location in existing)
-        raise LBXError(f"Cannot initialize; these files already exist:\n{details}\nNo files were overwritten.")
     manifest_path = root / "manifest.json"
-    has_manifest = manifest_path.exists()
-    if has_manifest:
+    if profiles.manifest_id(root):
+        raise LBXError(f"Already initialized: {root}. Restore the private profile from backup if missing")
+    if (root / ".lbx/identity.json").exists():
+        raise LBXError(f"Already initialized: {root}. Run lbx library migrate to import this library")
+    if manifest_path.exists():
         manifest = read_json(manifest_path)
         try:
             validate_manifest(manifest, root=True, album=False)
         except LBXError as exc:
             raise LBXError(f"{manifest_path}: {exc}") from exc
-    profiles.prepare_directory(identity["site_id"], root)
-    write_json(
-        path,
-        {
-            "site_id": identity["site_id"],
-            "api_key": secrets.token_urlsafe(32),
-            "server": server or f"http://127.0.0.1:{DEFAULT_PORT}",
-            "access": {},
-        },
-        private=True,
+    else:
+        manifest = {
+            "version": "1",
+            "default_enabled": DEFAULT_ENABLED,
+            "name": name,
+            "author": author,
+            "title": name,
+            "max_size": DEFAULT_MAX_SIZE,
+            "sort_order": "taken",
+            "filter": ["include:*"],
+        }
+    profile = dict(
+        new_identity(),
+        api_key=secrets.token_urlsafe(32),
+        server=server or f"http://127.0.0.1:{DEFAULT_PORT}",
+        access={},
     )
-    write_json(identity_path, identity, private=True)
-    if not has_manifest:
-        write_json(
-            manifest_path,
-            {
-                "version": "1",
-                "default_enabled": DEFAULT_ENABLED,
-                "name": name,
-                "author": author,
-                "title": name,
-                "max_size": DEFAULT_MAX_SIZE,
-                "sort_order": "taken",
-                "filter": ["include:*"],
-            },
-        )
     if library:
-        profiles.save(library, root, path, server)
-    return path
-
-
-def owner_credentials(args):
-    return read_owner(args.root, credential_path(args.root, args.credentials))
+        profile.update(name=library, root=str(root))
+    return profiles.install(root, manifest, profile)
 
 
 class NoRedirects(HTTPRedirectHandler):
@@ -146,11 +120,8 @@ def remote_report(args, endpoint="catalog"):
         if len(matches) != 1:
             raise LBXError("Register a unique server with lbx library or supply LBX_API_KEY")
         profile = matches[0]
-        owner = read_json(profile["credentials"])
         expected = profile["site_id"]
-        if owner["site_id"] != expected:
-            raise LBXError("Owner file belongs to another library")
-        token = owner["api_key"]
+        token = profiles.load(expected)["api_key"]
     report = Client(origin, token).request("GET", endpoint)
     if expected and report.get("site_id") != expected and report.get("revision"):
         raise LBXError("Published library identity differs from the registration")
@@ -227,7 +198,7 @@ def send_uploads(client, uploads, bound, total_bytes, progress, args, *, preview
 
 
 def _sync_library(args, progress):
-    credentials = owner_credentials(args)
+    credentials = args.profile
     snapshot, files, warnings = scan(
         args.root, credentials, rehash=args.rehash, cache=not args.dry_run, progress=progress
     )
@@ -304,7 +275,7 @@ def _sync_library(args, progress):
 
 def doctor_library(args):
     with ProgressDisplay(enabled=not args.no_progress) as progress:
-        credentials = owner_credentials(args)
+        credentials = args.profile
         tree = inventory(args.root, credentials, progress=progress)
         snapshot, files, warnings = scan_inventory(tree, credentials, rehash=True, progress=progress)
         if args.verify_images:
@@ -366,15 +337,15 @@ def serve(args):
             super().log_request(code, size)
 
     token = os.getenv("LBX_API_KEY", "")
-    if args.credentials:
-        token = read_json(args.credentials)["api_key"]
+    if getattr(args, "profile", None):
+        token = args.profile["api_key"]
     if not token:
-        raise LBXError("Set LBX_API_KEY or pass --credentials to enable owner sync")
+        raise LBXError("Set LBX_API_KEY or select a library by name or --root to enable owner sync")
     if len(token) < 32:
         raise LBXError("Use an owner API key of at least 32 characters")
     data_dir = args.data.resolve()
     for parent in (data_dir, *data_dir.parents):
-        if (parent / ".lbx/identity.json").is_file() and (parent / "manifest.json").is_file():
+        if profiles.manifest_id(parent) or (parent / ".lbx/identity.json").is_file():
             raise LBXError(
                 f"--data points inside the master photo library: {parent}\n"
                 "It stores the server database and uploaded copies; it does not select photos to serve.\n"
@@ -443,20 +414,11 @@ the master. Use lbx library add to register an existing library.""",
     sharing = group("Manage access and share")
     maintain = group("Maintain the server")
 
-    def credential_argument(command, *, default=None):
-        command.add_argument(
-            "--credentials",
-            type=Path,
-            default=default,
-            help="Owner JSON outside the library (default: profile or <root>.owner.json)",
-        )
-
     def library_arguments(command, required=False):
         command.add_argument("root", type=Path, nargs=None if required else "?", help="Master library directory")
-        credential_argument(command)
 
     def remote_arguments(command):
-        command.add_argument("--server", help="Server URL (or LBX_SERVER / owner credentials)")
+        command.add_argument("--server", help="Server URL (or LBX_SERVER / private profile)")
         command.add_argument(
             "--allow-insecure-http", action="store_true", help="Allow HTTP to a remote development server"
         )
@@ -465,9 +427,9 @@ the master. Use lbx library add to register an existing library.""",
     demo.add_argument("--directory", type=Path, default=Path(".demo"))
     demo.add_argument("--no-serve", action="store_true", help="Prepare the demo without starting the server")
 
-    init = setup("init", "Initialize a master library and owner credentials")
+    init = setup("init", "Initialize a master library and private profile")
     library_arguments(init, required=True)
-    init.add_argument("--library", help="Register a name and keep credentials in the private profile")
+    init.add_argument("--library", help="Give the library a local name")
     init.add_argument("--server", help="Server origin, e.g. https://photos.example.org")
     init.add_argument("--name", default="My photographs")
     init.add_argument("--author", default="")
@@ -482,7 +444,6 @@ the master. Use lbx library add to register an existing library.""",
         cmd.add_argument("name")
         cmd.add_argument("--root", type=Path, required=operation == "add")
         cmd.add_argument("--server", help="Gallery origin (HTTPS by default)")
-        credential_argument(cmd)
     rename = operations.add_parser("rename", help="Change a local name")
     rename.add_argument("name")
     rename.add_argument("new_name")
@@ -498,7 +459,6 @@ the master. Use lbx library add to register an existing library.""",
         "Press Tab to complete tags and choices. Review changes before saving.",
     )
     album.add_argument("directory", type=Path, nargs="?", help="Library root or existing leaf album")
-    album.add_argument("--credentials", type=Path, help="Owner JSON for key name completion")
 
     tree = inspect(
         "tree",
@@ -513,7 +473,6 @@ the master. Use lbx library add to register an existing library.""",
     tree.add_argument(
         "--summary", action="store_true", help="Count public, private and disabled albums and photos by collection"
     )
-    credential_argument(tree)
 
     doctor = inspect(
         "doctor",
@@ -563,14 +522,19 @@ the master. Use lbx library add to register an existing library.""",
     )
     benchmark.add_argument("--no-progress", action="store_true", help="Hide progress output on stderr")
 
-    server = publish("serve", "Run the local development server")
+    server = publish(
+        "serve",
+        "Run the local development server",
+        description="Select a library by name or --root to read its private API key, or set LBX_API_KEY. "
+        "Use a separate data directory outside the master.",
+        epilog="Example: lbx my-photos serve --data ./gallery",
+    )
     server.add_argument(
         "--data",
         type=Path,
         default=Path("data"),
         help="Server database and object directory, outside the master photo tree",
     )
-    server.add_argument("--credentials", type=Path, default=os.getenv("LBX_CREDENTIALS"))
 
     for command in (server, demo):
         command.add_argument("--host", default="127.0.0.1")
@@ -621,9 +585,7 @@ its keys work. Only list and show accept the read-only --server selector.""",
   lbx my-photos access disable 2026
   lbx my-photos access share 2026/rigi --key family""",
     )
-    credential_argument(access)
     access.set_defaults(
-        credentials=None,
         key=None,
         expires=None,
         apply=False,
@@ -651,8 +613,6 @@ its keys work. Only list and show accept the read-only --server selector.""",
         ("share", "Print an invitation to a folder, album or photo using local keys"),
     ):
         command = actions.add_parser(action, help=description, description=description + ".")
-        # Keep --credentials supplied before the action when it is omitted here.
-        credential_argument(command, default=argparse.SUPPRESS)
         if action in ("list", "show"):
             command.add_argument("--json", action="store_true", help="Print a machine-readable report")
         if action in ("create", "revoke", "grant", "remove"):
@@ -733,12 +693,11 @@ def main(argv=None):
                 args.root,
                 name=args.name,
                 author=args.author,
-                credentials=args.credentials,
                 library=args.library,
                 server=server_origin(args.server) if args.server else None,
             )
             print(
-                f"Library initialized: {args.root}\nOwner credentials: {path}\n"
+                f"Library initialized: {args.root}\nPrivate profile: {path}\n"
                 "Run lbx doctor on the library to check its layout.\n"
                 "Albums start disabled by default. Use lbx access enable to choose albums.\n"
                 "Start lbx serve with a separate --data directory outside the photo tree, "
@@ -747,17 +706,17 @@ def main(argv=None):
         elif args.command == "album":
             from .album import edit_album
 
-            edit_album(args.directory, credentials=args.credentials, library_name=args.library_name)
+            edit_album(args.directory, library_name=args.library_name)
         elif args.command == "estimate":
             from .estimate import estimate_library
 
             with ProgressDisplay(enabled=not args.no_progress, compact=True) as progress:
-                estimate_library(args.root, owner_credentials(args), args.sample, progress)
+                estimate_library(args.root, args.profile, args.sample, progress)
         elif args.command == "benchmark":
             from .benchmark import benchmark_library
 
             with ProgressDisplay(enabled=not args.no_progress, compact=True) as progress:
-                benchmark_library(args.root, owner_credentials(args), args.sample, args.jobs, progress)
+                benchmark_library(args.root, args.profile, args.sample, args.jobs, progress)
         elif args.command == "sync":
             sync_library(args)
         elif args.command == "doctor":
@@ -767,7 +726,7 @@ def main(argv=None):
                 report = remote_report(args) if args.remote else published_report(args.data)
                 print_published(report, summary=args.summary)
             else:
-                credentials = owner_credentials(args)
+                credentials = args.profile
                 with ProgressDisplay(compact=True) as progress:
                     tree = inventory(args.root, credentials, progress=progress)
                 print_inventory(tree, credentials, summary=args.summary)
@@ -775,7 +734,7 @@ def main(argv=None):
             report = (
                 remote_report(args, "status")
                 if args.remote
-                else client_for(args, owner_credentials(args)).request("GET", "status")
+                else client_for(args, args.profile).request("GET", "status")
             )
             print(json.dumps(report, indent=2))
         elif args.command == "serve":
@@ -789,7 +748,7 @@ def main(argv=None):
             print(f"Demo ready: {args.directory.resolve()}\nExplore {server}")
             if not args.no_serve:
                 args.data = args.directory / "server"
-                args.credentials = credentials
+                args.profile = read_json(credentials)
                 serve(args)
         elif args.command == "access":
             from .sharing import manage_access
@@ -802,7 +761,7 @@ def main(argv=None):
         elif args.command == "backup":
             Repository(args.data, storage_from_environment(args.data)).backup(args.output)
             print(
-                f"Consistent metadata backup: {args.output}\nAlso copy the object store, master identity, and owner credentials."
+                f"Consistent metadata backup: {args.output}\nAlso back up the object store, master and private library profile."
             )
     except (EOFError, KeyboardInterrupt):
         if args.command != "access":

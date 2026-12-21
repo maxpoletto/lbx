@@ -22,9 +22,9 @@ def test_new_and_existing_masters_default_to_hidden_albums(tmp_path):
     photo(root / "year/explicit/a.jpg")
     write_json(root / "year/explicit/manifest.json", {"enabled": True})
     for settings in ({"default_enabled": False}, {}):
-        write_json(path, {"version": "1", "name": "Gallery", **settings})
+        write_json(path, {"version": "1", "name": "Gallery", "site_id": owner["site_id"], **settings})
         assert states(root, owner) == {"": True, "year": True, "year/hidden": False, "year/explicit": True}
-    write_json(path, {"version": "1", "name": "Gallery", "default_enabled": True})
+    write_json(path, {"version": "1", "name": "Gallery", "site_id": owner["site_id"], "default_enabled": True})
     assert states(root, owner)["year/hidden"]
     write_json(root / "year/manifest.json", {"enabled": False})
     assert not any(v for k, v in states(root, owner).items() if k)

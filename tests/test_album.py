@@ -18,7 +18,14 @@ def test_album_uses_same_inheritance_and_cover_choices_as_sync(library):
     directory = root / "trips/norway"
     write_json(
         root / "manifest.json",
-        {"version": "1", "name": "Archive", "tags": ["photos"], "sort_order": "mtime", "filter": ["exclude:*.JPG"]},
+        {
+            "version": "1",
+            "site_id": credentials["site_id"],
+            "name": "Archive",
+            "tags": ["photos"],
+            "sort_order": "mtime",
+            "filter": ["exclude:*.JPG"],
+        },
     )
     write_json(
         directory.parent / "manifest.json", {"tags": ["travel"], "sort_order": "name:rev", "filter": ["include:keep*"]}
@@ -94,7 +101,7 @@ def test_edit_root_guides_library_and_inherited_settings(library, monkeypatch, c
     root, owner, credentials = library
     path = root / "manifest.json"
     child = root / "trips/norway/manifest.json"
-    untouched = {p: p.read_bytes() for p in (child, owner, root / ".lbx/identity.json")}
+    untouched = {p: p.read_bytes() for p in (child, owner)}
     assert (
         run_editor(
             monkeypatch,
@@ -150,6 +157,7 @@ def test_edit_root_guides_library_and_inherited_settings(library, monkeypatch, c
     assert "thumbnail_size  240" in output and "show_captions  false" in output
     assert read_json(path) == {
         "version": "1",
+        "site_id": credentials["site_id"],
         "name": "Archive",
         "default_enabled": False,
         "title": "Archive",

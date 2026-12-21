@@ -24,13 +24,12 @@ def is_digest(value):
     return isinstance(value, str) and re.fullmatch(r"[0-9a-f]{64}", value) is not None
 
 
+def valid_site_id(value):
+    return isinstance(value, str) and re.fullmatch(r"[0-9a-f]{32}", value) is not None
+
+
 def valid_identity(identity):
-    return (
-        isinstance(identity, dict)
-        and isinstance(identity.get("site_id"), str)
-        and re.fullmatch(r"[0-9a-f]{32}", identity["site_id"]) is not None
-        and is_digest(identity.get("secret"))
-    )
+    return isinstance(identity, dict) and valid_site_id(identity.get("site_id")) and is_digest(identity.get("secret"))
 
 
 def read_json(path):

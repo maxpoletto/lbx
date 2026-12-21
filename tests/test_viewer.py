@@ -173,7 +173,13 @@ def test_invitation_preserves_escaped_photo_path_and_query(deployed, library):
 def test_size_cap_orientation_and_exif_stripping(deployed, library):
     app, repo, _ = deployed
     root, _, credentials = library
-    manifest = {"version": "1", "name": "Our photographs", "max_size": 128, "default_enabled": True}
+    manifest = {
+        "site_id": credentials["site_id"],
+        "version": "1",
+        "name": "Our photographs",
+        "max_size": 128,
+        "default_enabled": True,
+    }
     write_json(root / "manifest.json", manifest)
     photo(root / "trips/norway/portrait.jpg", "gold", orientation=6)
     snapshot, files, _ = scan(root, credentials)

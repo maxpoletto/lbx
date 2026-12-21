@@ -15,7 +15,9 @@ def test_register_find_rename_move_and_forget(library, tmp_path, capsys, monkeyp
     out = capsys.readouterr().out
     assert "my-photos" in out and str(root) in out
     for secret in (original["api_key"], original["access"]["inner"]["token"]):
-        assert secret not in out + config.read_text()
+        assert secret not in out
+    assert config == owner
+    assert read_json(config)["access"] == original["access"]
     assert main(["my-photos", "tree"]) == 0
     assert main(["--root", str(root), "tree"]) == 0
     assert main(["library", "rename", "my-photos", "archive"]) == 0
@@ -31,28 +33,29 @@ def test_register_find_rename_move_and_forget(library, tmp_path, capsys, monkeyp
     monkeypatch.chdir(moved / "trips/norway")
     assert main(["tree"]) == 0
     assert main(["library", "forget", "archive"]) == 0
-    assert not config.exists() and read_json(owner) == original
-    assert (moved / ".lbx/identity.json").exists()
+    assert read_json(owner) == dict(original, server="https://foo:8001")
+    assert main(["tree", str(moved)]) == 0
+    assert main(["archive", "tree"]) == 1
 
 
 def test_named_init_and_album_paths(tmp_path, monkeypatch, capsys):
     root = tmp_path / "master"
     assert main(["init", str(root), "--library", "photos", "--server", "https://photos.example"]) == 0
-    identity = read_json(root / ".lbx/identity.json")
+    identity = read_json(root / "manifest.json")
     directory = tmp_path / "config/lbx/libraries" / identity["site_id"]
-    owner = directory / "owner.json"
+    owner = directory / "config.json"
     assert read_json(owner)["site_id"] == identity["site_id"]
+    assert "secret" not in identity and "api_key" not in identity
+    assert not (root / ".lbx").exists()
     assert owner.stat().st_mode & 0o777 == 0o600
     assert not (tmp_path / "master.owner.json").exists()
     photo(root / "trip/1.jpg")
     assert main(["photos", "tree"]) == 0
     assert main(["tree", str(root)]) == 0
     called = []
-    monkeypatch.setattr(
-        "lbx.album.edit_album", lambda path, credentials, library_name: called.append((path, credentials, library_name))
-    )
+    monkeypatch.setattr("lbx.album.edit_album", lambda path, library_name: called.append((path, library_name)))
     assert main(["photos", "album", "trip"]) == 0
-    assert called == [(root / "trip", owner, "photos")]
+    assert called == [(root / "trip", "photos")]
     assert main(["photos", "album", "../other"]) == 1
     assert main(["photos", "tree", "--data", "x"]) != 0
     assert main(["library", "forget", "photos"]) == 0
@@ -97,13 +100,14 @@ def test_empty_selectors_never_fall_back_to_the_working_master(library, monkeypa
     assert owner.read_bytes() == before
 
 
-def test_owner_option_on_access_is_preserved_by_subcommands(library, tmp_path):
-    root, owner, credentials = library
-    custom = tmp_path / "custom.json"
-    write_json(custom, credentials, private=True)
-    assert main(["--root", str(root), "access", "--credentials", str(custom), "create", "other"]) == 0
-    assert read_json(owner) == credentials
-    assert "other" in read_json(custom)["access"]
+def test_missing_profile_never_regenerates_credentials(library, capsys):
+    root, owner, _ = library
+    owner.rename(owner.with_name("backup.json"))
+    before = (root / "manifest.json").read_bytes()
+    assert main(["--root", str(root), "access", "create", "other"]) == 1
+    assert "Restore" in capsys.readouterr().err
+    assert main(["init", str(root)]) == 1
+    assert not owner.exists() and (root / "manifest.json").read_bytes() == before
 
 
 def test_named_access_targets_profile_and_uses_its_public_origin(library, capsys):
@@ -134,3 +138,38 @@ def test_hash_cache_is_private_and_lives_by_the_profile(library, tmp_path):
     assert "trips/norway/fjord.jpg" in read_json(cache)
     assert cache.stat().st_mode & 0o777 == 0o600
     assert not (root / ".lbx/hash-cache.json").exists()
+
+
+def test_only_manifests_and_photos_in_an_unnamed_master(tmp_path, monkeypatch):
+    root = tmp_path / "archive"
+    path = initialize(root)
+    manifest = read_json(root / "manifest.json")
+    assert path == tmp_path / "config/lbx/libraries" / manifest["site_id"] / "config.json"
+    assert not (tmp_path / "archive.owner.json").exists()
+    assert path.stat().st_mode & 0o777 == 0o600
+    assert path.parent.stat().st_mode & 0o777 == 0o700
+    owner = read_json(path)
+    assert len(owner["secret"]) == 64
+    assert "secret" not in manifest and "api_key" not in manifest
+    photo(root / "trips/IMG.jpg")
+    monkeypatch.chdir(root / "trips")
+    assert main(["access", "create", "friends"]) == 0
+    assert main(["doctor"]) == 0
+    assert set(root.iterdir()) == {root / "manifest.json", root / "trips"}
+    assert "friends" in read_json(path)["access"]
+    assert main(["--root", str(root), "serve", "--data", str(root / "data")]) == 1
+
+
+def test_named_serve_loads_its_profile_and_checks_the_mount(library, tmp_path, monkeypatch):
+    root, _, owner = library
+    assert main(["library", "add", "test-lib", "--root", str(root)]) == 0
+    servers = []
+    monkeypatch.setattr("flask.Flask.run", lambda app, **kwargs: servers.append(app))
+    args = ["test-lib", "serve", "--data", str(tmp_path / "server")]
+    assert main(args) == 0
+    client = servers[0].test_client()
+    assert client.get("/_/api/v1/status", headers={"Authorization": "Bearer " + owner["api_key"]}).status_code == 200
+    root.rename(tmp_path / "moved")
+    initialize(root)
+    assert main(args) == 1
+    assert len(servers) == 1

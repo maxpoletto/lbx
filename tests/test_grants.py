@@ -184,7 +184,6 @@ def test_shell_paths_use_the_spelling_from_inventory(batch, monkeypatch, capsys)
 
 def test_piped_paths_and_master_prefix_match_normalized_unicode(batch, monkeypatch):
     root, _ = batch
-    monkeypatch.setenv("LBX_CREDENTIALS", str(root.with_suffix(".owner.json")))
     root = root.rename(root.with_name("bös"))
     directory = root / "2026/Bergüner Stöcke"
     photo(directory / "photo.jpg")
@@ -283,7 +282,7 @@ def test_public_album_in_guided_grants(batch, monkeypatch):
 
 def test_removing_last_local_key_disables_even_under_a_private_parent(batch, capsys):
     root, access = batch
-    owner = root.with_suffix(".owner.json")
+    owner = profiles.config_path(profiles.identity_id(root))
     keys = owner.read_bytes()
     args = [*access, "remove", "inner", "Rigi", "private/family"]
     assert main(args) == 0

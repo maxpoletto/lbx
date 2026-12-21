@@ -43,7 +43,7 @@ def test_dev_selects_host_environment(tmp_path, platform, machine, xdg, override
         environment["XDG_CACHE_HOME"] = str(tmp_path / xdg)
     if override:
         environment["UV_PROJECT_ENVIRONMENT"] = str(tmp_path / override)
-    command = ["lbx", "serve", "--data", "./lbx-library", "--credentials", "./my photos.owner.json"]
+    command = ["lbx", "--root", "./my photos", "serve", "--data", "./lbx-library"]
     result = subprocess.run(
         ["sh", str(launcher.relative_to(tmp_path)), *command],
         cwd=tmp_path,

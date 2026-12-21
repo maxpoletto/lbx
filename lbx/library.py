@@ -12,7 +12,7 @@ from .captions import embedded_caption
 from .credentials import token_hash
 from .images import CACHE_FORMATS, DEFAULT_MAX_SIZE, MAX_SIZE_LIMIT
 from .progress import ProgressEvent
-from .util import LBXError, clean_path, digest, is_digest, read_json, valid_identity, write_json
+from .util import LBXError, clean_path, digest, is_digest, read_json, valid_identity, valid_site_id, write_json
 
 LANGUAGE = re.compile(r"[A-Za-z]{2,8}(?:-[A-Za-z0-9]{2,8})*")
 EXTENSIONS = {".jpg", ".jpeg", ".png", ".webp", ".tif", ".tiff"}
@@ -32,6 +32,7 @@ GRID_DEFAULTS = {
 }
 DEFAULT_ENABLED = False
 ROOT_FIELDS = {
+    "site_id",
     "default_enabled",
     "version",
     "name",
@@ -130,6 +131,8 @@ def validate_featured_tags(site):
 
 
 def validate_site(site):
+    if "site_id" in site and not valid_site_id(site["site_id"]):
+        raise LBXError("Invalid site_id in root manifest")
     if not isinstance(site.get("name"), str):
         raise LBXError("The root manifest requires a name")
     for key in ("author", "url"):
@@ -275,9 +278,9 @@ def effective_access(manifest, parent, site, *, album):
 def inventory(root, credentials, *, progress=None):
     """Validate the tree and collect included photos without reading their contents."""
     root = Path(root).resolve()
-    identity = read_json(root / ".lbx/identity.json")
-    if not valid_identity(identity):
-        raise LBXError("Invalid .lbx/identity.json; restore the original collection identity")
+    if not valid_identity(credentials):
+        raise LBXError("Invalid private library profile")
+    identity = {key: credentials[key] for key in ("site_id", "secret")}
     nodes, warnings = [], []
     errors, hints, albums = [], [], []
     site_manifest = {}
@@ -353,6 +356,8 @@ def inventory(root, credentials, *, progress=None):
         manifests[relative] = manifest
         if not relative:
             site_manifest = manifest
+            if manifest.get("site_id") != identity["site_id"]:
+                errors.append(f"{manifest_path}: site_id does not match the private profile")
         unknown_labels = set(manifest.get("access", [])) - keys.keys()
         if unknown_labels:
             errors.append(f"{manifest_path}: unknown access keys: {', '.join(sorted(unknown_labels))}")

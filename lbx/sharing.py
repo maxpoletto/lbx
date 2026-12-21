@@ -7,9 +7,10 @@ import time
 from datetime import datetime
 from urllib.parse import urlencode
 
+from . import profiles
 from .access import Access, expiry_text
 from .album import ask
-from .credentials import MAX_VIEWER_KEYS, credential_path, owner_command, permits, read_owner
+from .credentials import MAX_VIEWER_KEYS, owner_command, permits
 from .grants import SWITCHES, AccessEdit, apply_changes, input_paths, report_changes
 from .library import inventory
 from .picker import choose_albums
@@ -109,7 +110,7 @@ def edit_key(args, path, owner, access):
 
 
 def sync_hint(args):
-    command = owner_command("sync", args.root, args.credentials, args.library_name)
+    command = owner_command("sync", args.root, args.library_name)
     return f"Run {command} to publish."
 
 
@@ -117,8 +118,8 @@ def manage_access(args, report):
     if report is not None:
         access = Access(report["nodes"], report["keys"], report["revision"])
     else:
-        path = credential_path(args.root, args.credentials)
-        owner = read_owner(args.root, path)
+        owner = args.profile
+        path = profiles.config_path(owner["site_id"])
         keys = owner.get("access", {})
         if args.action is None:
             require_terminal()

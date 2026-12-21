@@ -6,6 +6,7 @@ import secrets
 import shutil
 from pathlib import Path
 
+from . import profiles
 from .cli import initialize
 from .db import Repository
 from .images import DEFAULT_MAX_SIZE, display_upload
@@ -17,9 +18,8 @@ from .util import read_json, write_json
 def prepare_demo(directory, *, server=None):
     directory = Path(directory).resolve()
     root = directory / "library"
-    credentials_path = directory / "owner.json"
     if not (root / "manifest.json").exists():
-        initialize(root, name="LBX demo", credentials=credentials_path)
+        credentials_path = initialize(root, name="LBX demo")
         credentials = read_json(credentials_path)
         credentials["access"]["family"] = {"token": secrets.token_urlsafe(32), "expires_at": None}
         write_json(credentials_path, credentials, private=True)
@@ -27,6 +27,7 @@ def prepare_demo(directory, *, server=None):
             root / "manifest.json",
             {
                 "version": "1",
+                "site_id": credentials["site_id"],
                 "name": "LBX demo",
                 "default_enabled": True,
                 "author": "",
@@ -124,7 +125,8 @@ def prepare_demo(directory, *, server=None):
                     "title_photo": "02-mountain-ridge.jpg" if path == "journeys/norway" else None,
                 },
             )
-    credentials = read_json(credentials_path)
+    credentials_path = profiles.config_path(profiles.identity_id(root))
+    credentials = profiles.for_root(root)
     if server is not None and credentials.get("server") != server:
         credentials["server"] = server
         write_json(credentials_path, credentials, private=True)

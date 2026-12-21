@@ -5,6 +5,7 @@ import sqlite3
 
 import pytest
 
+from lbx import profiles
 from lbx.cli import main
 from lbx.util import read_json, write_json
 from lbx.web import create_app
@@ -20,13 +21,15 @@ def test_demo_restart_keeps_keys_and_local_edits_and_uses_selected_port(tmp_path
     monkeypatch.setattr("flask.Flask.run", capture_server)
     assert main([*args, "--no-serve"]) == 0
     assert not servers
-    owner = read_json(tmp_path / "owner.json")
+    config = profiles.config_path(profiles.identity_id(tmp_path / "library"))
+    owner = read_json(config)
+    assert not (tmp_path / "owner.json").exists()
     assert owner["server"] == "http://127.0.0.1:8001"
     assert main([*args, "--host", "::1", "--port", "9001"]) == 0
     app, options = servers[0]
     assert options["port"] == 9001 and options["host"] == "::1"
     assert not options["debug"] and not options["use_reloader"]
-    assert read_json(tmp_path / "owner.json") == dict(owner, server="http://[::1]:9001")
+    assert read_json(config) == dict(owner, server="http://[::1]:9001")
     client = app.test_client()
     status = client.get("/_/api/v1/status", headers={"Authorization": "Bearer " + owner["api_key"]}).json
     assert status["revision"] == 1
@@ -38,7 +41,7 @@ def test_demo_restart_keeps_keys_and_local_edits_and_uses_selected_port(tmp_path
     manifest = tmp_path / "library/manifest.json"
     write_json(manifest, dict(read_json(manifest), name="My demo", upload_mode="display", max_size=160))
     assert main([*args, "--no-serve", "--host", "0.0.0.0"]) == 0
-    assert read_json(tmp_path / "owner.json") == owner
+    assert read_json(config) == owner
     assert b"My demo" in client.get("/").data
     repo = app.extensions["lbx"]
     assert repo.state()["revision"] == 2
@@ -58,10 +61,9 @@ def test_serve_requires_owner_credentials_before_creating_data(tmp_path, monkeyp
 def test_serve_and_backup_fresh_server(tmp_path, monkeypatch, capsys):
     monkeypatch.chdir(tmp_path)
     data = tmp_path / "server"
-    owner = tmp_path / "owner.json"
-    assert main(["init", str(tmp_path / "library"), "--credentials", str(owner)]) == 0
+    assert main(["init", str(tmp_path / "library")]) == 0
     monkeypatch.setattr("flask.Flask.run", lambda app, **options: None)
-    assert main(["serve", "--data", "./server", "--credentials", "./owner.json"]) == 0
+    assert main(["--root", "./library", "serve", "--data", "./server"]) == 0
     output = capsys.readouterr().out
     assert f"Server data directory: {data.resolve()}" in output
     assert (data / "lbx.sqlite3").is_file()

@@ -39,30 +39,25 @@ def test_guided_create_list_revoke(library, monkeypatch, capsys):
     assert "friends: revoked" in capsys.readouterr().out
 
 
-def test_explicit_access_commands_and_custom_credentials(library, tmp_path, monkeypatch, capsys):
+def test_access_and_album_share_one_private_profile(library, monkeypatch, capsys):
     root, owner, original = library
-    custom = tmp_path / "custom owner.json"
-    write_json(custom, original, private=True)
-    args = ["new", "--credentials", str(custom)]
+    args = ["new"]
     assert main(["--root", str(root), "access", "create", *args, "--expires", "-1"]) == 1
     assert main(["--root", str(root), "access", "create", *args]) == 0
-    key = read_json(custom)["access"]["new"]
+    key = read_json(owner)["access"]["new"]
     assert key["expires_at"] is None and key["token"] not in capsys.readouterr().out
     assert main(["--root", str(root), "access", "create", *args]) == 1
     assert main(["--root", str(root), "access", "revoke", *args, "--apply"]) == 0
-    assert read_json(custom)["access"]["new"]["expires_at"] == 0
-    assert guided(monkeypatch, ["--root", root, "access", "create", "--credentials", custom], "other", "", "y") == 0
-    assert "other" in read_json(custom)["access"]
-    assert read_json(owner) == original
-    assert f"lbx sync {root} --credentials '{custom}'" in capsys.readouterr().out
+    assert read_json(owner)["access"]["new"]["expires_at"] == 0
+    assert guided(monkeypatch, ["--root", root, "access", "create"], "other", "", "y") == 0
+    assert "other" in read_json(owner)["access"]
+    assert read_json(owner)["api_key"] == original["api_key"]
+    assert f"lbx sync {root}" in capsys.readouterr().out
     album = root / "new"
     album.mkdir()
-    assert (
-        guided(monkeypatch, ["album", album, "--credentials", custom], "", "", "", "", "", "private", "other", "", "y")
-        == 0
-    )
+    assert guided(monkeypatch, ["album", album], "", "", "", "", "", "private", "other", "", "y") == 0
     assert read_json(album / "manifest.json")["access"] == ["other"]
-    assert f"lbx sync {root} --credentials '{custom}'" in capsys.readouterr().out
+    assert f"lbx sync {root}" in capsys.readouterr().out
 
 
 def test_guided_access_cancels_without_overwriting_credentials(library, monkeypatch, capsys):

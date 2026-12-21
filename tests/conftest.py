@@ -18,7 +18,6 @@ def isolated_settings(monkeypatch, tmp_path):
     # Keep local deployment settings and credentials out of temporary libraries.
     for name in (
         "LBX_API_KEY",
-        "LBX_CREDENTIALS",
         "LBX_SERVER",
         "LBX_S3_BUCKET",
         "LBX_S3_MIN_SIZE",
