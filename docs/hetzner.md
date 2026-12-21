@@ -108,7 +108,8 @@ Changing the configuration alone leaves existing files behind.
 Create or edit `.env` in the server checkout. Run `chmod 600 .env` and
 keep it out of version control. The following uses Caddy.
 Replace the sample values. The LBX API key is the `api_key` from your
-**real** master’s [private profile](../README.md#name-a-library).
+**real** master’s [private profile](../README.md#name-a-library) in
+`.lbx/config.json`.
 The two S3 keys come from Hetzner.
 
 ```dotenv
@@ -156,7 +157,7 @@ Avoid sharing the output of plain `docker compose config`, which includes secret
 
 ## 4. Publish from the master
 
-Run these commands on the Mac. Check the registered URL first.
+Run these commands on the Mac. Check the master’s server URL first.
 `library set` changes the destination of future syncs.
 
 ```sh

@@ -23,8 +23,8 @@ backups before retiring the old storage.
    and [private profile](../README.md#name-a-library) on your own computer
    using `lbx init`.
 3. Copy `.env.example` to `.env` on the server. Set `LBX_DOMAIN` to your DNS name
-   and `LBX_API_KEY` to the `api_key` from your private `config.json`. Keep the
-   profile on the owner computer. The server only needs the API key.
+   and `LBX_API_KEY` to the `api_key` from the master's `.lbx/config.json`.
+   Keep the profile on the photo volume. The server only needs the API key.
    Keep `.env` private and outside version control.
 4. Run `docker compose up --build -d`.
 5. On the owner computer, run `lbx sync /path/to/photos --server https://your.domain`.
@@ -113,7 +113,7 @@ python3 -m venv /srv/lbx/venv
 ```
 
 Use the installed Gunicorn under your service manager. Keep the application,
-data directory and private profile separate. Back up before upgrades.
+data directory and master separate. Back up before upgrades.
 
 ## S3-compatible objects
 
@@ -182,10 +182,12 @@ command never contacts S3.
 
 ## Backups and recovery
 
-Back up the master tree, including the root manifest's `site_id`. Separately,
-back up `~/.config/lbx/libraries/<site_id>/config.json` on the owner computer.
-Together they can recreate the gallery with the same media URLs for identical
-uploads. New server sessions will require sharing links again.
+Back up the entire master, including `manifest.json` and the hidden
+`.lbx/config.json`. The profile includes owner and viewer keys. Protect
+this backup accordingly. Restoring the master alone lets you recreate
+the gallery with the same media URLs for identical uploads. Recreate
+any optional [local name](../README.md#name-a-library) on the new computer.
+New server sessions will require sharing links again.
 
 For a fast server backup, stop owner syncs, then:
 

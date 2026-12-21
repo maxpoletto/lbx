@@ -41,9 +41,9 @@ Run `./dev lbx help` (or `-h`) for commands grouped by task and
 Open **http://127.0.0.1:8001**. To test on another port, run
 `./dev lbx demo --port 9000`. Demo invitation links use the chosen port.
 The demo is bundled and works offline after
-installation. It creates `.demo/library`, `.demo/server` and a private
-[local profile](#name-a-library). Subsequent runs reuse them. Photo credits appear
-in the captions and [demo credits](lbx/demo_assets/README.md).
+installation. It creates `.demo/library` (including a private `.lbx`
+directory) and `.demo/server`. Subsequent runs reuse them. Photo credits
+appear in the captions and [demo credits](lbx/demo_assets/README.md).
 
 Explore the private demo collection with an invitation:
 
@@ -64,7 +64,8 @@ mkdir -p photos/trips/norway
 The root `manifest.json` gets a nonsecret `site_id`. If the manifest already
 exists, `init` validates it and adds that field, preserving your other
 settings. `--name` and `--author` apply when creating a new manifest.
-An initialized master keeps its identity.
+LBX also creates a hidden `.lbx` directory inside the master. **Include it
+in private backups.** It contains the keys that control your gallery.
 
 Copy JPEG, PNG, WebP, or TIFF photographs into `photos/trips/norway/`. That's
 enough to create an album titled `norway`. LBX uses an embedded caption or
@@ -89,10 +90,10 @@ still upload and stay hidden from viewers.
 
 ### Name a library
 
-Register a master once on the machine that holds your photos.
+Optionally give a master a short name on each computer where you use it.
 
 ```sh
-lbx library add my-photos --root /Volumes/Photos/exports --server https://photos.example.org
+lbx library add my-photos --root /Volumes/Photos/exports
 lbx library list
 lbx my-photos tree --summary
 lbx my-photos album 2026/hausstock
@@ -105,28 +106,44 @@ select a master with `lbx --root DIR tree`, use `lbx tree DIR`, or run
 `lbx tree` anywhere inside the master. Album paths after a library name
 or `--root` are relative to that master.
 
-Every library, named or unnamed, has one private profile. On Unix it lives
-under `~/.config/lbx/libraries/<site_id>/`, or under `$XDG_CONFIG_HOME`
-in place of `~/.config` when set.
+The master is self-contained. When you move a drive to a new computer,
+you can immediately use the library by path. Run `library add` to give
+it a local name. This leaves the keys and server unchanged.
 
-- **`config.json`** holds the identity secret, server URL, owner API key,
-  sharing keys and, for a named library, the local name and master path.
-  Keep this file private and back it up. LBX writes it with mode `0600`.
-- **`hash-cache.json`** is disposable. LBX rebuilds it from the photos.
-
-Only the ID belongs in the root manifest. Keep it unchanged. LBX uses it
-to match the master to the profile, including when checking a mounted
-drive. The server needs only the API key for owner authentication.
+- **`.lbx/config.json`** inside the master holds its identity secret, owner
+  API key, sharing keys and server URL. LBX creates the directory with mode
+  `0700` and writes the file with mode `0600`. Keep the file private.
+- **`.lbx/hash-cache.json`** is disposable. LBX rebuilds it from the photos.
+- **`~/.config/lbx/libraries/<site_id>/config.json`** contains only a local
+  name and master path. `$XDG_CONFIG_HOME` overrides `~/.config`. LBX checks
+  the public ID against the mounted master to catch a different drive at
+  the same path. Unnamed masters need no registration.
 
 After moving a named master, run `lbx library set my-photos --root NEW_DIR`.
-Change the registered origin with `lbx library set my-photos --server URL`.
-Use `lbx library rename my-photos trips` to change the local name.
-`lbx library forget trips` removes the name and path. Access by directory
-continues to use the same keys and server.
+Use `lbx library rename my-photos trips` or `lbx library forget trips` to
+change or remove a name, even with the drive unplugged. `library list`
+shows the server URL when the master is available.
 
-On another computer, restore the master and put its private `config.json` in
-`~/.config/lbx/libraries/<site_id>/` using the same ID. If the master
-path has changed, use `lbx library set my-photos --root NEW_DIR`.
+`lbx library set my-photos --server URL` changes the destination in the
+master, so it applies on every computer using that drive. The same applies
+when supplying `--server` to `library add`.
+
+### Move a home profile into the master
+
+If your keys are still in `~/.config/lbx`, plug in the drive on that
+computer and pause edits and syncs. Preview the move, then back up the
+listed private profile before using `--apply`.
+
+```sh
+./dev lbx library migrate /Volumes/Photos/exports
+./dev lbx library migrate /Volumes/Photos/exports --apply
+./dev lbx tree /Volumes/Photos/exports --summary
+```
+
+LBX verifies the profile on the drive before removing the home copy of the
+keys. It moves a readable cache and retains any local name and path. The
+move leaves manifests, photo URLs, invitations and the server unchanged.
+If interrupted, repeat the command. Conflicting files stop the move.
 
 ### Edit library settings or an album
 
@@ -464,8 +481,8 @@ Keep that server running, then sync in another terminal:
 ./dev lbx sync ./photos
 ```
 
-For unnamed libraries set the server URL with `--server`, `LBX_SERVER`, or
-the private profile's `server` field. Remote sync requires HTTPS. Loopback
+When using a master by path, set the server URL with `--server`, `LBX_SERVER`,
+or the private profile's `server` field. Remote sync requires HTTPS. Loopback
 HTTP works for development.
 
 Sync scans the **whole library**, uses a local stat/hash cache, uploads only
@@ -557,9 +574,9 @@ for variant sizes and processing details.
 
 Use `lbx --server photos.example.org tree` for the live published hierarchy,
 or add `--summary` for totals. `lbx --server photos.example.org status`
-shows the revision and last sync time. Both work without the master mounted.
-LBX matches a single registered origin or uses `LBX_API_KEY` if supplied.
-This is a full owner credential. Keep it private.
+shows the revision and last sync time. LBX reads the key from a single
+mounted and registered master matching that URL. With the drive unplugged,
+supply `LBX_API_KEY`. This is a full owner credential. Keep it private.
 
 The global `--server` selector is read-only. Edit the master locally and
 run `sync` to publish. `--data` points at local server storage and is
@@ -730,19 +747,22 @@ and existing sessions. Saved copies of photos remain with recipients.
 
 ## Durability and deployment
 
-Back up three things:
+Back up the **entire master**, including the hidden `.lbx/config.json`.
+If your backup tool skips dotfiles, explicitly include this file. The
+hash cache and local name mapping can be rebuilt. Anyone who can read
+the profile can use the gallery's owner API key and invitation tokens.
+Protect the drive and its backups, and exclude `.lbx` from copies for
+other people.
 
-1. The **master tree**, including the root manifest and its `site_id`.
-2. The **private profile** (`config.json`), including the secret that keeps
-   media IDs stable for identical uploaded bytes, the API key and viewer
-   tokens. Re-encoding a display JPEG can change its media ID. Keep the
-   profile out of version control.
-3. For a fast server restore, a consistent **SQLite snapshot and object store**:
-   `lbx backup --data ./data --output /backup/lbx.sqlite3`, then copy
-   `data/objects/`. Keep sync paused during this pair of operations.
+To check a restore on another computer, run `lbx tree RESTORED_DIR --summary`.
+Use `lbx library add my-photos --root RESTORED_DIR` to recreate the local
+name. No initialization is needed. A fresh server can be rebuilt by syncing
+this master. The identity secret keeps media URLs stable for identical
+uploaded bytes. Re-encoding a display JPEG can change its media ID.
 
-A fresh server can be rebuilt from the first two. Human paths stay stable if
-you retain their directories, and album aliases preserve paths after moves.
+For a faster server restore, also keep a consistent **SQLite snapshot and
+object store**. Pause sync, run `lbx backup --data ./data --output
+/backup/lbx.sqlite3`, then copy `data/objects/` before resuming sync.
 Sync keeps unreferenced objects until you explicitly clean up server storage.
 
 ### Audit server storage
@@ -784,7 +804,7 @@ the installed Gunicorn under a service manager.
 
 ```sh
 export LBX_DATA_DIR=/srv/lbx/data
-export LBX_API_KEY='the api_key from your private config.json'
+export LBX_API_KEY='the api_key from the master’s .lbx/config.json'
 /srv/lbx/venv/bin/gunicorn --bind 127.0.0.1:8001 --workers 1 --threads 4 --timeout 180 'lbx.web:create_app()'
 ```
 

@@ -4,6 +4,8 @@
   validation, publication and browsing.
 - [Named libraries](../README.md#name-a-library) explains registration,
   choosing a master and moving a library.
+- [Portable library setup](../README.md#move-a-home-profile-into-the-master)
+  covers moving a home profile to the photo volume.
 - [Access and invitations](../README.md#private-sharing) covers permission
   reports, interactive editing, pipelines and revocation.
 - [Design](design.md) describes manifests, identity, access checks, the

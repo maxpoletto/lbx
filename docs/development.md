@@ -52,8 +52,8 @@ tree at negotiation and commit, including inherited access rules. `db.py`
 owns the schema and transactions. `storage.py` handles portable object keys
 and `images.py` inspects and renders photographs. `web.py` serves pages and
 the owner API. `cli.py` dispatches owner commands and `profiles.py` matches
-the root manifest's `site_id` to a private configuration.
-`access.py` evaluates permissions on
+the root manifest's `site_id` to the private profile under `.lbx` and to
+optional local name mappings. `access.py` evaluates permissions on
 both inventories and published revisions. `sharing.py` handles the guided
 workflow and invitations. `grants.py` validates a complete batch before
 replacing each selected manifest. `picker.py` handles terminal selection.

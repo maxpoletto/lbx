@@ -16,14 +16,16 @@ use the runtime dependencies locked in `uv.lock`.
 
 ## Selecting a library
 
-The root manifest's nonsecret `site_id` selects a
-[private profile](../README.md#name-a-library) on the owner's computer.
-Every profile stores the identity secret, API key, viewer keys and server
-origin. Giving the library a local name also records its master path. LBX
-checks the ID at that path before using the master. Forgetting the name
-removes both the name and path while preserving the keys and server.
-The disposable `hash-cache.json` beside the profile holds local stat stamps,
-content hashes and embedded captions.
+Each master contains a [private profile](../README.md#name-a-library)
+in `.lbx/config.json`. The root manifest and profile must agree on the
+nonsecret `site_id`. The profile holds the identity secret, owner API key,
+viewer keys and server origin. The disposable `.lbx/hash-cache.json`
+holds local stat stamps, content hashes and embedded captions.
+
+A local name maps to a master path on one computer. The directory containing
+the mapping is named after the expected `site_id`. Named commands check it
+before using that path. A master selected by path works independently of
+local names, including after a restore on another computer.
 
 | CLI selection | Data source | Available operations |
 | --- | --- | --- |
@@ -31,17 +33,17 @@ content hashes and embedded captions.
 | `--server URL` | Authenticated owner API | Read `status`, `tree`, `access list` and `access show` |
 | `--data DIR` on the server | Local database and objects | Run `serve`, `tree`, `audit` and `backup` |
 
-A remote report uses a unique registered origin or an explicit
-`LBX_API_KEY`. It works without the photo volume mounted. Editing
-permissions requires the master. Only `sync` publishes those edits.
-The server can be rebuilt from the master and the private profile.
+A remote report uses `LBX_API_KEY` when supplied. Otherwise it requires
+one mounted, registered master matching the requested server origin.
+Editing permissions requires the master. Only `sync` publishes those edits.
+A backup of the master including `.lbx/config.json` can rebuild the server.
 
 ## Design decisions
 
 | Question | Implemented decision |
 | --- | --- |
 | Stable media IDs after restore or move | Truncated 144-bit HMAC-SHA256 of source SHA-256, using the identity secret from the private profile. Identity travels to the authenticated server, not to viewers. |
-| Precious server state | All content and sharing authorization can be rebuilt from the master tree plus the private profile. Sessions are expendable. No view statistics are collected. |
+| Precious server state | All content and sharing authorization can be rebuilt from the master tree including its private profile. Sessions are expendable. No view statistics are collected. |
 | Access tokens in manifests | `access` contains key names only. Raw tokens stay in the private profile. The server receives SHA-256 token hashes and expiry times. |
 | Private image URL behavior | Every image route checks current authorization. No unlisted bypass and no hash-addressed public endpoint. |
 | Arbitrarily nested privacy | Every private node on the path adds a required group. Each group requires one active key. Public descendants do not cancel private ancestors. |
@@ -63,10 +65,12 @@ The server can be rebuilt from the master and the private profile.
 
 ```
 ~/.config/lbx/libraries/<site_id>/
-  config.json                     # private profile, mode 0600
-  hash-cache.json                 # rebuildable
+  config.json                     # optional local name and master path
 
 photos/
+  .lbx/
+    config.json                   # private profile, mode 0600
+    hash-cache.json               # rebuildable
   manifest.json                   # required root settings and site_id
   trips/
     manifest.json                 # optional folder overrides
@@ -107,8 +111,8 @@ longest edge in pixels. In the default `"original"` upload mode, omission or
 folder fields too.
 `init` validates any existing root settings and adds a generated `site_id`
 (32 lowercase hexadecimal digits). This field only belongs at the root.
-Keep it unchanged. A missing profile requires restoring `config.json` from
-backup. LBX refuses to reinitialize a master that already has an identity.
+Keep it unchanged. A missing profile requires restoring `.lbx/config.json`
+from backup. LBX refuses to reinitialize a master that already has an identity.
 
 `featured_tags` is an ordered list of distinct tag names for the home page
 and Tags menu. Omit it for all visible tags in alphabetical order, or use
