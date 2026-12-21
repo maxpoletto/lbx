@@ -52,7 +52,7 @@ def test_visibility_counts_effective_settings_and_included_files(library, capsys
 
 def test_visibility_only_skips_photo_contents_and_cache(library, monkeypatch, capsys):
     root, _, _ = library
-    cache = profiles.cache_path(profiles.identity_id(root))
+    cache = profiles.cache_path(root)
     original = Path.open
 
     def checked_open(path, *args, **kwargs):

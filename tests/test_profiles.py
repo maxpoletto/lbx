@@ -1,3 +1,5 @@
+import shutil
+
 import pytest
 
 from conftest import connect_to_test_server, photo
@@ -9,15 +11,16 @@ def test_register_find_rename_move_and_forget(library, tmp_path, capsys, monkeyp
     root, owner, original = library
     assert main(["library", "add", "my-photos", "--root", str(root), "--server", "foo:8001"]) == 0
     config = tmp_path / "config/lbx/libraries" / original["site_id"] / "config.json"
-    assert read_json(config)["server"] == "https://foo:8001"
+    assert read_json(config) == {"name": "my-photos", "root": str(root)}
+    assert read_json(owner)["server"] == "https://foo:8001"
     assert config.parent.stat().st_mode & 0o777 == 0o700
     assert main(["library", "list"]) == 0
     out = capsys.readouterr().out
     assert "my-photos" in out and str(root) in out
     for secret in (original["api_key"], original["access"]["inner"]["token"]):
         assert secret not in out
-    assert config == owner
-    assert read_json(config)["access"] == original["access"]
+    assert owner == root / ".lbx/config.json"
+    assert read_json(owner)["access"] == original["access"]
     assert main(["my-photos", "tree"]) == 0
     assert main(["--root", str(root), "tree"]) == 0
     assert main(["library", "rename", "my-photos", "archive"]) == 0
@@ -32,8 +35,11 @@ def test_register_find_rename_move_and_forget(library, tmp_path, capsys, monkeyp
     assert main(["library", "set", "archive", "--root", str(moved)]) == 0
     monkeypatch.chdir(moved / "trips/norway")
     assert main(["tree"]) == 0
+    assert main(["library", "set", "archive", "--server", "photos.example.org"]) == 0
+    assert read_json(config) == {"name": "archive", "root": str(moved)}
     assert main(["library", "forget", "archive"]) == 0
-    assert read_json(owner) == dict(original, server="https://foo:8001")
+    assert not config.exists()
+    assert read_json(moved / ".lbx/config.json") == dict(original, server="https://photos.example.org")
     assert main(["tree", str(moved)]) == 0
     assert main(["archive", "tree"]) == 1
 
@@ -43,10 +49,11 @@ def test_named_init_and_album_paths(tmp_path, monkeypatch, capsys):
     assert main(["init", str(root), "--library", "photos", "--server", "https://photos.example"]) == 0
     identity = read_json(root / "manifest.json")
     directory = tmp_path / "config/lbx/libraries" / identity["site_id"]
-    owner = directory / "config.json"
+    assert read_json(directory / "config.json") == {"name": "photos", "root": str(root)}
+    owner = root / ".lbx/config.json"
     assert read_json(owner)["site_id"] == identity["site_id"]
     assert "secret" not in identity and "api_key" not in identity
-    assert not (root / ".lbx").exists()
+    assert "name" not in read_json(owner) and "root" not in read_json(owner)
     assert owner.stat().st_mode & 0o777 == 0o600
     assert not (tmp_path / "master.owner.json").exists()
     photo(root / "trip/1.jpg")
@@ -134,17 +141,17 @@ def test_hash_cache_is_private_and_lives_by_the_profile(library, tmp_path):
 
     root, _, owner = library
     scan(root, owner)
-    cache = tmp_path / "config/lbx/libraries" / owner["site_id"] / "hash-cache.json"
+    cache = root / ".lbx/hash-cache.json"
     assert "trips/norway/fjord.jpg" in read_json(cache)
     assert cache.stat().st_mode & 0o777 == 0o600
-    assert not (root / ".lbx/hash-cache.json").exists()
+    assert not (tmp_path / "config/lbx").exists()
 
 
-def test_only_manifests_and_photos_in_an_unnamed_master(tmp_path, monkeypatch):
+def test_unnamed_master_is_self_contained(tmp_path, monkeypatch):
     root = tmp_path / "archive"
     path = initialize(root)
     manifest = read_json(root / "manifest.json")
-    assert path == tmp_path / "config/lbx/libraries" / manifest["site_id"] / "config.json"
+    assert path == root / ".lbx/config.json"
     assert not (tmp_path / "archive.owner.json").exists()
     assert path.stat().st_mode & 0o777 == 0o600
     assert path.parent.stat().st_mode & 0o777 == 0o700
@@ -155,7 +162,8 @@ def test_only_manifests_and_photos_in_an_unnamed_master(tmp_path, monkeypatch):
     monkeypatch.chdir(root / "trips")
     assert main(["access", "create", "friends"]) == 0
     assert main(["doctor"]) == 0
-    assert set(root.iterdir()) == {root / "manifest.json", root / "trips"}
+    assert set(root.iterdir()) == {root / "manifest.json", root / "trips", root / ".lbx"}
+    assert not (tmp_path / "config/lbx").exists()
     assert "friends" in read_json(path)["access"]
     assert main(["--root", str(root), "serve", "--data", str(root / "data")]) == 1
 
@@ -173,3 +181,55 @@ def test_named_serve_loads_its_profile_and_checks_the_mount(library, tmp_path, m
     initialize(root)
     assert main(args) == 1
     assert len(servers) == 1
+
+
+def test_restore_on_a_fresh_computer_preserves_invitations_and_sync(library, deployed, tmp_path, monkeypatch, capsys):
+    root, owner, original = library
+    app, _, _ = deployed
+    calls = connect_to_test_server(monkeypatch, app)
+    assert main(["library", "add", "photos", "--root", str(root), "--server", "photos.example"]) == 0
+    invite = ["access", "share", "private/family", "--key", "outer", "--key", "inner"]
+    capsys.readouterr()
+    assert main(["photos", *invite]) == 0
+    link = capsys.readouterr().out
+    assert link.startswith("https://photos.example/private/family?")
+    backup = tmp_path / "restored"
+    shutil.copytree(root, backup, ignore=shutil.ignore_patterns("hash-cache.json"))
+    fresh = tmp_path / "new-host"
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(fresh))
+    assert main(["--root", str(backup), *invite]) == 0
+    assert capsys.readouterr().out == link
+    assert main(["sync", str(backup)]) == 0
+    assert calls == ["sync/negotiate"]
+    assert not fresh.exists()
+    assert main(["library", "add", "vacation", "--root", str(backup)]) == 0
+    assert main(["vacation", "access", "create", "local"]) == 0
+    assert "local" in read_json(backup / ".lbx/config.json")["access"]
+    assert read_json(owner)["access"] == original["access"]
+
+
+def test_manage_names_while_drive_is_unplugged(library, capsys):
+    root, owner, _ = library
+    assert main(["library", "add", "mine", "--root", str(root)]) == 0
+    before = owner.read_bytes()
+    moved = root.rename(root.with_name("away"))
+    assert main(["library", "rename", "mine", "photos"]) == 0
+    assert main(["library", "list"]) == 0
+    output = capsys.readouterr().out
+    assert str(root) in output and "photos" in output
+    assert main(["photos", "access", "create", "family"]) == 1
+    assert main(["library", "set", "photos", "--server", "gallery.example"]) == 1
+    assert main(["library", "forget", "photos"]) == 0
+    assert not root.exists()
+    assert (moved / ".lbx/config.json").read_bytes() == before
+
+
+@pytest.mark.parametrize("entry", [".lbx", ".lbx/config.json"])
+def test_profile_paths_reject_symlinks(library, entry, tmp_path):
+    root, owner, _ = library
+    before = owner.read_bytes()
+    target = root / entry
+    outside = target.rename(tmp_path / "elsewhere")
+    target.symlink_to(outside)
+    assert main(["--root", str(root), "access", "create", "family"]) == 1
+    assert owner.read_bytes() == before and target.is_symlink()

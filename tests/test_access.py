@@ -34,7 +34,7 @@ def test_explain_key_and_album_access(library, capsys):
     assert capsys.readouterr().out == ""
     assert main([*show, "private/family"]) == 0
     assert "expired" in capsys.readouterr().out
-    assert not any(profiles.directory().glob("*/hash-cache.json"))
+    assert not profiles.cache_path(root).exists()
 
 
 def test_effective_access_and_ambiguous_names(library, capsys):

@@ -16,4 +16,4 @@ data/
 *.sqlite3*
 .env
 node_modules/
-.lbx/hash-cache.json
+.lbx/

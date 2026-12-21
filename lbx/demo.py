@@ -125,7 +125,7 @@ def prepare_demo(directory, *, server=None):
                     "title_photo": "02-mountain-ridge.jpg" if path == "journeys/norway" else None,
                 },
             )
-    credentials_path = profiles.config_path(profiles.identity_id(root))
+    credentials_path = profiles.config_path(root)
     credentials = profiles.for_root(root)
     if server is not None and credentials.get("server") != server:
         credentials["server"] = server

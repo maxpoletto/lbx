@@ -53,9 +53,10 @@ def initialize(root, *, name="My photographs", author="", library=None, server=N
         server=server or f"http://127.0.0.1:{DEFAULT_PORT}",
         access={},
     )
+    path = profiles.install(root, manifest, profile)
     if library:
-        profile.update(name=library, root=str(root))
-    return profiles.install(root, manifest, profile)
+        profiles.register(profile["site_id"], library, root)
+    return path
 
 
 class NoRedirects(HTTPRedirectHandler):
@@ -117,12 +118,12 @@ def remote_report(args, endpoint="catalog"):
     token = os.getenv("LBX_API_KEY")
     expected = None
     if not token:
-        matches = [profile for profile in profiles.profiles() if profile["server"] == origin]
+        matches = [profile for _, profile in profiles.mounted_libraries() if profile and profile["server"] == origin]
         if len(matches) != 1:
-            raise LBXError("Register a unique server with lbx library or supply LBX_API_KEY")
+            raise LBXError("Mount one registered library for this server or supply LBX_API_KEY")
         profile = matches[0]
         expected = profile["site_id"]
-        token = profiles.load(expected)["api_key"]
+        token = profile["api_key"]
     report = Client(origin, token).request("GET", endpoint)
     if expected and report.get("site_id") != expected and report.get("revision"):
         raise LBXError("Published library identity differs from the registration")
@@ -444,7 +445,7 @@ the master. Use lbx library add to register an existing library.""",
         )
         cmd.add_argument("name")
         cmd.add_argument("--root", type=Path, required=operation == "add")
-        cmd.add_argument("--server", help="Gallery origin (HTTPS by default)")
+        cmd.add_argument("--server", help="Set the server URL in the master’s .lbx/config.json")
     rename = operations.add_parser("rename", help="Change a local name")
     rename.add_argument("name")
     rename.add_argument("new_name")
@@ -703,6 +704,7 @@ def main(argv=None):
 
             print(
                 f"Library initialized: {args.root}\nPrivate profile: {path}\n"
+                "Include the hidden .lbx directory in private backups.\n"
                 f"Check the layout with {hint('doctor')}\n"
                 f"Albums start disabled by default. Choose albums with {hint('access')} enable\n"
                 "For a local server, choose a data directory outside the photo tree.\n"
@@ -768,7 +770,7 @@ def main(argv=None):
         elif args.command == "backup":
             Repository(args.data, storage_from_environment(args.data)).backup(args.output)
             print(
-                f"Consistent metadata backup: {args.output}\nAlso back up the object store, master and private library profile."
+                f"Consistent metadata backup: {args.output}\nAlso back up the object store and the master, including .lbx/config.json."
             )
     except (EOFError, KeyboardInterrupt):
         if args.command != "access":

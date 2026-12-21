@@ -276,7 +276,7 @@ def test_cli_handles_unexpected_server_responses(library, monkeypatch, capsys, s
 def test_invalid_tree_reports_all_problems_without_server_calls(library, deployed, monkeypatch, capsys, arguments):
     root, _, _ = library
     app, repo, _ = deployed
-    cache = profiles.cache_path(profiles.identity_id(root))
+    cache = profiles.cache_path(root)
     before = cache.read_bytes()
     for name in ("mixed-one", "mixed-two"):
         photo(root / name / "loose.jpg")

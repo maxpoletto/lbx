@@ -92,7 +92,7 @@ def test_guided_photo_link_unlocks_nested_levels_without_editing(library, deploy
     root, owner, original = library
     app, _, _ = deployed
     before = owner.read_bytes()
-    cache = profiles.cache_path(profiles.identity_id(root))
+    cache = profiles.cache_path(root)
     cached = cache.read_bytes()
     assert (
         guided(
@@ -145,7 +145,7 @@ def test_guided_public_link_handles_spaces_and_skips_hashing(library, monkeypatc
     assert "No such folder" in output and "Enter an HTTP" in output
     assert output.endswith("https://example.org/trips/lac%20%C3%A9t%C3%A9/01%20%231.jpg\n")
     assert "?key=" not in output
-    assert not any(profiles.directory().glob("*/hash-cache.json"))
+    assert not profiles.cache_path(root).exists()
 
 
 def test_guided_folder_requires_visible_album_and_suggests_only_active_keys(library, monkeypatch, capsys):

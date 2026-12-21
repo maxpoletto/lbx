@@ -119,7 +119,7 @@ def manage_access(args, report):
         access = Access(report["nodes"], report["keys"], report["revision"])
     else:
         owner = args.profile
-        path = profiles.config_path(owner["site_id"])
+        path = profiles.config_path(args.root)
         keys = owner.get("access", {})
         if args.action is None:
             require_terminal()

@@ -21,7 +21,7 @@ def test_demo_restart_keeps_keys_and_local_edits_and_uses_selected_port(tmp_path
     monkeypatch.setattr("flask.Flask.run", capture_server)
     assert main([*args, "--no-serve"]) == 0
     assert not servers
-    config = profiles.config_path(profiles.identity_id(tmp_path / "library"))
+    config = profiles.config_path(tmp_path / "library")
     owner = read_json(config)
     assert not (tmp_path / "owner.json").exists()
     assert owner["server"] == "http://127.0.0.1:8001"

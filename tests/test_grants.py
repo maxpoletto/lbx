@@ -36,7 +36,7 @@ def test_preview_apply_and_remove_multiple_albums(batch, capsys):
     assert main([*access, "remove", "outer", "Rigi", "Winter hike", "--apply"]) == 0
     assert rigi.read_bytes() == old
     assert read_json(root / "Winter hike/manifest.json")["access"] == ["inner"]
-    assert not any(profiles.directory().glob("*/hash-cache.json"))
+    assert not profiles.cache_path(root).exists()
 
 
 @pytest.mark.parametrize(
@@ -282,7 +282,7 @@ def test_public_album_in_guided_grants(batch, monkeypatch):
 
 def test_removing_last_local_key_disables_even_under_a_private_parent(batch, capsys):
     root, access = batch
-    owner = profiles.config_path(profiles.identity_id(root))
+    owner = profiles.config_path(root)
     keys = owner.read_bytes()
     args = [*access, "remove", "inner", "Rigi", "private/family"]
     assert main(args) == 0

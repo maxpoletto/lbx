@@ -232,7 +232,7 @@ class Inventory:
 
     @property
     def cache_path(self):
-        return profiles.cache_path(self.identity["site_id"])
+        return profiles.cache_path(self.root)
 
     def cached_photos(self):
         """Return reusable entries only. The cache is disposable and may predate captions."""
@@ -582,6 +582,7 @@ def scan_inventory(tree, credentials, *, rehash=False, cache=True, progress=None
         ],
     }
     if cache:
-        profiles.prepare_directory(tree.identity["site_id"], tree.root)
+        # The photo volume may have been unplugged or swapped during hashing.
+        profiles.for_root(tree.root, tree.identity["site_id"])
         write_json(tree.cache_path, new_cache, private=True)
     return snapshot, files, warnings

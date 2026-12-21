@@ -203,7 +203,7 @@ def test_preflight_collects_errors_and_warnings_before_hashing(library, monkeypa
     write_json(root / "2004/Notes/manifest.json", {"media": {"missing.jpg": {"caption": "Absent"}}})
     write_json(root / "2005/Cover/manifest.json", {"title_photo": "missing.jpg"})
     (root / "notes.txt").write_text("Non-media file", encoding="utf-8")
-    cache = profiles.cache_path(profiles.identity_id(root))
+    cache = profiles.cache_path(root)
     cache.write_text('{"previous":"untouched"}\n', encoding="utf-8")
     before = cache.read_bytes()
 
@@ -252,7 +252,7 @@ def test_scan_collects_media_read_errors(library, monkeypatch):
     assert len(result.value.errors) == 2
     assert str(root / "trips/norway/fjord.jpg") in str(result.value)
     assert str(root / "private/family/secret.jpg") in str(result.value)
-    assert not any(profiles.directory().glob("*/hash-cache.json"))
+    assert not profiles.cache_path(root).exists()
 
 
 def test_duplicate_alias_rejected(library):

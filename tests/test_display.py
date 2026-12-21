@@ -148,7 +148,7 @@ def test_client_display_sync_and_retry(library, tmp_path, monkeypatch, capsys):
     assert main([*sync, "--dry-run"]) == 0
     preview = capsys.readouterr().out
     assert "Display JPEGs to upload" in preview and uploads == []
-    assert not any(profiles.directory().glob("*/hash-cache.json"))
+    assert not profiles.cache_path(root).exists()
     assert repo.state()["revision"] == 0
     assert main(sync) == 0
     assert len(uploads) == 3

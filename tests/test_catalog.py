@@ -52,12 +52,15 @@ def test_named_server_reads_one_published_revision(library, deployed, monkeypatc
     connect_to_test_server(monkeypatch, app)
     assert main(["library", "add", "mine", "--root", str(root), "--server", "photos.example"]) == 0
     write_json(root / "trips/manifest.json", {"enabled": False})
-    root.rename(root.with_name("unmounted"))
     assert main(["--server", "https://photos.example:443/", "tree", "--summary"]) == 0
     remote = capsys.readouterr().out
     assert main(["tree", "--data", str(repo.data_dir), "--summary"]) == 0
     assert remote == capsys.readouterr().out
     assert main(["--server", "photos.example.evil", "tree"]) == 1
+    root.rename(root.with_name("unmounted"))
+    assert main(["--server", "photos.example", "tree"]) == 1
+    assert "LBX_API_KEY" in capsys.readouterr().err
+    assert not root.exists()
 
 
 @pytest.mark.parametrize("command", [["sync"], ["album"], ["init", "/invalid"], ["tree", "--data", "."]])

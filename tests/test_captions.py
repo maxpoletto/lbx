@@ -91,7 +91,7 @@ def test_existing_library_picks_up_captions_without_rehash_or_reupload(library, 
     for h in repo.plan(snapshot)["missing"]:
         repo.upload(h, io.BytesIO(files[h].read_bytes()), files[h].stat().st_size)
     repo.commit(snapshot, 1)
-    cache = profiles.cache_path(profiles.identity_id(root))
+    cache = profiles.cache_path(root)
     entries = read_json(cache)
     for entry in entries.values():
         entry.pop("embedded_caption", None)
