@@ -4,8 +4,6 @@
   validation, publication and browsing.
 - [Named libraries](../README.md#name-a-library) explains registration,
   choosing a master and moving a library.
-- [Library migration](../README.md#migrate-an-existing-library) covers
-  previewing and importing existing libraries into private profiles.
 - [Access and invitations](../README.md#private-sharing) covers permission
   reports, interactive editing, pipelines and revocation.
 - [Design](design.md) describes manifests, identity, access checks, the

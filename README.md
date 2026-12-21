@@ -64,8 +64,7 @@ mkdir -p photos/trips/norway
 The root `manifest.json` gets a nonsecret `site_id`. If the manifest already
 exists, `init` validates it and adds that field, preserving your other
 settings. `--name` and `--author` apply when creating a new manifest.
-An initialized master keeps its identity. Use [migration](#migrate-an-existing-library)
-if your master contains a `.lbx` directory.
+An initialized master keeps its identity.
 
 Copy JPEG, PNG, WebP, or TIFF photographs into `photos/trips/norway/`. That's
 enough to create an album titled `norway`. LBX uses an embedded caption or
@@ -124,28 +123,6 @@ Change the registered origin with `lbx library set my-photos --server URL`.
 Use `lbx library rename my-photos trips` to change the local name.
 `lbx library forget trips` removes the name and path. Access by directory
 continues to use the same keys and server.
-
-### Migrate an existing library
-
-If the master has `.lbx/identity.json`, run the migration on the computer
-where you manage it. Pause edits and syncs, preview the file list, and back
-up the root manifest and listed files before applying.
-
-```sh
-./dev lbx library migrate /Volumes/Photos/exports
-./dev lbx library migrate /Volumes/Photos/exports --apply
-./dev lbx tree /Volumes/Photos/exports --summary
-```
-
-Migration runs locally. It combines the existing identity, owner credentials
-and optional registration, preserving media URLs, keys and the registered
-server. It adds `site_id` to the root manifest and moves a usable hash cache.
-After verification, LBX removes the old identity and standard owner file
-(`exports.owner.json` or the registered `owner.json`) and removes the empty
-`.lbx` directory. Unrelated files stay in place. For a moved or custom owner
-file, pass `--credentials FILE` to both migration commands. Custom files stay
-in place. The demo can be imported with `lbx library migrate .demo/library
---credentials .demo/owner.json`.
 
 On another computer, restore the master and put its private `config.json` in
 `~/.config/lbx/libraries/<site_id>/` using the same ID. If the master

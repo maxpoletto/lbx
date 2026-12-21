@@ -31,11 +31,11 @@ def prepare_directory(site_id, root):
     return folder
 
 
-def install(root, manifest, profile, *, previous=None):
+def install(root, manifest, profile):
     """Write the private profile before giving the master its public ID."""
     site_id = profile["site_id"]
     path = config_path(site_id)
-    if path.exists() and (previous is None or read_json(path) != previous):
+    if path.exists():
         raise LBXError(f"Cannot overwrite private profile: {path}")
     target = root / "manifest.json"
     mode = target.stat().st_mode & 0o777 if target.exists() else 0o644
@@ -46,10 +46,7 @@ def install(root, manifest, profile, *, previous=None):
     except (OSError, KeyboardInterrupt):
         if manifest_id(root) == site_id:
             raise
-        if previous is None:
-            path.unlink(missing_ok=True)
-        else:
-            write_json(path, previous, private=True)
+        path.unlink(missing_ok=True)
         raise
     return path
 
@@ -71,8 +68,6 @@ def manifest_id(root):
 def identity_id(root):
     site_id = manifest_id(root)
     if not site_id:
-        if (root / ".lbx/identity.json").is_file():
-            raise LBXError(f"Run lbx library migrate on {root} to import this library")
         raise LBXError(f"No site_id in {root / 'manifest.json'}. Check the mount or run lbx init for a new library")
     return site_id
 
@@ -119,8 +114,6 @@ def named(name):
     if len(matches) != 1:
         raise LBXError(f"Expected one library named {name!r}. Run lbx library list.")
     profile = matches[0]
-    if "credentials" in profile:
-        raise LBXError(f"Run lbx library migrate on {profile['root']} to import this library")
     return load(profile["site_id"])
 
 
@@ -133,10 +126,6 @@ def check_name(name, commands):
 
 def manage(args):
     action = args.operation
-    if action == "migrate":
-        from .migration import migrate
-
-        return migrate(args.root, credentials=args.credentials, apply=args.apply)
     if action == "list":
         for item in sorted(profiles(), key=lambda item: item["name"]):
             print(item["name"], item["root"], item["server"], sep="  ")
@@ -169,7 +158,7 @@ def manage(args):
 
 def discover(start):
     for folder in (start, *start.parents):
-        if manifest_id(folder) or (folder / ".lbx/identity.json").is_file():
+        if manifest_id(folder) or (folder / ".lbx").is_dir():
             return folder
     raise LBXError("Select a library by name or --root DIR, or run inside a master library")
 

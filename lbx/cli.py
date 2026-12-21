@@ -28,8 +28,8 @@ def initialize(root, *, name="My photographs", author="", library=None, server=N
     manifest_path = root / "manifest.json"
     if profiles.manifest_id(root):
         raise LBXError(f"Already initialized: {root}. Restore the private profile from backup if missing")
-    if (root / ".lbx/identity.json").exists():
-        raise LBXError(f"Already initialized: {root}. Run lbx library migrate to import this library")
+    if (root / ".lbx").exists():
+        raise LBXError(f"Already initialized: {root}. Check the existing .lbx directory")
     if manifest_path.exists():
         manifest = read_json(manifest_path)
         try:
@@ -346,7 +346,7 @@ def serve(args):
         raise LBXError("Use an owner API key of at least 32 characters")
     data_dir = args.data.resolve()
     for parent in (data_dir, *data_dir.parents):
-        if profiles.manifest_id(parent) or (parent / ".lbx/identity.json").is_file():
+        if profiles.manifest_id(parent) or (parent / ".lbx").is_dir():
             raise LBXError(
                 f"--data points inside the master photo library: {parent}\n"
                 "It stores the server database and uploaded copies; it does not select photos to serve.\n"
@@ -435,7 +435,7 @@ the master. Use lbx library add to register an existing library.""",
     init.add_argument("--name", default="My photographs")
     init.add_argument("--author", default="")
 
-    library = setup("library", "Name, migrate or update local libraries")
+    library = setup("library", "Name or update local libraries")
     operations = library.add_subparsers(dest="operation", required=True)
     operations.add_parser("list", help="Show names, master paths and servers")
     for operation in ("add", "set"):
@@ -445,15 +445,6 @@ the master. Use lbx library add to register an existing library.""",
         cmd.add_argument("name")
         cmd.add_argument("--root", type=Path, required=operation == "add")
         cmd.add_argument("--server", help="Gallery origin (HTTPS by default)")
-    migrate = operations.add_parser(
-        "migrate",
-        help="Import a master with a .lbx identity into a private profile",
-        description="Preview the local import of the identity, sharing keys and server. "
-        "With --apply, verify the profile before removing the original LBX files. Custom owner files are retained.",
-    )
-    migrate.add_argument("root", type=Path, help="Existing master directory")
-    migrate.add_argument("--credentials", type=Path, help="Path to a moved or custom owner file")
-    migrate.add_argument("--apply", action="store_true", help="Write the profile and retire the listed files")
     rename = operations.add_parser("rename", help="Change a local name")
     rename.add_argument("name")
     rename.add_argument("new_name")
