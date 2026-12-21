@@ -116,6 +116,12 @@ data directory and owner credentials separate. Back up before upgrades.
 
 ## S3-compatible objects
 
+For Hetzner, follow the [bucket setup and upload test](hetzner.md).
+The base Compose files use filesystem storage. Add the
+[Hetzner overlay](../compose.hetzner.yaml) to pass S3 settings to LBX.
+For another provider, supply the environment variables below to the
+`lbx` service through your own Compose override or service manager.
+
 The Docker image and bundles built with `--s3` include the S3 dependency. Set `LBX_S3_BUCKET` and
 provide AWS SDK credentials (for example `AWS_ACCESS_KEY_ID`,
 `AWS_SECRET_ACCESS_KEY`, and `AWS_DEFAULT_REGION`) in the application environment.

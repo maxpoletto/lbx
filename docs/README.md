@@ -10,5 +10,7 @@
   publication protocol, image processing and operating limits.
 - [Deployment](deployment.md) covers Caddy, Apache, nginx, offline
   installation, persistent storage, backups and recovery.
+- [Hetzner Object Storage](hetzner.md) covers bucket setup, a local upload
+  test and the optional Compose configuration.
 - [Development](development.md) covers host-specific Python environments,
   package layout, release builds, browser tests and HTTPS checks.

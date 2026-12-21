@@ -789,6 +789,8 @@ S3-compatible storage is supported through `.[s3]` and `LBX_S3_BUCKET`, optional
 environment variables. Keep the bucket private: images are served through LBX.
 SQLite remains on local disk. Relative object keys are identical across both
 backends, so migrating requires copying objects, not rewriting the database.
+The [Hetzner setup guide](docs/hetzner.md) includes a one-photo test from
+your Mac and a Docker Compose configuration for the server.
 
 ## Limits and verification
 
