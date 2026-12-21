@@ -128,7 +128,8 @@ provide AWS SDK credentials (for example `AWS_ACCESS_KEY_ID`,
 For another provider set `LBX_S3_ENDPOINT` to its HTTPS endpoint and optionally
 `LBX_S3_PREFIX` (default `lbx`). Keep the bucket private. LBX needs object
 read/write/head permission within that prefix; it does not need public bucket
-access or object deletion for this prototype. SQLite still uses the local volume.
+access or object deletion for this prototype. For fast syncs, also allow
+listing the `sources/` prefix. SQLite still uses the local volume.
 
 To migrate existing filesystem objects, pause sync, copy the **contents** of
 `/data/objects/` to the chosen S3 prefix, then switch the environment and restart.

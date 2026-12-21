@@ -162,7 +162,8 @@ class Repository:
             copies = {h: h for h in masters}
         local = {(m["album"], m["filename"]): m["source_hash"] for m in snapshot["media"]}
         known = dict(db.execute("SELECT hash, byte_size FROM sources"))
-        absent = {h for h in set(local.values()) if h not in known or not self.storage.exists(source_key(h))}
+        needed = set(local.values())
+        absent = (needed - known.keys()) | self.storage.missing_sources(needed & known.keys())
         missing = sorted(h for h in masters if copies.get(h) in absent)
         # Pruning removes references only. A lost object with a surviving row
         # will be replaced, so don't count it in both retained and new bytes.

@@ -54,6 +54,17 @@ def s3(monkeypatch):
             if (Bucket, Key) not in objects:
                 raise ClientError({"Error": {"Code": "404"}}, "HeadObject")
 
+        def get_paginator(self, operation):
+            assert operation == "list_objects_v2"
+            return self
+
+        def paginate(self, *, Bucket, Prefix):
+            assert Prefix == "archive/sources/"
+            keys = [key for bucket, key in objects if bucket == Bucket and key.startswith(Prefix)]
+            for i in range(0, len(keys), 50):
+                calls.append("LIST")
+                yield {"Contents": [{"Key": key} for key in keys[i : i + 50]]}
+
         def get_object(self, *, Bucket, Key):
             calls.append("GET")
             if (Bucket, Key) not in objects:
@@ -108,3 +119,46 @@ def test_storage_access_errors_do_not_trigger_regeneration(s3, monkeypatch):
     with pytest.raises(ClientError, match="AccessDenied"):
         variant(storage, "abc", size="small", fmt="jpeg", cap=50)
     assert not calls
+
+
+def test_plan_lists_large_source_sets_by_prefix_and_detects_lost_objects(s3, library, tmp_path):
+    from conftest import photo
+    from lbx.db import Repository
+    from lbx.library import scan
+
+    root, _, owner = library
+    for index in range(120):
+        photo(root / "album" / f"{index}.jpg", (index % 12 * 20, index // 12 * 20, 40))
+    storage, objects, calls = s3
+    repo = Repository(tmp_path / "data", storage)
+    snapshot, files, _ = scan(root, owner)
+    assert set(repo.plan(snapshot)["missing"]) == files.keys()
+    assert not calls
+    for sha, path in files.items():
+        with path.open("rb") as stream:
+            repo.upload(sha, stream, path.stat().st_size)
+    calls.clear()
+    repo.commit(snapshot, 0)
+    assert calls == ["LIST"] * 3
+    sha = next(iter(files))
+    key = storage._key(source_key(sha))
+    objects["private-bucket", key + "-other"] = objects.pop(("private-bucket", key))
+    assert repo.plan(snapshot)["missing"] == [sha]
+    assert calls == ["LIST"] * 6
+
+
+def test_s3_small_plans_and_restricted_buckets_use_head(s3, monkeypatch):
+    from botocore.exceptions import ClientError
+
+    storage, _, calls = s3
+
+    def denied(**kwargs):
+        raise ClientError({"Error": {"Code": "AccessDenied"}}, "ListObjectsV2")
+
+    monkeypatch.setattr(storage.client, "paginate", denied)
+    hashes = {f"{i:064x}" for i in range(100)}
+    assert storage.missing_sources(hashes) == hashes
+    assert calls == ["HEAD"] * len(hashes)
+    calls.clear()
+    assert storage.missing_sources({"abc"}) == {"abc"}
+    assert calls == ["HEAD"]

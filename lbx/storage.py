@@ -5,10 +5,16 @@ import os
 import shutil
 from pathlib import Path
 
+from .images import source_key
 from .util import atomic_writer
 
 
-class FilesystemStorage:
+class Storage:
+    def missing_sources(self, hashes):
+        return {sha for sha in hashes if not self.exists(source_key(sha))}
+
+
+class FilesystemStorage(Storage):
     def __init__(self, root):
         self.root = Path(root)
         self.root.mkdir(parents=True, exist_ok=True)
@@ -31,7 +37,7 @@ class FilesystemStorage:
             shutil.copyfileobj(stream, out, length=1024 * 1024)
 
 
-class S3Storage:
+class S3Storage(Storage):
     MISSING_CODES = ("404", "NoSuchKey", "NotFound")
 
     def __init__(self, bucket, *, prefix="lbx", endpoint=None, region=None):
@@ -43,6 +49,27 @@ class S3Storage:
 
     def _key(self, key):
         return f"{self.prefix}/{key}" if self.prefix else key
+
+    def missing_sources(self, hashes):
+        from botocore.exceptions import ClientError
+
+        # A single HEAD is cheaper for a small gallery in a large prefix.
+        if len(hashes) < 64:
+            return super().missing_sources(hashes)
+        missing = {self._key(source_key(sha)): sha for sha in hashes}
+        pages = self.client.get_paginator("list_objects_v2")
+        try:
+            for page in pages.paginate(Bucket=self.bucket, Prefix=self._key("sources/")):
+                for obj in page.get("Contents", ()):
+                    missing.pop(obj["Key"], None)
+                if not missing:
+                    break
+        except ClientError as exc:
+            if exc.response["Error"]["Code"] not in ("403", "AccessDenied"):
+                raise
+            # Some installations grant object access without bucket listing.
+            return super().missing_sources(hashes)
+        return set(missing.values())
 
     def exists(self, key):
         from botocore.exceptions import ClientError

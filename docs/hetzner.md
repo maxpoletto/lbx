@@ -162,10 +162,10 @@ In display mode the bucket gets resized JPEGs. Disabled albums also upload.
 After sync, open an album and look for `my-photos/sources/` and
 `my-photos/variants/` in the bucket. Keep separate backups of your originals.
 
-**Large libraries** can hit the 180-second client timeout. LBX checks
-each stored source with a separate S3 HEAD during negotiation and repeats
-the checks at commit. Try a small library first. A full dry run against an
-empty bucket will not measure the cost of checking a populated one.
+For 64 or more known sources LBX uses a paginated listing under
+`sources/` to check for missing objects. Allow the server to list that
+prefix. With listing denied LBX falls back to one HEAD per source, which
+can exceed the 180-second client timeout on large libraries.
 
 Back up [SQLite and the source objects](deployment.md#backups-and-recovery)
 together. Variants can be rebuilt. `lbx audit` and `--purge` only support
