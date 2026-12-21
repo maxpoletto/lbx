@@ -722,7 +722,7 @@ def main(argv=None):
         elif args.command == "album":
             from .album import edit_album
 
-            edit_album(args.directory, credentials=args.credentials)
+            edit_album(args.directory, credentials=args.credentials, library_name=args.library_name)
         elif args.command == "estimate":
             from .estimate import estimate_library
 

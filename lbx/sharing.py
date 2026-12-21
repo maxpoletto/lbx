@@ -105,7 +105,12 @@ def edit_key(args, path, owner, access):
         keys[name]["expires_at"] = 0
     write_json(path, owner, private=True)
     print(f"{'Created' if args.action == 'create' else 'Revoked'} {name} locally.")
-    print(f"Run {owner_command('sync', args.root, args.credentials)} to publish the change.")
+    print(sync_hint(args))
+
+
+def sync_hint(args):
+    command = owner_command("sync", args.root, args.credentials, args.library_name)
+    return f"Run {command} to publish."
 
 
 def manage_access(args, report):
@@ -173,10 +178,8 @@ def edit_grants(args, owner_path, owner, tree, access):
         print("Preview only. Repeat with --apply to save locally.", file=sys.stderr)
         return
     apply_changes(tree, changes, owner_path, owner, name, args.action)
-    print(
-        f"Saved {len(changes)} albums. Run {owner_command('sync', args.root, args.credentials)} to publish.",
-        file=sys.stderr,
-    )
+    noun = "album" if len(changes) == 1 else "albums"
+    print(f"Saved {len(changes)} {noun}. {sync_hint(args)}", file=sys.stderr)
 
 
 def select_destination(tree, path):

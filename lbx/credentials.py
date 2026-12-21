@@ -20,7 +20,9 @@ def credential_path(root, explicit=None):
     return Path(explicit or os.getenv("LBX_CREDENTIALS") or root.with_name(root.name + ".owner.json"))
 
 
-def owner_command(command, root, credentials):
+def owner_command(command, root, credentials, library_name=None):
+    if library_name:
+        return shlex.join(["lbx", library_name, command])
     args = ["lbx", "--root", str(root), command] if command == "access" else ["lbx", command, str(root)]
     if credentials:
         args.extend(["--credentials", str(credentials)])

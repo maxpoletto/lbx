@@ -330,7 +330,7 @@ def edit_library_defaults(data):
     edit_list(data, "filter", "Filename filter (e.g. exclude:*.tif or include:*)")
 
 
-def edit_publishing(album, data, credentials):
+def edit_publishing(album, data, credentials, library_name):
     target = "library" if album.directory == album.root else "album"
     print("\nDisabled content still syncs but stays hidden from everyone.")
     if album.disabled_by:
@@ -348,7 +348,7 @@ def edit_publishing(album, data, credentials):
             keys = read_owner(album.root, path).get("access", {})
             choices = sorted(label for label, key in keys.items() if active(key))
             if not choices and data.get("visibility") == "private" and not data.get("access"):
-                command = owner_command("access", album.root, credentials)
+                command = owner_command("access", album.root, credentials, library_name)
                 raise LBXError(f"No active keys. Run {command} to create one first.")
         print("Any one of these keys unlocks this level. Enter one per line, then a blank line.")
         print("Use key names from lbx access. Keep secret tokens out of the manifest.")
@@ -361,7 +361,7 @@ def edit_publishing(album, data, credentials):
         print(f"After sync this {target} will be public.")
 
 
-def edit_album(directory, *, credentials=None):
+def edit_album(directory, *, credentials=None, library_name=None):
     album = load_album(directory)
     path = album.directory / "manifest.json"
     data = album.manifest.copy()
@@ -392,7 +392,7 @@ def edit_album(directory, *, credentials=None):
         elif album.photos or data.get("highlight_photo") or data.get("title_photo"):
             edit_field(data, "highlight_photo", "Highlight photo (album card)", "first filename", album.photos)
             edit_field(data, "title_photo", "Title photo (wide banner)", "none", album.photos)
-        edit_publishing(album, data, credentials)
+        edit_publishing(album, data, credentials, library_name)
         validate_manifest(data, root=is_root, album=not is_root)
         if data == album.manifest:
             print("No changes.")
@@ -413,6 +413,6 @@ def edit_album(directory, *, credentials=None):
     write_json(path, data, mode=path.stat().st_mode & 0o777 if path.exists() else 0o644)
     print(f"Saved {path}")
     if (album.root / ".lbx/identity.json").is_file():
-        print(f"Run {owner_command('sync', album.root, credentials)} to publish.")
+        print(f"Run {owner_command('sync', album.root, credentials, library_name)} to publish.")
     else:
         print(f"Run lbx init {shlex.quote(str(album.root))} before the first sync.")

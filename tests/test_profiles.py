@@ -48,9 +48,11 @@ def test_named_init_and_album_paths(tmp_path, monkeypatch, capsys):
     assert main(["photos", "tree"]) == 0
     assert main(["tree", str(root)]) == 0
     called = []
-    monkeypatch.setattr("lbx.album.edit_album", lambda path, credentials: called.append((path, credentials)))
+    monkeypatch.setattr(
+        "lbx.album.edit_album", lambda path, credentials, library_name: called.append((path, credentials, library_name))
+    )
     assert main(["photos", "album", "trip"]) == 0
-    assert called == [(root / "trip", owner)]
+    assert called == [(root / "trip", owner, "photos")]
     assert main(["photos", "album", "../other"]) == 1
     assert main(["photos", "tree", "--data", "x"]) != 0
     assert main(["library", "forget", "photos"]) == 0
@@ -110,3 +112,14 @@ def test_named_access_targets_profile_and_uses_its_public_origin(library, capsys
     assert main(["mine", "access", "grant", "outer", "private/family", "--apply"]) == 0
     assert main(["mine", "access", "share", "private/family", "--key", "outer"]) == 0
     assert capsys.readouterr().out.startswith("https://photos.example/private/family?key=")
+
+
+def test_named_access_hints_use_the_library_name(library, capsys):
+    root, _, _ = library
+    assert main(["library", "add", "my-photos", "--root", str(root)]) == 0
+    assert main(["my-photos", "access", "create", "outdoors"]) == 0
+    created = capsys.readouterr().out
+    assert "Run lbx my-photos sync" in created and "--credentials" not in created
+    assert main(["my-photos", "access", "grant", "outdoors", "trips/norway", "--apply"]) == 0
+    saved = capsys.readouterr().err
+    assert "Saved 1 album. Run lbx my-photos sync" in saved and "--credentials" not in saved
