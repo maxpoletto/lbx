@@ -216,6 +216,7 @@ class Inventory:
     nodes: list[dict]
     albums: list[tuple[dict, list[tuple[Path, os.stat_result]], dict]]
     warnings: list[str]
+    manifests: dict[str, dict]
 
     def photos(self):
         for _, photos, _ in self.albums:
@@ -252,6 +253,16 @@ def stamp(stat):
     return [stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns]
 
 
+def effective_access(manifest, parent, site, *, album):
+    """Resolve the same inherited rules for inventory and proposed edits."""
+    default = site.get("default_enabled", DEFAULT_ENABLED) if album else True
+    enabled = manifest.get("enabled", default) and (parent is None or parent["enabled"])
+    acl = list(parent["acl"]) if parent else []
+    if manifest.get("visibility") == "private":
+        acl.append(sorted(set(manifest["access"])))
+    return {"enabled": enabled, "acl": acl}
+
+
 def inventory(root, credentials, *, progress=None):
     """Validate the tree and collect included photos without reading their contents."""
     root = Path(root).resolve()
@@ -261,6 +272,7 @@ def inventory(root, credentials, *, progress=None):
     nodes, warnings = [], []
     errors, hints, albums = [], [], []
     site_manifest = {}
+    manifests = {}
     found_files = found_bytes = found_directories = 0
     aliases = {}
     keys = credentials.get("access", {})
@@ -329,6 +341,7 @@ def inventory(root, credentials, *, progress=None):
                 except LBXError as exc:
                     errors.append(f"{manifest_path}: {exc}")
                     manifest = {}
+        manifests[relative] = manifest
         if not relative:
             site_manifest = manifest
         unknown_labels = set(manifest.get("access", [])) - keys.keys()
@@ -336,9 +349,6 @@ def inventory(root, credentials, *, progress=None):
             errors.append(f"{manifest_path}: unknown access keys: {', '.join(sorted(unknown_labels))}")
         filters = manifest.get("filter", []) + (parent["filters"] if parent else [])
         tags = sorted(set(manifest.get("tags", [])) | set(parent["tags"] if parent else []))
-        acl = list(parent["acl"]) if parent else []
-        if manifest.get("visibility") == "private":
-            acl.append(sorted(set(manifest["access"])))
         description = manifest.get("description", "")
         readme = directory / "readme.md"
         if readme not in links and readme.is_file() and not description:
@@ -356,9 +366,7 @@ def inventory(root, credentials, *, progress=None):
             "title": manifest.get("title", manifest.get("name", directory.name)),
             "description": description,
             "tags": tags,
-            "acl": acl,
-            "enabled": manifest.get("enabled", site_manifest.get("default_enabled", DEFAULT_ENABLED) if album else True)
-            and (parent["enabled"] if parent else True),
+            **effective_access(manifest, parent, site_manifest, album=album),
             "sort_order": manifest.get("sort_order", parent["sort_order"] if parent else "taken"),
             "grid": {key: manifest.get(key, default) for key, default in parent_grid.items()},
             "aliases": manifest.get("aliases", []),
@@ -439,7 +447,7 @@ def inventory(root, credentials, *, progress=None):
     for key in ("featured_tags", "cache_formats"):
         if key in site_manifest:
             site[key] = site_manifest[key]
-    return Inventory(root, identity, site, nodes, albums, warnings)
+    return Inventory(root, identity, site, nodes, albums, warnings, manifests)
 
 
 def hash_source(photo, expected_stamp, *, read_caption=False):

@@ -10,7 +10,7 @@ from urllib.parse import urlencode
 from .access import Access, expiry_text
 from .album import ask
 from .credentials import MAX_VIEWER_KEYS, credential_path, owner_command, permits, read_owner
-from .grants import apply_changes, input_paths, preview
+from .grants import apply_changes, input_paths, preview, report_changes
 from .library import inventory
 from .picker import choose_albums
 from .urls import LOOPBACK_HOSTS, content_url, parse_server_url
@@ -159,18 +159,18 @@ def edit_grants(args, owner_path, owner, tree, access):
         if not args.key:
             raise LBXError("Supply a key name")
         name = args.key
-        paths = input_paths(tree.root, access.albums, args.albums, args.from0)
+        paths = input_paths(tree.root, access.nodes, args.albums, args.from0)
     print(f"Master  {tree.root} · {args.action} {name}", file=sys.stderr)
-    changes = preview(access, args.action, name, paths, reset_visibility=guided or args.reset_visibility)
+    changes = preview(tree, access, args.action, name, paths)
     if not changes:
         print("No changes.", file=sys.stderr)
         return
+    hidden = report_changes(tree, changes, access.keys)
     if guided:
-        public = sum(not group and len(access.nodes[path]["acl"]) == 1 for path, group in changes.items())
         question = "Save changes?"
-        if public:
-            noun = "album" if public == 1 else "albums"
-            question = f"Save all changes and make {public} {noun} public after sync?"
+        if hidden:
+            noun = "album" if hidden == 1 else "albums"
+            question = f"Save all changes and disable {hidden} {noun} after sync?"
         if ask(question, "y/N").lower() not in ("y", "yes"):
             print("Cancelled. No changes saved.")
             return
@@ -178,7 +178,9 @@ def edit_grants(args, owner_path, owner, tree, access):
         print("Preview only. Repeat with --apply to save locally.", file=sys.stderr)
         return
     apply_changes(tree, changes, owner_path, owner, name, args.action)
-    noun = "album" if len(changes) == 1 else "albums"
+    noun = "album" if all(access.nodes[p]["kind"] == "album" for p in changes) else "manifest"
+    if len(changes) != 1:
+        noun += "s"
     print(f"Saved {len(changes)} {noun}. {sync_hint(args)}", file=sys.stderr)
 
 

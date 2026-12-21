@@ -12,8 +12,17 @@ from prompt_toolkit import prompt
 from prompt_toolkit.completion import WordCompleter
 
 from .credentials import active, credential_path, owner_command, read_owner
+from .grants import report_changes, set_local_group
 from .images import CACHE_FORMATS, DEFAULT_MAX_SIZE, MAX_SIZE_LIMIT, cache_formats
-from .library import DEFAULT_ENABLED, EXTENSIONS, GRID_DEFAULTS, SORTS, included_by_filters, validate_manifest
+from .library import (
+    DEFAULT_ENABLED,
+    EXTENSIONS,
+    GRID_DEFAULTS,
+    SORTS,
+    included_by_filters,
+    inventory,
+    validate_manifest,
+)
 from .util import LBXError, clean_path, read_json, write_json
 
 
@@ -267,6 +276,10 @@ def edit_list(data, key, label, choices=None):
         elif not values and original:
             return
         if key == "access" and data.get("visibility") == "private" and not values:
+            if original:
+                set_local_group(data, [])
+                print("Clearing the last key also disables this directory.")
+                return
             print("Private visibility requires at least one access key.")
             continue
         if values != original:
@@ -371,6 +384,20 @@ def edit_publishing(album, data, credentials, library_name):
         print(f"After sync this {target} will be public.")
 
 
+def preview_root(album, data, credentials):
+    if not any(data.get(key) != album.manifest.get(key) for key in ("enabled", "default_enabled")):
+        return
+    if (album.root / ".lbx/identity.json").is_file():
+        try:
+            owner = read_owner(album.root, credential_path(album.root, credentials))
+            tree = inventory(album.root, owner)
+            report_changes(tree, {"": data}, owner.get("access", {}))
+            return
+        except LBXError as exc:
+            print(f"Cannot preview individual albums: {exc}", file=sys.stderr)
+    print("Warning: root publishing settings affect the entire library. Check lbx tree before sync.", file=sys.stderr)
+
+
 def edit_album(directory, *, credentials=None, library_name=None):
     album = load_album(directory)
     path = album.directory / "manifest.json"
@@ -412,6 +439,8 @@ def edit_album(directory, *, credentials=None, library_name=None):
             if data.get(key) != album.manifest.get(key):
                 value = json.dumps(data[key], ensure_ascii=False) if key in data else "(reset)"
                 print(f"  {key}  {value}")
+        if is_root:
+            preview_root(album, data, credentials)
         if ask("Save changes?", "y/N").lower() not in ("y", "yes"):
             print("Cancelled. No changes saved.")
             return

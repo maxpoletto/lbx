@@ -613,7 +613,6 @@ its keys work. Only list and show accept the read-only --server selector.""",
         print0=False,
         url=None,
         from0=False,
-        reset_visibility=False,
         albums=None,
     )
     actions = access.add_subparsers(dest="action")
@@ -621,8 +620,8 @@ its keys work. Only list and show accept the read-only --server selector.""",
         ("list", "List key names, status and expiry"),
         ("show", "Show albums for a key or explain an album's access requirements"),
         ("create", "Create a named key locally. Run sync to publish"),
-        ("grant", "Make public albums private with this key or add it to an existing private group"),
-        ("remove", "Remove a key from selected private albums, preserving other grants"),
+        ("grant", "Add a local key without enabling disabled albums or collections"),
+        ("remove", "Remove a local key. Removing the last key disables the album or collection"),
         ("revoke", "Invalidate a key everywhere after sync. Preview unless --apply is supplied"),
         ("share", "Print an invitation to a folder, album or photo using local keys"),
     ):
@@ -637,18 +636,12 @@ its keys work. Only list and show accept the read-only --server selector.""",
             command.add_argument("--apply", action="store_true", help="Write local changes. Run sync to publish.")
         if action in ("grant", "remove"):
             command.add_argument(
-                "albums", nargs="*", help="Album paths from the shell or master root. Omit for a picker."
+                "albums", nargs="*", help="Album or collection paths from the shell or master root. Omit for a picker."
             )
             command.epilog = (
                 "In the tree, Space toggles an album or folder. Type to filter. Ctrl-A selects all matches, "
                 "Ctrl-N clears them, Ctrl-U clears the filter, and Enter reviews the batch."
             )
-            if action == "remove":
-                command.add_argument(
-                    "--reset-visibility",
-                    action="store_true",
-                    help="When removing the last local key, inherit visibility (possibly public)",
-                )
             command.add_argument("--from0", action="store_true", help="Read NUL-separated album paths from stdin")
         elif action == "create":
             command.add_argument(

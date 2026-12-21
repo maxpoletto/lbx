@@ -38,25 +38,27 @@ def test_preview_apply_and_remove_multiple_albums(batch, capsys):
     assert not (root / ".lbx/hash-cache.json").exists()
 
 
-@pytest.mark.parametrize("bad", ["bad", "../master/Rigi", "/outside", "north", "private", "trips/norway/fjord.jpg"])
+@pytest.mark.parametrize(
+    "bad", ["bad", "../master/Rigi", "/outside", "north", "missing-folder", "trips/norway/fjord.jpg"]
+)
 def test_invalid_target_prevents_every_write(batch, bad):
     root, access = batch
     assert main([*access, "grant", "outer", "Rigi", bad, "--apply"]) == 1
     assert read_json(root / "Rigi/manifest.json")["access"] == ["inner"]
 
 
-def test_never_widen_parents_or_empty_a_private_group(batch, capsys):
+def test_never_widen_parents_or_activate_hidden_albums(batch, capsys):
     root, access = batch
     assert main([*access, "create", "friends"]) == 0
     assert main([*access, "grant", "friends", "private/family", "--apply"]) == 1
     assert "blocked by private" in capsys.readouterr().err
-    assert main([*access, "remove", "inner", "Rigi", "--apply"]) == 1
     assert main([*access, "grant", "outer", "private/family", "--apply"]) == 0
     assert read_json(root / "private/manifest.json")["access"] == ["outer"]
     assert main([*access, "show", "outer", "--paths"]) == 0
     assert "private/family" in capsys.readouterr().out
     write_json(root / "private/manifest.json", {"enabled": False})
-    assert main([*access, "grant", "friends", "private/family", "--apply"]) == 1
+    assert main([*access, "grant", "friends", "private/family", "--apply"]) == 0
+    assert not read_json(root / "private/manifest.json")["enabled"]
     assert main([*access, "revoke", "friends", "--apply"]) == 0
     assert main([*access, "grant", "friends", "Rigi", "--apply"]) == 1
 
@@ -276,28 +278,26 @@ def test_public_album_in_guided_grants(batch, monkeypatch):
     assert read_json(root / "trips/norway/manifest.json")["visibility"] == "private"
 
 
-def test_reset_last_local_key_needs_explicit_opt_in(batch, capsys):
+def test_removing_last_local_key_disables_even_under_a_private_parent(batch, capsys):
     root, access = batch
     owner = root.with_suffix(".owner.json")
     keys = owner.read_bytes()
     args = [*access, "remove", "inner", "Rigi", "private/family"]
-    assert main([*args, "--apply"]) == 1
-    assert "--reset-visibility" in capsys.readouterr().err
-    assert main([*args, "--reset-visibility"]) == 0
+    assert main(args) == 0
     preview = capsys.readouterr().err
-    assert "Private · inner → Public" in preview
-    assert "Private · outer AND inner → Private · outer" in preview
+    assert "Private · inner → Disabled" in preview
+    assert "Private · outer AND inner → Disabled · outer" in preview
     assert read_json(root / "Rigi/manifest.json")["access"] == ["inner"]
-    assert main([*args, "--reset-visibility", "--apply"]) == 0
-    assert read_json(root / "Rigi/manifest.json") == {"title": "Rigi"}
-    assert read_json(root / "private/family/manifest.json") == {"title": "Secret album"}
+    assert main([*args, "--apply"]) == 0
+    assert read_json(root / "Rigi/manifest.json") == {"title": "Rigi", "enabled": False}
+    assert read_json(root / "private/family/manifest.json") == {"title": "Secret album", "enabled": False}
     assert read_json(root / "private/manifest.json")["access"] == ["outer"]
     assert read_json(root / "Winter hike/manifest.json")["access"] == ["inner"]
     assert owner.read_bytes() == keys
-    assert main([*args, "--reset-visibility", "--apply"]) == 0
+    assert main([*args, "--apply"]) == 0
 
 
-def test_guided_removal_warns_before_making_albums_public(batch, monkeypatch):
+def test_guided_removal_warns_before_disabling_albums(batch, monkeypatch):
     root, access = batch
     monkeypatch.setattr("lbx.sharing.interactive", lambda: True)
     monkeypatch.setattr("lbx.sharing.choose_albums", lambda *args: ["Rigi", "Winter hike"])
@@ -309,5 +309,5 @@ def test_guided_removal_warns_before_making_albums_public(batch, monkeypatch):
 
     monkeypatch.setattr("lbx.sharing.ask", decline)
     assert main([*access, "remove", "inner"]) == 0
-    assert "2 albums public" in prompts[-1]
+    assert "disable 2 albums" in prompts[-1]
     assert read_json(root / "Rigi/manifest.json")["access"] == ["inner"]

@@ -623,7 +623,7 @@ listings require permission on every request.
 ```sh
 lbx my-photos access grant family 2026/hausstock 2026/rigi
 lbx my-photos access grant family 2026/hausstock 2026/rigi --apply
-lbx my-photos access remove family 2026/rigi --reset-visibility --apply
+lbx my-photos access remove family 2026/rigi --apply
 lbx my-photos sync
 ```
 
@@ -645,20 +645,24 @@ Selections outside the filter stay intact. Ctrl-U then Ctrl-N clears the
 whole selection. Selecting a folder changes its current eligible albums.
 It leaves the folder's own rules and defaults for future albums alone.
 
-With explicit paths, the default is a preview. Add `--apply` to save locally.
+An explicit path edits that album or collection's own manifest. Use `.`
+for the root. The default is a preview. Add `--apply` to save locally.
 
 **Granting a key to a public album makes it private.** The key becomes
 its only local requirement. LBX creates an album manifest if needed and
 preserves other metadata. For an existing private group, `grant` adds the
 key as another alternative. A grant already covered by an ancestor does
 nothing. A blocked grant identifies the ancestor that prevents access.
+You can prepare keys while an album or collection is disabled. Granting
+a key leaves it disabled.
 
 Use `access remove` to undo grants on selected albums without revoking the
 key. In the remove picker, Ctrl-A selects all matching local assignments.
-Removing the last local key restores inherited visibility. **With
-no private ancestor this makes the album public after sync.** The picker
-asks for confirmation. Scripts must explicitly pass `--reset-visibility`
-to allow this, plus `--apply` to save.
+**Removing the last local key disables the album or collection.** The
+preview lists newly hidden albums and counts their photos. Descendants
+keep their settings. If you enable that directory again, only inherited
+requirements and any new grants apply there. Without either, it becomes
+public. Revoking a key everywhere leaves the manifest entries in place.
 
 LBX checks the whole batch before saving and replaces each manifest
 atomically. If interrupted, review the reported paths and repeat the
