@@ -71,16 +71,11 @@ def updated_group(access, action, name, path):
             return None
         return None if name in group else [*group, name]
     if name not in group:
-        if not group and node["acl"]:
-            raise LBXError("Inherited access. Edit the defining parent explicitly")
         return None
-    remaining = [item for item in group if item != name]
-    if not remaining:
-        raise LBXError("Cannot empty a private group. Change visibility explicitly with lbx album")
-    return remaining
+    return [item for item in group if item != name]
 
 
-def preview(access, action, name, paths):
+def preview(access, action, name, paths, *, reset_visibility=False):
     if name not in access.keys:
         raise LBXError(f"Unknown key: {name}")
     if action == "grant" and name not in access.active:
@@ -93,14 +88,18 @@ def preview(access, action, name, paths):
         except LBXError as exc:
             errors.append(f"{path}: {exc}")
             continue
+        node = access.nodes[path]
         if group is None:
-            print(f"  {path}  no change", file=sys.stderr)
+            print(f"  {path}  no change · {permissions(node, access.keys)}", file=sys.stderr)
+            continue
+        if not group and not reset_visibility:
+            errors.append(f"{path}: removing the last key requires --reset-visibility and may make the album public")
             continue
         changes[path] = group
-        node = access.nodes[path]
-        after = dict(node, acl=[*node["acl"][:-1], group])
+        inherited = node["acl"][:-1]
+        after = dict(node, acl=[*inherited, group] if group else inherited)
         print(f"  {path}  {permissions(node, access.keys)} → {permissions(after, access.keys)}", file=sys.stderr)
-        if not access.active.intersection(group):
+        if group and not access.active.intersection(group):
             print("    No active keys would remain at this level.", file=sys.stderr)
     if errors:
         raise LBXError("No changes saved.\n" + "\n".join(errors))
@@ -124,8 +123,10 @@ def apply_changes(tree, changes, owner_path, owner, name, action):
             data = read_json(manifest) if manifest.exists() else {}
             if digest(data) != hashes[path]:
                 raise LBXError(f"{path}: manifest changed during editing")
-            data["visibility"] = "private"
-            data["access"] = group
+            if group:
+                data.update(visibility="private", access=group)
+            else:
+                del data["visibility"], data["access"]
             write_json(manifest, data, mode=manifest.stat().st_mode & 0o777 if manifest.exists() else 0o644)
             completed.append(path)
     except (KeyboardInterrupt, LBXError, OSError) as exc:

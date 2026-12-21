@@ -612,6 +612,7 @@ its keys work. Only list and show accept the read-only --server selector.""",
         print0=False,
         url=None,
         from0=False,
+        reset_visibility=False,
         albums=None,
     )
     actions = access.add_subparsers(dest="action")
@@ -637,6 +638,12 @@ its keys work. Only list and show accept the read-only --server selector.""",
             command.add_argument(
                 "albums", nargs="*", help="Album paths from the shell or master root. Omit for a picker."
             )
+            if action == "remove":
+                command.add_argument(
+                    "--reset-visibility",
+                    action="store_true",
+                    help="When removing the last local key, inherit visibility (possibly public)",
+                )
             command.add_argument("--from0", action="store_true", help="Read NUL-separated album paths from stdin")
         elif action == "create":
             command.add_argument(

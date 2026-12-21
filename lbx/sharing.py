@@ -162,12 +162,17 @@ def edit_grants(args, owner_path, owner, tree, access):
         name = args.key
         paths = input_paths(tree.root, access.albums, args.albums, args.from0)
     print(f"Master  {tree.root} · {args.action} {name}", file=sys.stderr)
-    changes = preview(access, args.action, name, paths)
+    changes = preview(access, args.action, name, paths, reset_visibility=guided or args.reset_visibility)
     if not changes:
         print("No changes.", file=sys.stderr)
         return
     if guided:
-        if ask("Save changes?", "y/N").lower() not in ("y", "yes"):
+        public = sum(not group and len(access.nodes[path]["acl"]) == 1 for path, group in changes.items())
+        question = "Save changes?"
+        if public:
+            noun = "album" if public == 1 else "albums"
+            question = f"Save all changes and make {public} {noun} public after sync?"
+        if ask(question, "y/N").lower() not in ("y", "yes"):
             print("Cancelled. No changes saved.")
             return
     elif not args.apply:

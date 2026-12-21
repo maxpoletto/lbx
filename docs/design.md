@@ -269,7 +269,9 @@ only accepts read-only commands.
 The guided menu and explicit commands use the same permission checks.
 On a public album, `grant` creates a private group containing just the
 requested key. For private albums, `grant` and `remove` edit local groups
-and preserve all parent rules. After preview, LBX checks the owner file,
+and preserve all parent rules. Removing the final local key requires an
+explicit visibility reset. This drops the local group and leaves any
+inherited requirements in force. After preview, LBX checks the owner file,
 identity and directory inventory again. It checks each selected manifest
 against the inventoried content before replacing that file atomically.
 An interrupted batch lists completed and pending paths. Repeating the

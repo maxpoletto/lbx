@@ -632,9 +632,14 @@ preserves other metadata. For an existing private group, `grant` adds the
 key as another alternative. A grant already covered by an ancestor does
 nothing. A blocked grant identifies the ancestor that prevents access.
 
+Use `access remove` to undo grants on selected albums without revoking the
+key. Removing the last local key restores inherited visibility. **With
+no private ancestor this makes the album public after sync.** The picker
+asks for confirmation. Scripts must explicitly pass `--reset-visibility`
+to allow this, plus `--apply` to save.
+
 LBX checks the whole batch before saving and replaces each manifest
-atomically. If interrupted, review
-the reported paths and repeat the command before syncing.
+atomically. If interrupted, review the reported paths and repeat the command before syncing.
 
 Use NUL-separated paths for a pipeline. This previews adding `friends`
 to the private albums that `family` can open alone.

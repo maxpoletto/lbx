@@ -266,3 +266,40 @@ def test_public_album_in_guided_grants(batch, monkeypatch):
     assert main([*access, "grant", "outer"]) == 0
     assert "trips/norway" in picked
     assert read_json(root / "trips/norway/manifest.json")["visibility"] == "private"
+
+
+def test_reset_last_local_key_needs_explicit_opt_in(batch, capsys):
+    root, access = batch
+    owner = root.with_suffix(".owner.json")
+    keys = owner.read_bytes()
+    args = [*access, "remove", "inner", "Rigi", "private/family"]
+    assert main([*args, "--apply"]) == 1
+    assert "--reset-visibility" in capsys.readouterr().err
+    assert main([*args, "--reset-visibility"]) == 0
+    preview = capsys.readouterr().err
+    assert "Private · inner → Public" in preview
+    assert "Private · outer AND inner → Private · outer" in preview
+    assert read_json(root / "Rigi/manifest.json")["access"] == ["inner"]
+    assert main([*args, "--reset-visibility", "--apply"]) == 0
+    assert read_json(root / "Rigi/manifest.json") == {"title": "Rigi"}
+    assert read_json(root / "private/family/manifest.json") == {"title": "Secret album"}
+    assert read_json(root / "private/manifest.json")["access"] == ["outer"]
+    assert read_json(root / "Winter hike/manifest.json")["access"] == ["inner"]
+    assert owner.read_bytes() == keys
+    assert main([*args, "--reset-visibility", "--apply"]) == 0
+
+
+def test_guided_removal_warns_before_making_albums_public(batch, monkeypatch):
+    root, access = batch
+    monkeypatch.setattr("lbx.sharing.interactive", lambda: True)
+    monkeypatch.setattr("lbx.sharing.choose_albums", lambda choices: ["Rigi", "Winter hike"])
+    prompts = []
+
+    def decline(label, *args):
+        prompts.append(label)
+        return "n"
+
+    monkeypatch.setattr("lbx.sharing.ask", decline)
+    assert main([*access, "remove", "inner"]) == 0
+    assert "2 albums public" in prompts[-1]
+    assert read_json(root / "Rigi/manifest.json")["access"] == ["inner"]
