@@ -20,6 +20,8 @@ A [local profile](../README.md#name-a-library) maps a name to the master
 path, owner file and server origin. The directory name is the stable
 `site_id` from the master's identity. A profile contains no secret
 tokens. A library name can change independently of its public title.
+The disposable `hash-cache.json` under the library's private configuration
+directory holds local stat stamps, content hashes and embedded captions.
 
 | CLI selection | Data source | Available operations |
 | --- | --- | --- |
@@ -62,7 +64,6 @@ photos.owner.json                 # default for unnamed masters, mode 0600
 photos/
   .lbx/
     identity.json                 # durable site ID and HMAC secret; back up
-    hash-cache.json               # disposable; ignored by traversal
   manifest.json                   # required site/root folder
   trips/
     manifest.json                 # optional folder overrides

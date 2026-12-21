@@ -5,6 +5,7 @@ import unicodedata
 import pytest
 
 from conftest import connect_to_test_server, photo
+from lbx import profiles
 from lbx.cli import main
 from lbx.util import read_json, write_json
 
@@ -35,7 +36,7 @@ def test_preview_apply_and_remove_multiple_albums(batch, capsys):
     assert main([*access, "remove", "outer", "Rigi", "Winter hike", "--apply"]) == 0
     assert rigi.read_bytes() == old
     assert read_json(root / "Winter hike/manifest.json")["access"] == ["inner"]
-    assert not (root / ".lbx/hash-cache.json").exists()
+    assert not any(profiles.directory().glob("*/hash-cache.json"))
 
 
 @pytest.mark.parametrize(

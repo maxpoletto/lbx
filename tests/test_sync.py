@@ -9,6 +9,7 @@ from urllib.error import HTTPError
 import pytest
 
 from conftest import OWNER_KEY, connect_to_test_server, photo
+from lbx import profiles
 from lbx.cli import Client, main
 from lbx.db import Conflict, Repository
 from lbx.library import scan
@@ -275,7 +276,7 @@ def test_cli_handles_unexpected_server_responses(library, monkeypatch, capsys, s
 def test_invalid_tree_reports_all_problems_without_server_calls(library, deployed, monkeypatch, capsys, arguments):
     root, _, _ = library
     app, repo, _ = deployed
-    cache = root / ".lbx/hash-cache.json"
+    cache = profiles.cache_path(profiles.identity_id(root))
     before = cache.read_bytes()
     for name in ("mixed-one", "mixed-two"):
         photo(root / name / "loose.jpg")

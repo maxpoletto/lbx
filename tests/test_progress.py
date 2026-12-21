@@ -7,6 +7,7 @@ import pytest
 from wcwidth import wcswidth
 
 from conftest import connect_to_test_server, photo
+from lbx import profiles
 from lbx.cli import main
 from lbx.library import LibraryValidationError, scan
 from lbx.progress import ProgressDisplay, ProgressEvent
@@ -153,7 +154,7 @@ def test_rehash_counts_cached_sources_as_read_work(library):
 def test_change_after_inventory_cannot_reuse_a_stale_cached_hash(library):
     root, _, credentials = library
     scan(root, credentials)
-    cache = root / ".lbx/hash-cache.json"
+    cache = profiles.cache_path(profiles.identity_id(root))
     before = cache.read_bytes()
     target = root / "trips/norway/fjord.jpg"
     events = []
@@ -294,7 +295,7 @@ def test_dry_run_counts_missing_and_retained_originals(library, deployed, monkey
     root, _, _ = library
     app, repo, snapshot = deployed
     calls = connect_to_test_server(monkeypatch, app)
-    cache = root / ".lbx/hash-cache.json"
+    cache = profiles.cache_path(profiles.identity_id(root))
     before = cache.read_bytes()
     album = root / "trips/norway"
     existing = (album / "fjord.jpg").stat().st_size

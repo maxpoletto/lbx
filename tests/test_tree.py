@@ -2,6 +2,7 @@ import pytest
 from wcwidth import wcswidth
 
 from conftest import photo
+from lbx import profiles
 from lbx.cli import main
 from lbx.util import write_json
 
@@ -34,7 +35,7 @@ def test_local_tree_counts_filtered_files_and_inherited_access(library, capsys):
     ]
     assert all(wcswidth(row.split("Disabled")[0]) == lines[0].index("Access") for row in lines[-3:])
     assert "secret-" not in result.out and "guest-" not in result.out
-    assert not (root / ".lbx/hash-cache.json").exists()
+    assert not any(profiles.directory().glob("*/hash-cache.json"))
 
 
 def test_published_tree_matches_master_until_local_edits(library, deployed, capsys):

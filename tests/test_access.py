@@ -3,6 +3,7 @@ import json
 import pytest
 
 from conftest import connect_to_test_server
+from lbx import profiles
 from lbx.cli import main
 from lbx.util import write_json
 
@@ -33,7 +34,7 @@ def test_explain_key_and_album_access(library, capsys):
     assert capsys.readouterr().out == ""
     assert main([*show, "private/family"]) == 0
     assert "expired" in capsys.readouterr().out
-    assert not (root / ".lbx/hash-cache.json").exists()
+    assert not any(profiles.directory().glob("*/hash-cache.json"))
 
 
 def test_effective_access_and_ambiguous_names(library, capsys):

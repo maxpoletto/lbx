@@ -17,6 +17,10 @@ def config_path(site_id):
     return directory() / site_id / "config.json"
 
 
+def cache_path(site_id):
+    return config_path(site_id).with_name("hash-cache.json")
+
+
 def identity_id(root):
     identity = read_json(root / ".lbx/identity.json")
     if not valid_identity(identity):

@@ -7,6 +7,7 @@ import re
 from dataclasses import dataclass
 from pathlib import Path
 
+from . import profiles
 from .captions import embedded_caption
 from .credentials import token_hash
 from .images import CACHE_FORMATS, DEFAULT_MAX_SIZE, MAX_SIZE_LIMIT
@@ -228,7 +229,7 @@ class Inventory:
 
     @property
     def cache_path(self):
-        return self.root / ".lbx/hash-cache.json"
+        return profiles.cache_path(self.identity["site_id"])
 
     def cached_photos(self):
         """Return reusable entries only. The cache is disposable and may predate captions."""
@@ -576,5 +577,6 @@ def scan_inventory(tree, credentials, *, rehash=False, cache=True, progress=None
         ],
     }
     if cache:
-        write_json(tree.cache_path, new_cache)
+        profiles.prepare_directory(tree.identity["site_id"], tree.root)
+        write_json(tree.cache_path, new_cache, private=True)
     return snapshot, files, warnings

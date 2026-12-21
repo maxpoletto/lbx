@@ -4,6 +4,7 @@ import struct
 import pytest
 from PIL import Image, PngImagePlugin
 
+from lbx import profiles
 from lbx.captions import embedded_caption
 from lbx.library import scan
 from lbx.util import read_json, write_json
@@ -90,7 +91,7 @@ def test_existing_library_picks_up_captions_without_rehash_or_reupload(library, 
     for h in repo.plan(snapshot)["missing"]:
         repo.upload(h, io.BytesIO(files[h].read_bytes()), files[h].stat().st_size)
     repo.commit(snapshot, 1)
-    cache = root / ".lbx/hash-cache.json"
+    cache = profiles.cache_path(profiles.identity_id(root))
     entries = read_json(cache)
     for entry in entries.values():
         entry.pop("embedded_caption", None)

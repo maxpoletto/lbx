@@ -5,6 +5,7 @@ import shutil
 import pytest
 from PIL import Image
 
+from lbx import profiles
 from lbx.cli import main
 from lbx.estimate import cache_estimate, unique_sources
 from lbx.images import SIZES, UPLOAD_SPOOL_BYTES, display_copy, encode_variant, source_key, variant, variant_bound
@@ -24,7 +25,7 @@ def test_offline_estimate_filters_and_deduplicates_without_writes(library, monke
     (album / ".hidden.jpg").write_bytes(b"hidden")
     (album / "notes.txt").write_text("ignored")
     write_json(root / "trips/manifest.json", {"filter": ["exclude:skip*"]})
-    cache = root / ".lbx/hash-cache.json"
+    cache = profiles.cache_path(profiles.identity_id(root))
 
     def unexpected(*args, **kwargs):
         pytest.fail("Unexpected server request, image decode or hashing of a cached photo")
@@ -149,7 +150,7 @@ def test_sample_limit_and_weighted_estimate(library, monkeypatch, capsys):
         assert f"Additional {label} cache: ~{byte_size(2 * first + 3 * second)}" in report
     assert "sampled 2 of 5" in report and "Image bounds in pixels: 128" in report
     assert "Suggested capacity" in report
-    assert not (root / ".lbx/hash-cache.json").exists()
+    assert not any(profiles.directory().glob("*/hash-cache.json"))
 
 
 def test_display_estimate_counts_only_smaller_jpegs(tmp_path):

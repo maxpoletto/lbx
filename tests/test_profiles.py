@@ -123,3 +123,14 @@ def test_named_access_hints_use_the_library_name(library, capsys):
     assert main(["my-photos", "access", "grant", "outdoors", "trips/norway", "--apply"]) == 0
     saved = capsys.readouterr().err
     assert "Saved 1 album. Run lbx my-photos sync" in saved and "--credentials" not in saved
+
+
+def test_hash_cache_is_private_and_lives_by_the_profile(library, tmp_path):
+    from lbx.library import scan
+
+    root, _, owner = library
+    scan(root, owner)
+    cache = tmp_path / "config/lbx/libraries" / owner["site_id"] / "hash-cache.json"
+    assert "trips/norway/fjord.jpg" in read_json(cache)
+    assert cache.stat().st_mode & 0o777 == 0o600
+    assert not (root / ".lbx/hash-cache.json").exists()

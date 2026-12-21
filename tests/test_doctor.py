@@ -3,6 +3,7 @@ from pathlib import Path
 import pytest
 
 from conftest import photo
+from lbx import profiles
 from lbx.cli import initialize, main
 from lbx.util import write_json
 
@@ -51,7 +52,7 @@ def test_visibility_counts_effective_settings_and_included_files(library, capsys
 
 def test_visibility_only_skips_photo_contents_and_cache(library, monkeypatch, capsys):
     root, _, _ = library
-    cache = root / ".lbx/hash-cache.json"
+    cache = profiles.cache_path(profiles.identity_id(root))
     original = Path.open
 
     def checked_open(path, *args, **kwargs):

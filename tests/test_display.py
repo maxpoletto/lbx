@@ -7,6 +7,7 @@ import pytest
 from PIL import Image
 
 from conftest import connect_to_test_server
+from lbx import profiles
 from lbx.cli import Client, main
 from lbx.images import display_copy, display_upload, inspect_image, resize_variant, source_key, variant
 from lbx.library import scan
@@ -147,7 +148,7 @@ def test_client_display_sync_and_retry(library, tmp_path, monkeypatch, capsys):
     assert main([*sync, "--dry-run"]) == 0
     preview = capsys.readouterr().out
     assert "Display JPEGs to upload" in preview and uploads == []
-    assert not (root / ".lbx/hash-cache.json").exists()
+    assert not any(profiles.directory().glob("*/hash-cache.json"))
     assert repo.state()["revision"] == 0
     assert main(sync) == 0
     assert len(uploads) == 3

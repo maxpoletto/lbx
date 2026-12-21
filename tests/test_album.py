@@ -6,6 +6,7 @@ from prompt_toolkit.completion import CompleteEvent
 from prompt_toolkit.document import Document
 
 from conftest import photo
+from lbx import profiles
 from lbx.album import edit_tags, library_tags, load_album
 from lbx.cli import main
 from lbx.library import scan
@@ -31,7 +32,7 @@ def test_album_uses_same_inheritance_and_cover_choices_as_sync(library):
     assert album.inherited_sort == "name:rev"
     assert album.inherited_tags == {"photos", "travel"}
     assert album.photos == ["fjord.jpg", "keep.JPG"]
-    assert not (root / ".lbx/hash-cache.json").exists()
+    assert not any(profiles.directory().glob("*/hash-cache.json"))
 
     snapshot, _, _ = scan(root, credentials)
     assert album.photos == [m["filename"] for m in snapshot["media"] if m["album"] == "trips/norway"]
@@ -170,7 +171,7 @@ def test_edit_root_guides_library_and_inherited_settings(library, monkeypatch, c
         "access": ["outer", "inner"],
     }
     assert all(p.read_bytes() == before for p, before in untouched.items())
-    assert not (root / ".lbx/hash-cache.json").exists()
+    assert not any(profiles.directory().glob("*/hash-cache.json"))
     snapshot, _, _ = scan(root, credentials)
     assert snapshot["site"]["max_size"] == 1600
     assert snapshot["site"]["featured_tags"] == ["travel", "summer"]
@@ -282,7 +283,7 @@ def test_create_album_from_suggestions_and_new_tags(library, monkeypatch, capsys
         "title_photo": "lake view.JPG",
         "sort_order": "name:rev",
     }
-    assert not (root / ".lbx/hash-cache.json").exists()
+    assert not any(profiles.directory().glob("*/hash-cache.json"))
     snapshot, _, _ = scan(root, credentials)
     album = next(n for n in snapshot["nodes"] if n["path"] == "trips/lakes")
     assert album["tags"] == ["blue hour", "summer", "travel"]

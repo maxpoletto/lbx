@@ -48,8 +48,7 @@ def initialize(root, *, name="My photographs", author="", credentials=None, libr
             validate_manifest(manifest, root=True, album=False)
         except LBXError as exc:
             raise LBXError(f"{manifest_path}: {exc}") from exc
-    if library:
-        profiles.prepare_directory(identity["site_id"], root)
+    profiles.prepare_directory(identity["site_id"], root)
     write_json(
         path,
         {
