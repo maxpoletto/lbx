@@ -43,6 +43,18 @@ def test_help_groups_commands_by_task(capsys):
         assert all(len(line) <= 80 for line in section.splitlines())
 
 
+@pytest.mark.parametrize("named", [True, False])
+def test_init_shows_commands_for_the_new_profile(tmp_path, monkeypatch, capsys, named):
+    monkeypatch.chdir(tmp_path)
+    options = ["--library", "my-photos"] if named else []
+    assert main(["init", "my photos", *options]) == 0
+    output = capsys.readouterr().out
+    selector = "my-photos" if named else "--root 'my photos'"
+    assert f"lbx {selector} serve --data" in output
+    assert f"lbx {selector} access enable" in output
+    assert ("lbx my-photos sync" if named else "lbx sync 'my photos'") in output
+
+
 def test_init_reuses_existing_root_manifest_and_photographs(tmp_path):
     root = tmp_path / "archive"
     photo(root / "holiday/IMG_0001.jpg")

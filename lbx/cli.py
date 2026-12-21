@@ -10,6 +10,7 @@ from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 from . import __version__, profiles
 from .conversion import DEFAULT_JOBS, convert_batch
+from .credentials import owner_command
 from .db import Repository
 from .images import DEFAULT_MAX_SIZE, MAX_UPLOAD_BYTES, cache_formats
 from .library import DEFAULT_ENABLED, LibraryValidationError, inventory, scan, scan_inventory, validate_manifest
@@ -434,7 +435,7 @@ the master. Use lbx library add to register an existing library.""",
     init.add_argument("--name", default="My photographs")
     init.add_argument("--author", default="")
 
-    library = setup("library", "Register, list or update named libraries")
+    library = setup("library", "Name, migrate or update local libraries")
     operations = library.add_subparsers(dest="operation", required=True)
     operations.add_parser("list", help="Show names, master paths and servers")
     for operation in ("add", "set"):
@@ -705,12 +706,18 @@ def main(argv=None):
                 library=args.library,
                 server=server_origin(args.server) if args.server else None,
             )
+
+            def hint(command):
+                return owner_command(command, args.root, args.library)
+
             print(
                 f"Library initialized: {args.root}\nPrivate profile: {path}\n"
-                "Run lbx doctor on the library to check its layout.\n"
-                "Albums start disabled by default. Use lbx access enable to choose albums.\n"
-                "Start lbx serve with a separate --data directory outside the photo tree, "
-                "then run lbx sync in another terminal."
+                f"Check the layout with {hint('doctor')}\n"
+                f"Albums start disabled by default. Choose albums with {hint('access')} enable\n"
+                "For a local server, choose a data directory outside the photo tree.\n"
+                f"  {hint('serve')} --data ./data\n"
+                "Then publish from another terminal.\n"
+                f"  {hint('sync')}"
             )
         elif args.command == "album":
             from .album import edit_album

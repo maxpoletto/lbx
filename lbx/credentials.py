@@ -14,8 +14,9 @@ def token_hash(token):
 def owner_command(command, root, library_name=None):
     if library_name:
         return shlex.join(["lbx", library_name, command])
-    args = ["lbx", "--root", str(root), command] if command == "access" else ["lbx", command, str(root)]
-    return shlex.join(args)
+    if command in {"access", "serve"}:
+        return shlex.join(["lbx", "--root", str(root), command])
+    return shlex.join(["lbx", command, str(root)])
 
 
 def permits(enabled, groups, names):
