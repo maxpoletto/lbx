@@ -1,15 +1,50 @@
 """Preview and apply local membership changes to private album manifests."""
 
 import sys
+from collections import defaultdict
 from pathlib import Path
+from unicodedata import normalize
 
 from .credentials import active, permits
 from .library import inventory
 from .tree import permissions
-from .util import LBXError, clean_path, digest, read_json, write_json
+from .util import LBXError, digest, read_json, write_json
 
 
-def input_paths(root, paths, from0):
+def album_paths(root, albums, values):
+    """Map shell and master-relative paths back to actual inventory names."""
+    # Compare the whole path, including the root, in one Unicode form. Never
+    # reconstruct a filename from the normalized text when opening a manifest.
+    index = defaultdict(set)
+    for album in albums:
+        index[normalize("NFC", str(root / album))].add(album)
+
+    selected = {}
+    errors = []
+    for value in values:
+        try:
+            path = Path(value).expanduser()
+            candidates = {path.resolve()} if value else set()
+            if value and not path.is_absolute() and ".." not in path.parts:
+                candidates.add(root / path)
+        except (OSError, RuntimeError, ValueError) as exc:
+            errors.append(f"{value!r}: {exc}")
+            continue
+        matches = set()
+        for candidate in candidates:
+            matches.update(index.get(normalize("NFC", str(candidate)), ()))
+        if not matches:
+            errors.append(f"{value!r}: no album found under {root}")
+        elif len(matches) > 1:
+            errors.append(f"{value!r}: ambiguous album path ({', '.join(sorted(matches))})")
+        else:
+            selected[matches.pop()] = None
+    if errors:
+        raise LBXError("No changes saved.\n" + "\n".join(errors))
+    return list(selected)
+
+
+def input_paths(root, albums, paths, from0):
     if from0:
         if paths or sys.stdin.isatty():
             raise LBXError("Use --from0 with piped paths instead of positional paths")
@@ -19,21 +54,11 @@ def input_paths(root, paths, from0):
         if not data.endswith("\0"):
             raise LBXError("Incomplete input. Use --print0 or find -print0")
         paths = data[:-1].split("\0")
-    selected = {}
-    for value in paths:
-        path = Path(value)
-        if path.is_absolute():
-            if not path.is_relative_to(root):
-                raise LBXError(f"Outside the master library: {value}")
-            value = path.relative_to(root).as_posix()
-        selected[clean_path(value)] = None
-    return list(selected)
+    return album_paths(root, albums, paths)
 
 
 def updated_group(access, action, name, path):
-    node = access.nodes.get(path)
-    if not node or node["kind"] != "album":
-        raise LBXError("Select an existing album by its canonical path")
+    node = access.nodes[path]
     if not node["enabled"]:
         raise LBXError("Disabled album or ancestor")
     group = access.local_group(path)

@@ -634,7 +634,9 @@ its keys work. Only list and show accept the read-only --server selector.""",
         if action in ("revoke", "grant", "remove"):
             command.add_argument("--apply", action="store_true", help="Write local changes. Run sync to publish.")
         if action in ("grant", "remove"):
-            command.add_argument("albums", nargs="*", help="Album paths relative to the master. Omit for a picker.")
+            command.add_argument(
+                "albums", nargs="*", help="Album paths from the shell or master root. Omit for a picker."
+            )
             command.add_argument("--from0", action="store_true", help="Read NUL-separated album paths from stdin")
         elif action == "create":
             command.add_argument(

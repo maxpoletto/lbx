@@ -1,5 +1,6 @@
 import io
 import sys
+import unicodedata
 
 import pytest
 
@@ -143,3 +144,75 @@ def test_guided_grant_and_declined_removal(batch, monkeypatch):
     assert main(access) == 0
     assert main(access) == 0
     assert read_json(root / "Rigi/manifest.json")["access"] == ["inner", "outer"]
+
+
+def test_shell_paths_use_the_spelling_from_inventory(batch, monkeypatch, capsys):
+    root, access = batch
+    monkeypatch.chdir(root.parent)
+    monkeypatch.setenv("HOME", str(root.parent))
+    names = ["20260730-chli-windgällen", "20260912-bös-fulen", "20260925-hausstock"]
+    albums = [root / "2026" / unicodedata.normalize("NFD", name) for name in names]
+    for album in albums:
+        photo(album / "photo.jpg")
+        write_json(album / "manifest.json", {"visibility": "private", "access": ["inner"]})
+    args = [
+        str(root / "2026" / names[0]) + "/",
+        "./master/2026/" + names[1],
+        "~/master/2026/" + names[2],
+        "2026/" + names[0],
+    ]
+    assert main([*access, "grant", "outer", *args, "--apply"]) == 0
+    assert "Saved 3 albums" in capsys.readouterr().err
+    assert len(list((root / "2026").iterdir())) == 3
+    for album in albums:
+        assert read_json(album / "manifest.json")["access"] == ["inner", "outer"]
+    monkeypatch.chdir(albums[-1])
+    assert main([*access, "remove", "outer", "../" + names[0], "--apply"]) == 0
+    assert read_json(albums[0] / "manifest.json")["access"] == ["inner"]
+
+
+def test_piped_paths_and_master_prefix_match_normalized_unicode(batch, monkeypatch):
+    root, _ = batch
+    monkeypatch.setenv("LBX_CREDENTIALS", str(root.with_suffix(".owner.json")))
+    root = root.rename(root.with_name("bös"))
+    directory = root / "2026/Bergüner Stöcke"
+    photo(directory / "photo.jpg")
+    write_json(directory / "manifest.json", {"visibility": "private", "access": ["inner"]})
+    path = unicodedata.normalize("NFD", str(directory))
+    monkeypatch.setattr(sys, "stdin", io.StringIO(path + "/\0"))
+    assert main(["--root", str(root), "access", "grant", "outer", "--from0", "--apply"]) == 0
+    assert read_json(directory / "manifest.json")["access"] == ["inner", "outer"]
+
+
+def test_non_unique_album_spelling_is_rejected_as_a_batch(batch, capsys):
+    root, access = batch
+    full = "Bös Fülen"
+    names = [full, unicodedata.normalize("NFD", full)]
+    for name in names:
+        directory = root / name
+        if directory.exists():
+            pytest.skip("Filesystem coalesces Unicode variants")
+        write_json(directory / "manifest.json", {"visibility": "private", "access": ["inner"]})
+    assert main([*access, "grant", "outer", "Rigi", "Bo\u0308s Fülen", "--apply"]) == 1
+    assert "ambiguous" in capsys.readouterr().err.lower()
+    assert read_json(root / "Rigi/manifest.json")["access"] == ["inner"]
+
+
+def test_outside_paths_cannot_select_a_matching_suffix(batch, monkeypatch):
+    root, access = batch
+    outside = root.with_name("master-copy") / "Rigi"
+    outside.mkdir(parents=True)
+    monkeypatch.chdir(root.parent)
+    for path in (str(outside), "./master-copy/Rigi", str(root / "../master-copy/Rigi")):
+        assert main([*access, "grant", "outer", path, "--apply"]) == 1
+    assert read_json(root / "Rigi/manifest.json")["access"] == ["inner"]
+
+
+def test_relative_path_ambiguous_between_master_and_cwd(batch, monkeypatch, capsys):
+    root, access = batch
+    write_json(root / "2026/Rigi/manifest.json", {"visibility": "private", "access": ["inner"]})
+    monkeypatch.chdir(root / "2026")
+    assert main([*access, "grant", "outer", "Rigi", "--apply"]) == 1
+    assert "ambiguous" in capsys.readouterr().err
+    for album in ("Rigi", "2026/Rigi"):
+        assert read_json(root / album / "manifest.json")["access"] == ["inner"]

@@ -641,8 +641,11 @@ lbx my-photos access show family --print0 |
   lbx my-photos access grant friends --from0
 ```
 
-`--from0` also accepts absolute paths from `find -print0` within the
-master. Every target must identify an album by its real path.
+Pass album paths relative to the master, absolute paths, or paths completed
+from your working directory. `--from0` accepts the same forms from
+`find -print0`. LBX resolves each argument to a single album under the
+selected master. Equivalent Unicode spellings of accents match, and
+repeated paths count once. Missing or ambiguous matches stop the batch.
 
 ### Revoke a key everywhere
 

@@ -156,7 +156,7 @@ def edit_grants(args, owner_path, owner, tree, access):
         if not args.key:
             raise LBXError("Supply a key name")
         name = args.key
-        paths = input_paths(tree.root, args.albums, args.from0)
+        paths = input_paths(tree.root, access.albums, args.albums, args.from0)
     print(f"Master  {tree.root} · {args.action} {name}", file=sys.stderr)
     changes = preview(access, args.action, name, paths)
     if not changes:
