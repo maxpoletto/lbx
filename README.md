@@ -626,11 +626,14 @@ move with arrows or Tab, toggle with Space, clear the filter with Ctrl-U
 and press Enter to review. Ctrl-C cancels. With explicit paths, the
 default is a preview. Add `--apply` to save locally.
 
-These commands edit the selected albums' private groups. They preserve
-parent rules, refuse to empty a group and leave visibility unchanged.
-Use `album` to set private visibility first. A blocked grant identifies
-the ancestor that prevents access. LBX checks the whole batch before
-saving. Each manifest is replaced atomically. If interrupted, review
+**Granting a key to a public album makes it private.** The key becomes
+its only local requirement. LBX creates an album manifest if needed and
+preserves other metadata. For an existing private group, `grant` adds the
+key as another alternative. A grant already covered by an ancestor does
+nothing. A blocked grant identifies the ancestor that prevents access.
+
+LBX checks the whole batch before saving and replaces each manifest
+atomically. If interrupted, review
 the reported paths and repeat the command before syncing.
 
 Use NUL-separated paths for a pipeline. This previews adding `friends`

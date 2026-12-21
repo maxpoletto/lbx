@@ -1,11 +1,11 @@
-"""Preview and apply local membership changes to private album manifests."""
+"""Preview and apply local membership changes to album manifests."""
 
 import sys
 from collections import defaultdict
 from pathlib import Path
 from unicodedata import normalize
 
-from .credentials import active, permits
+from .credentials import active
 from .library import inventory
 from .tree import permissions
 from .util import LBXError, digest, read_json, write_json
@@ -63,13 +63,12 @@ def updated_group(access, action, name, path):
         raise LBXError("Disabled album or ancestor")
     group = access.local_group(path)
     if action == "grant":
-        if not group:
-            if node["acl"] and permits(True, node["acl"], {name}):
-                return None
-            raise LBXError("No local private group. Set visibility explicitly with lbx album")
-        for requirement in access.requirements(path)[:-1]:
-            if name not in requirement["keys"]:
+        for requirement in access.requirements(path):
+            if requirement["path"] != path and name not in requirement["keys"]:
                 raise LBXError(f"Key {name} blocked by {requirement['path'] or '.'}. Parent rules unchanged")
+        if not group and node["acl"]:
+            # Already covered by a parent. Don't add a narrower rule here.
+            return None
         return None if name in group else [*group, name]
     if name not in group:
         if not group and node["acl"]:
@@ -120,11 +119,14 @@ def apply_changes(tree, changes, owner_path, owner, name, action):
     try:
         for path, group in changes.items():
             manifest = tree.root / path / "manifest.json"
-            data = read_json(manifest)
-            if manifest.resolve() != manifest or digest(data) != hashes[path]:
+            if not manifest.parent.is_dir() or manifest.resolve() != manifest:
+                raise LBXError(f"{path}: album path changed during editing")
+            data = read_json(manifest) if manifest.exists() else {}
+            if digest(data) != hashes[path]:
                 raise LBXError(f"{path}: manifest changed during editing")
+            data["visibility"] = "private"
             data["access"] = group
-            write_json(manifest, data, mode=manifest.stat().st_mode & 0o777)
+            write_json(manifest, data, mode=manifest.stat().st_mode & 0o777 if manifest.exists() else 0o644)
             completed.append(path)
     except (KeyboardInterrupt, LBXError, OSError) as exc:
         pending = list(changes)[len(completed) :]

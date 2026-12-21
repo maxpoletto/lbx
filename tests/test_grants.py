@@ -38,7 +38,7 @@ def test_preview_apply_and_remove_multiple_albums(batch, capsys):
     assert not (root / ".lbx/hash-cache.json").exists()
 
 
-@pytest.mark.parametrize("bad", ["bad", "../master/Rigi", "/outside", "north", "private", "trips/norway"])
+@pytest.mark.parametrize("bad", ["bad", "../master/Rigi", "/outside", "north", "private", "trips/norway/fjord.jpg"])
 def test_invalid_target_prevents_every_write(batch, bad):
     root, access = batch
     assert main([*access, "grant", "outer", "Rigi", bad, "--apply"]) == 1
@@ -216,3 +216,53 @@ def test_relative_path_ambiguous_between_master_and_cwd(batch, monkeypatch, caps
     assert "ambiguous" in capsys.readouterr().err
     for album in ("Rigi", "2026/Rigi"):
         assert read_json(root / album / "manifest.json")["access"] == ["inner"]
+
+
+def test_grant_makes_public_albums_private_in_one_reviewed_batch(batch, capsys):
+    root, access = batch
+    bare = root / "2026/hausstock"
+    photo(bare / "photo.jpg")
+    new = bare / "manifest.json"
+    existing = root / "trips/norway/manifest.json"
+    original = {**read_json(existing), "visibility": "public", "access": ["inner"]}
+    write_json(existing, original, mode=0o640)
+    args = [*access, "grant", "outer", "2026/hausstock", str(existing.parent), "Rigi"]
+    assert main(args) == 0
+    report = capsys.readouterr().err
+    assert report.count("Public → Private · outer") == 2 and "--apply" in report
+    assert not new.exists() and read_json(existing) == original
+    assert main([*args, "--apply"]) == 0
+    assert read_json(new) == {"visibility": "private", "access": ["outer"]}
+    assert read_json(existing) == {**original, "visibility": "private", "access": ["outer"]}
+    assert existing.stat().st_mode & 0o777 == 0o640
+    assert read_json(root / "Rigi/manifest.json")["access"] == ["inner", "outer"]
+    assert main([*access, "show", "outer", "--paths"]) == 0
+    assert capsys.readouterr().out.splitlines() == ["2026/hausstock", "Rigi", "trips/norway"]
+
+
+def test_grants_leave_inherited_access_alone(batch, capsys):
+    root, access = batch
+    album = root / "private/nested"
+    photo(album / "photo.jpg")
+    assert main([*access, "grant", "outer", "private/nested", "--apply"]) == 0
+    assert not (album / "manifest.json").exists()
+    assert main([*access, "grant", "inner", "trips/norway", "private/nested", "--apply"]) == 1
+    assert "blocked by private" in capsys.readouterr().err
+    assert "visibility" not in read_json(root / "trips/norway/manifest.json")
+    assert not (album / "manifest.json").exists()
+
+
+def test_public_album_in_guided_grants(batch, monkeypatch):
+    root, access = batch
+    monkeypatch.setattr("lbx.sharing.interactive", lambda: True)
+    picked = []
+
+    def choose(choices):
+        picked.extend(choices)
+        return ["trips/norway"]
+
+    monkeypatch.setattr("lbx.sharing.choose_albums", choose)
+    monkeypatch.setattr("lbx.sharing.ask", lambda *args: "yes")
+    assert main([*access, "grant", "outer"]) == 0
+    assert "trips/norway" in picked
+    assert read_json(root / "trips/norway/manifest.json")["visibility"] == "private"

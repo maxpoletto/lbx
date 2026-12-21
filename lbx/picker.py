@@ -11,7 +11,7 @@ from .util import LBXError
 
 def choose_albums(choices):
     if not choices:
-        raise LBXError("No eligible albums. Set private visibility with lbx album first.")
+        raise LBXError("No eligible albums for this action.")
     bindings = KeyBindings()
     selected = set()
     query = ""

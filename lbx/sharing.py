@@ -150,7 +150,11 @@ def edit_grants(args, owner_path, owner, tree, access):
         require_terminal()
         name = args.key or choose_key(access)
         paths = choose_albums(
-            [path for path in access.albums if access.nodes[path]["enabled"] and access.local_group(path)]
+            [
+                path
+                for path in access.albums
+                if access.nodes[path]["enabled"] and (args.action == "grant" or name in access.local_group(path))
+            ]
         )
     else:
         if not args.key:
