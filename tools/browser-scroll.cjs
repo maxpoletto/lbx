@@ -208,6 +208,8 @@ async function checkKeyboard(browser) {
 
   // Follow the tag across a batch boundary, then return to its active card.
   await page.goto(base + "/_/search?tag=bike&view=albums");
+  await navigate("ArrowRight", "/_/search?tag=summer&view=albums");
+  await navigate("ArrowLeft", "/_/search?tag=bike&view=albums");
   await navigate("Enter", "/trips/ride-00?tag=bike");
   await key("ArrowLeft");
   assert.equal(page.url(), base + "/trips/ride-00?tag=bike");

@@ -88,3 +88,17 @@ def test_saved_tag_view_does_not_override_explicit_links_or_plain_search(deploye
     client.set_cookie("lbx_tag_view", "albums")
     page = client.get("/_/search?q=norway").text
     assert "tag-views" not in page and "data-photo=" in page and 'class="cover album-card"' in page
+
+
+def test_tag_arrows_follow_visible_menu_order_and_keep_view_and_language(deployed):
+    app, repo, snapshot = deployed
+    snapshot["site"]["featured_tags"] = ["travel", "invisible", "summer"]
+    repo.commit(snapshot, 1)
+    client = app.test_client()
+    first = unescape(client.get("/_/search?tag=travel&view=photos&lang=it").text)
+    assert 'rel="next" href="/_/search?tag=summer&view=photos&lang=it"' in first
+    assert 'rel="prev"' not in first and "invisible" not in first
+    last = unescape(client.get("/_/search?tag=summer&view=albums").text)
+    assert 'rel="prev" href="/_/search?tag=travel&view=albums"' in last
+    assert 'rel="next"' not in last
+    assert "Adjacent tags" not in client.get("/_/search?tag=summer&q=foo").text

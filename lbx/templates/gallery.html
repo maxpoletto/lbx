@@ -110,17 +110,20 @@
   {% endif %}
   {% if not section %}
   <div class="page-intro">
+    {% if view != 'home' %}
+    <div class="page-title">
     {% if view == 'search' %}
     <h1>{% if tag %}#{{ tag }}{% if query %} · {{ query }}{% endif %}{% elif query %}Results for “{{ query }}”{% else %}Search{% endif %}</h1>
-    {% elif view != 'home' %}
-    <div class="page-title">
+    {% else %}
     <h1>{% if node.private %}{{ icon('lock') }} {% endif %}{{ node.title }}</h1>
+    {% endif %}
     {% if node.neighbors %}
-    {% set kind = 'album' if view == 'album' else 'collection' %}
+    {% set kind = 'tag' if tag else 'album' if view == 'album' else 'collection' %}
     <nav class="collection-nav" aria-label="Adjacent {{ kind }}s">
       {% for direction, sibling in node.neighbors.items() %}
       {% set label = ('Previous' if direction == 'prev' else 'Next') ~ ' ' ~ kind ~ ' · ' ~ sibling.title %}
-      <a class="icon-button" rel="{{ direction }}" href="{{ link(sibling.url, node.filters) }}"
+      {% set href = url_for('search', tag=sibling.title, view=tag_view, **locale) if tag else link(sibling.url, node.filters) %}
+      <a class="icon-button" rel="{{ direction }}" href="{{ href }}"
          title="{{ label }}" aria-label="{{ label }}" aria-keyshortcuts="{{ 'ArrowLeft' if direction == 'prev' else 'ArrowRight' }}">
         {{ icon('chevron') }}
       </a>

@@ -446,21 +446,23 @@ def create_app(data_dir=None, api_key=None, storage=None):
             )
         return albums + " AND n.parent=? ORDER BY n.path", (labels, filters["parent"])
 
-    def neighbors(rows, path):
+    def adjacent(rows, field, current):
         """Rows must be in display order and already filtered for this viewer."""
-        rows = list(rows)
-        index = next((i for i, row in enumerate(rows) if row["path"] == path), None)
+        index = next((i for i, row in enumerate(rows) if row[field] == current), None)
         if index is None:
             return {}, None
-        links = {}
-        for direction, position in (("prev", index - 1), ("next", index + 1)):
-            if 0 <= position < len(rows):
-                row = rows[position]
-                links[direction] = {
-                    "url": content_url(row["path"]),
-                    "title": text_value(json.loads(row["title"]), g.lang),
-                }
-        return links, index
+        return {
+            direction: rows[position]
+            for direction, position in (("prev", index - 1), ("next", index + 1))
+            if 0 <= position < len(rows)
+        }, index
+
+    def neighbors(rows, path):
+        peers, index = adjacent(list(rows), "path", path)
+        return {
+            direction: {"url": content_url(row["path"]), "title": text_value(json.loads(row["title"]), g.lang)}
+            for direction, row in peers.items()
+        }, index
 
     def page_params(index):
         return {"page": index // CARD_PAGE_SIZE + 1} if index >= CARD_PAGE_SIZE else {}
@@ -609,11 +611,17 @@ def create_app(data_dir=None, api_key=None, storage=None):
             if tiles:
                 return card_batch(db, page, album_count, albums=albums)
             context = common(db, visible_collections(db))
+            results = {"up": "/", "up_params": {}, "neighbors": {}}
+            if tag and not q:
+                peers, index = adjacent(context["featured"], "title", tag)
+                results["neighbors"] = peers
+                if index is not None and index >= HOME_PREVIEW:
+                    results["up_params"] = {"section": "tags", **page_params(index)}
             return render_template(
                 "gallery.html",
                 **context,
                 view="search",
-                node=None,
+                node=results,
                 grid=grid,
                 breadcrumbs=[],
                 albums=albums,
