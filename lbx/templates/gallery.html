@@ -82,6 +82,7 @@
      sizes="100vw" alt="" fetchpriority="high">
 {% endif %}
 <main class="page-content" data-view="{{ view }}"
+      {% if node and node.first_album %}data-album="{{ link(node.first_album) }}"{% endif %}
       {% if view != 'home' or section %}data-up="{{ link(node.up, node.up_params) if node and node.up else link('/') }}"{% endif %}>
   {% if view != 'home' or section %}
   <nav class="breadcrumbs" aria-label="Breadcrumb">

@@ -17,30 +17,63 @@ function closeMenus(event) {
 }
 document.addEventListener("click", closeMenus);
 document.addEventListener("focusin", closeMenus);
+const gallery = document.querySelector("main[data-view]");
 const peerNav = document.querySelector(".collection-nav");
-document.addEventListener("keydown", (event) => {
-  if (peerNav && (event.key === "ArrowLeft" || event.key === "ArrowRight")) {
-    if (event.defaultPrevented || event.isComposing || event.altKey || event.metaKey ||
-        event.ctrlKey || event.shiftKey || event.target.isContentEditable ||
-        event.target.closest("input, textarea, select, dialog, .main-nav") || $("lightbox")?.open ||
-        document.querySelector(".main-nav details[open]")) return;
-    const rel = event.key === "ArrowLeft" ? "prev" : "next";
-    const link = peerNav.querySelector(`[rel="${rel}"]`);
-    if (link) {
-      event.preventDefault();
-      link.click();
-    }
-  }
-  if (event.key === "/" && !event.target.closest("input, textarea, select") && !$("lightbox")?.open) {
-    const search = $("search");
-    if (search) { event.preventDefault(); search.focus(); }
-  }
-  if (event.key === "Escape") {
-    const menu = document.querySelector(".main-nav details[open]");
-    if (menu) {
+
+// A tab can remember its place without making a server session or changing a share link.
+function remember(key, value) {
+  try {
+    if (value == null) sessionStorage.removeItem(key);
+    else sessionStorage.setItem(key, JSON.stringify(value));
+  } catch { /* Storage is optional. */ }
+}
+
+function recall(key) {
+  try { return JSON.parse(sessionStorage.getItem(key)); }
+  catch { return null; }
+}
+
+let enterPhoto;
+function enterGallery() {
+  if (gallery.dataset.album) return location.assign(gallery.dataset.album);
+  const album = gallery.querySelector(".album-card");
+  if (album && gallery.dataset.view !== "home") return album.click();
+  if (enterPhoto) return enterPhoto();
+  gallery.querySelector(".cover, [data-photo]")?.click();
+}
+
+function plainKey(event) {
+  return !event.defaultPrevented && !event.isComposing && !event.altKey && !event.metaKey &&
+    !event.ctrlKey && !event.shiftKey && !event.target.isContentEditable;
+}
+
+document.addEventListener("keydown", event => {
+  if (!gallery || !plainKey(event) || event.target.closest("input, textarea, select, dialog") ||
+      document.querySelector("dialog[open]")) return;
+  const menu = document.querySelector(".main-nav details[open]");
+  if (menu) {
+    if (event.key === "Escape") {
       menu.open = false;
       menu.querySelector("summary").focus();
     }
+    return;
+  }
+  if (event.key === "/") {
+    event.preventDefault();
+    $("search")?.focus();
+  } else if (event.key === "Escape" && gallery.dataset.up && !event.repeat) {
+    event.preventDefault();
+    const up = new URL(gallery.dataset.up, location.origin);
+    remember("lbx:return", {to: up.href, path: location.pathname, tag: new URL(location.href).searchParams.get("tag")});
+    location.assign(up);
+  } else if (event.key === "Enter" && !event.repeat && !event.target.closest("a, button, summary")) {
+    event.preventDefault();
+    enterGallery();
+  } else if (peerNav && !event.target.closest(".main-nav") &&
+             (event.key === "ArrowLeft" || event.key === "ArrowRight")) {
+    const rel = event.key === "ArrowLeft" ? "prev" : "next";
+    event.preventDefault();
+    peerNav.querySelector(`[rel="${rel}"]`)?.click();
   }
 });
 
@@ -280,15 +313,6 @@ if (cards) {
     else url.searchParams.set("page", card.dataset.page);
     history.replaceState({returnCard: card.href}, "", url);
   });
-  window.addEventListener("pageshow", () => {
-    if (!history.state?.returnCard) return;
-    const card = [...cards.querySelectorAll(".cover")].find(link => link.href === history.state.returnCard);
-    if (!card) return;
-    requestAnimationFrame(() => {
-      card.focus({preventScroll: true});
-      card.scrollIntoView({block: "nearest", behavior: "instant"});
-    });
-  });
   enableScrolling(cards, cards.dataset, location.href, cards.dataset.label, (batch, position) => {
     for (const [kind, html] of Object.entries(batch.blocks)) {
       const shelf = cards.querySelector(`[data-kind="${kind}"]`);
@@ -297,6 +321,22 @@ if (cards) {
     }
   });
 }
+
+// Both browser Back and Escape return to the batch containing the active card.
+window.addEventListener("pageshow", () => {
+  const from = recall("lbx:return");
+  if (from) remember("lbx:return", null);
+  if (!history.state?.returnCard && from?.to !== location.href) return;
+  const card = [...document.querySelectorAll(".cover")].find(link => {
+    if (from?.to !== location.href) return link.href === history.state.returnCard;
+    if (link.pathname !== from.path) return false;
+    return !link.classList.contains("tag-card") || new URL(link.href).searchParams.get("tag") === from.tag;
+  });
+  if (card) {
+    card.focus({preventScroll: true});
+    card.scrollIntoView({block: "nearest", behavior: "instant"});
+  }
+});
 
 const dataElement = $("photo-data");
 if (dataElement && typeof HTMLDialogElement !== "undefined") {
@@ -319,6 +359,21 @@ if (dataElement && typeof HTMLDialogElement !== "undefined") {
     for (const photo of batch.photos) photos[photo.number - 1] = photo;
   }, dialog);
 
+  const positionKey = gallery.dataset.view === "album" ? "lbx:photo:" + data.base : null;
+  enterPhoto = () => {
+    const saved = positionKey && recall(positionKey);
+    if (saved?.revision === data.revision) {
+      const photo = photos.find(item => item?.filename === saved.filename);
+      if (photo) return show(photo.number - 1);
+      // The normal photo URL loads just the batch containing this filename.
+      const url = new URL(galleryURL);
+      url.pathname = data.base + "/" + encodeURIComponent(saved.filename);
+      location.assign(url);
+      return;
+    }
+    show(data.photos[0].number - 1);
+  };
+
   function detail(label, value) {
     if (!value) return;
     const term = document.createElement("dt");
@@ -331,6 +386,7 @@ if (dataElement && typeof HTMLDialogElement !== "undefined") {
   function show(next, updateURL = true) {
     index = next;
     const photo = photos[index];
+    if (positionKey) remember(positionKey, {revision: data.revision, filename: photo.filename});
     image.classList.add("loading");
     image.src = photo.image + "?size=large";
     image.alt = photo.has_title ? photo.title : "Photograph " + photo.number;
@@ -412,6 +468,7 @@ if (dataElement && typeof HTMLDialogElement !== "undefined") {
     }
   });
   dialog.addEventListener("keydown", (event) => {
+    if (!plainKey(event)) return;
     if (event.key === "ArrowRight") { event.preventDefault(); move(1); }
     if (event.key === "ArrowLeft") { event.preventDefault(); move(-1); }
   });

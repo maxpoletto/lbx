@@ -720,6 +720,10 @@ def create_app(data_dir=None, api_key=None, storage=None):
                 albums = cards(db, [node_dict(r) for r in rows if r["kind"] == "album"])
                 if request.args.get("tiles") == "1":
                     return card_batch(db, page, total, collections=folders, albums=albums)
+                # Enter should reach an album even when the first batch is all subfolders.
+                if totals.get("album") and not albums:
+                    query, arguments = album_sql({"parent": path})
+                    current["first_album"] = content_url(db.execute(query + " LIMIT 1", arguments).fetchone()["path"])
                 view = "folder"
             context = common(db, collections)
             navigate(db, current, collections)

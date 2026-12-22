@@ -137,6 +137,68 @@ async function checkGrid(browser, mobile) {
   await page.close();
 }
 
+async function checkKeyboard(browser) {
+  const base = process.argv[2];
+  const page = await browser.newPage();
+  page.setDefaultTimeout(3500);
+  const errors = [];
+  page.on("pageerror", error => errors.push(error.message));
+  const key = name => page.keyboard.press(name);
+  const navigate = async (name, path) => {
+    await key(name);
+    await page.waitForURL(base + path);
+  };
+  const viewer = page.locator("#lightbox");
+  const focused = selector => page.waitForFunction(s => document.activeElement.matches(s), selector);
+
+  // The first 24 cards are subfolders. Enter still opens the first album.
+  await page.goto(base + "/trips?lang=it");
+  await navigate("Enter", "/trips/norway?lang=it");
+  await key("ArrowLeft");
+  assert.equal(page.url(), base + "/trips/norway?lang=it");
+  await navigate("ArrowRight", "/trips/ride-00?lang=it");
+  await key("Enter");
+  await viewer.waitFor();
+  assert.equal(await page.locator("#lightbox-counter").innerText(), "01 / 02");
+  await key("ArrowRight");
+  await key("ArrowRight");
+  assert.equal(await page.locator("#lightbox-counter").innerText(), "02 / 02");
+  await navigate("Escape", "/trips/ride-00?lang=it");
+  await navigate("ArrowRight", "/trips/ride-01?lang=it");
+  await navigate("ArrowLeft", "/trips/ride-00?lang=it");
+  await key("Enter");
+  await viewer.waitFor();
+  assert.equal(await page.locator("#lightbox-counter").innerText(), "02 / 02");
+  await navigate("Escape", "/trips/ride-00?lang=it");
+  await navigate("Escape", "/trips?page=2&lang=it");
+  await focused('a.album-card[href="/trips/ride-00?lang=it"]');
+  await navigate("Escape", "/?lang=it");
+  await focused('a.folder-card[href="/trips?lang=it"]');
+
+  // Remember a photo outside the first batch across a real page navigation.
+  await page.goto(base + "/trips/norway/image-100.jpg?sort=name");
+  await viewer.waitFor();
+  await navigate("Escape", "/trips/norway?sort=name");
+  await navigate("ArrowRight", "/trips/ride-00");
+  await navigate("ArrowLeft", "/trips/norway");
+  await key("Enter");
+  await viewer.waitFor();
+  assert.match(page.url(), /image-100.jpg/);
+
+  // Follow the tag across a batch boundary, then return to its active card.
+  await page.goto(base + "/_/search?tag=bike&view=albums");
+  await navigate("Enter", "/trips/ride-00?tag=bike");
+  await key("ArrowLeft");
+  assert.equal(page.url(), base + "/trips/ride-00?tag=bike");
+  await page.goto(base + "/trips/ride-23?tag=bike");
+  await navigate("ArrowRight", "/trips/ride-24?tag=bike");
+  await navigate("Escape", "/_/search?tag=bike&view=albums&page=2");
+  await focused('a.album-card[href="/trips/ride-24?tag=bike"]');
+  await navigate("Enter", "/trips/ride-24?tag=bike");
+  assert.deepEqual(errors, []);
+  await page.close();
+}
+
 async function checkPagination(browser) {
   const page = await browser.newPage({javaScriptEnabled: false});
   page.setDefaultTimeout(4500);
@@ -159,6 +221,7 @@ async function checkPagination(browser) {
     await checkGrid(browser, false);
     await checkGrid(browser, true);
     await checkPagination(browser);
+    await checkKeyboard(browser);
   } finally {
     await browser.close();
   }
