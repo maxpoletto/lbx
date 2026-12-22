@@ -102,7 +102,9 @@ With the same Playwright setup, run the scrolling tests against a temporary
 105-photo album and a collection spanning four batches of cards. This
 command starts its own local server and checks desktop and mobile browsing,
 Back navigation, the lightbox, retries, library changes and the page links
-available without JavaScript.
+available without JavaScript. Keyboard tests follow a tag across batches,
+return to the active card, reopen a photo outside the first batch and check
+that the shortcuts dialog leaves the viewer in place.
 
 ```sh
 LBX_BROWSER_TESTS=1 ./dev pytest -q tests/test_photo_batches.py

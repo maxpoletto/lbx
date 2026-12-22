@@ -235,6 +235,8 @@ are filtered by current authorization in SQL before pagination.
 ```
 /trips/norway
 /trips/norway/fjord.jpg
+/trips/norway?tag=travel         # step through albums matching the tag
+/trips/norway?via=recent         # step through recent albums
 /norway                          # alias, redirects to canonical album
 /norway/fjord.jpg                # alias + filename, redirects
 /_/m/<stable-source-public-id>?size=medium&fmt=jpeg
@@ -536,6 +538,20 @@ into its own grid with a full count. Opening a card records its batch on
 the current history entry so Back can restore it without fetching all
 preceding cards. SQL indexes and FTS avoid loading the whole media library
 to render a page.
+
+Album links from tag and search results carry `tag` and/or `q`. The home
+preview uses `via=home` and the expanded recent list uses `via=recent`.
+These parameters select the order for previous and next links. They never
+filter the photos inside an album. A direct album link or a stale filter
+falls back to accessible siblings. The server derives the return URL and
+batch from the current album's position in the authorized list.
+
+Each server process caches up to 16 lists of album paths and titles, keyed
+by revision, query, active key names and filters. Gallery pages keep their
+`private, no-store` policy. The browser remembers the last photo filename
+and revision for each visited album in tab session storage. Forgetting
+sharing keys clears those positions in that tab. Navigation still works
+when storage is unavailable.
 
 Sync still serializes a full metadata snapshot and rebuilds effective metadata
 in O(N), with a 128 MiB HTTP request limit. A streaming/delta protocol, job queue,

@@ -51,8 +51,9 @@ Explore the private demo collection with an invitation:
 ./dev lbx --root .demo/library access share keepsakes --key family
 ```
 
-Use arrow keys or swipe to move between photographs, **Esc** to close, and **/**
-to search. Photographs also have ordinary links that work without JavaScript.
+Press **?** for [keyboard shortcuts](#keyboard-navigation). Use the arrow
+keys or swipe to move between photographs. Photographs also have ordinary
+links that work without JavaScript.
 
 ## Use your own photographs
 
@@ -240,6 +241,32 @@ local `readme.md` supplies the description
 when the manifest omits it or sets it to empty text, including when there is no
 album manifest.
 
+### Keyboard navigation
+
+Use **←** and **→** to move at the current level, **Enter** to go deeper
+and **Esc** to go back up. For example, open `2025/`, press **→** to move
+to `2026/`, then **Enter** to open the first album. Arrow through albums
+until you find one you like. Press **Enter** again to browse its photos.
+**Esc** returns to that album so you can arrow to the next one.
+
+| Where you are | ← / → | Enter | Esc |
+| --- | --- | --- | --- |
+| Collection | Sibling collection | First album, or a subcollection | Parent collection or home |
+| Featured tag | Adjacent tag in menu order | Open the first result | Tags or home |
+| Album | Adjacent album in the list | First or last viewed photo | Return to the list |
+| Photo viewer | Previous or next photo | Activate the focused control | Return to the grid |
+
+The arrows beside a title follow the same order. Navigation stops at each
+end and skips anything you can't view. Open an album from **#bike** to step
+through matching albums, even across different years. Each album opens in
+full. Recent albums keep their recency order. A direct album link follows
+the directory order within its collection.
+
+**Enter** activates a focused card or control. The tab remembers the last
+photo viewed in each album until the library revision changes or you forget
+sharing keys. **↑** and **↓** scroll the page. Press **/** to search or
+**?** to see the shortcuts. **Esc** dismisses an open menu or dialog first.
+
 ### Gallery navigation
 
 The home page previews up to two rows each of top-level collections, tags
@@ -253,10 +280,6 @@ Collections, tag results and the full lists behind **More** load 24 cards
 at a time as you scroll. Open an album and use **Back** to return to its
 card. With JavaScript off, use **Previous** and **Next** to change pages.
 The Collections and Tags menus are available throughout the gallery.
-
-Inside a collection, use **←** and **→** or the arrows beside its title
-to move between visible collections with the same parent, in directory
-order. For example, jump from `2024/` to `2025/` without going back home.
 
 Visitors see a collection only when they can open at least one album
 somewhere inside it. For example, if every album under `2002/` is disabled,
