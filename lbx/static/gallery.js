@@ -42,14 +42,26 @@ function enterGallery() {
   gallery.querySelector(".cover, [data-photo]")?.click();
 }
 
+const shortcuts = $("shortcuts");
+if (shortcuts?.showModal) {
+  $("show-shortcuts").hidden = false;
+  $("show-shortcuts").addEventListener("click", () => shortcuts.showModal());
+}
+
 function plainKey(event) {
   return !event.defaultPrevented && !event.isComposing && !event.altKey && !event.metaKey &&
-    !event.ctrlKey && !event.shiftKey && !event.target.isContentEditable;
+    !event.ctrlKey && (!event.shiftKey || event.key === "?") && !event.target.isContentEditable;
 }
 
 document.addEventListener("keydown", event => {
-  if (!gallery || !plainKey(event) || event.target.closest("input, textarea, select, dialog") ||
-      document.querySelector("dialog[open]")) return;
+  if (!gallery || !plainKey(event) || event.target.closest("input, textarea, select")) return;
+  if (event.key === "?" && shortcuts?.showModal && !event.repeat) {
+    event.preventDefault();
+    if (shortcuts.open) shortcuts.close();
+    else shortcuts.showModal();
+    return;
+  }
+  if (document.querySelector("dialog[open]")) return;
   const menu = document.querySelector(".main-nav details[open]");
   if (menu) {
     if (event.key === "Escape") {

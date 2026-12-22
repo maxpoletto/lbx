@@ -151,14 +151,26 @@ async function checkKeyboard(browser) {
   const viewer = page.locator("#lightbox");
   const focused = selector => page.waitForFunction(s => document.activeElement.matches(s), selector);
 
+  async function shortcuts() {
+    const help = page.getByRole("dialog", {name: "Keyboard shortcuts"});
+    await key("?");
+    await help.waitFor();
+    await key("ArrowRight");
+    await key("Escape");
+    await help.waitFor({state: "hidden"});
+  }
+
   // The first 24 cards are subfolders. Enter still opens the first album.
   await page.goto(base + "/trips?lang=it");
+  await shortcuts();
   await navigate("Enter", "/trips/norway?lang=it");
   await key("ArrowLeft");
   assert.equal(page.url(), base + "/trips/norway?lang=it");
   await navigate("ArrowRight", "/trips/ride-00?lang=it");
   await key("Enter");
   await viewer.waitFor();
+  await shortcuts();
+  assert.ok(await viewer.isVisible());
   assert.equal(await page.locator("#lightbox-counter").innerText(), "01 / 02");
   await key("ArrowRight");
   await key("ArrowRight");
@@ -184,6 +196,15 @@ async function checkKeyboard(browser) {
   await key("Enter");
   await viewer.waitFor();
   assert.match(page.url(), /image-100.jpg/);
+
+  await page.goto(base + "/trips/ride-00");
+  await key("/");
+  await page.keyboard.type("bike?");
+  await key("ArrowLeft");
+  assert.equal(await page.locator("#search").inputValue(), "bike?");
+  assert.equal(await page.locator("#shortcuts").isVisible(), false);
+  await key("Escape");
+  assert.equal(page.url(), base + "/trips/ride-00");
 
   // Follow the tag across a batch boundary, then return to its active card.
   await page.goto(base + "/_/search?tag=bike&view=albums");

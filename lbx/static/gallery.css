@@ -238,7 +238,7 @@ kbd { font: 12px/18px monospace; color: #d0dad5; border: 1px solid #ffffff47; bo
   .main-nav .dropdown { left: auto; right: 0; max-width: min(320px, 80vw) }
   .search-form { order: 1; width: 100% }
   .search-form input { padding: 7px 0; font-size: 16px }
-  kbd, .sort-form label { display: none }
+  .search-form kbd, .shortcut-toggle, .sort-form label { display: none }
   .cover-label { padding: 10px; gap: 5px }
   .cover-title, .folder-card .cover-title { font-size: 15px }
   .cover-count { font-size: 11px }
@@ -264,6 +264,28 @@ kbd { font: 12px/18px monospace; color: #d0dad5; border: 1px solid #ffffff47; bo
   .brand > :last-child { display: none }
   .photo-toolbar { flex-wrap: wrap }
   .cover-count .icon { display: none }
+}
+
+/* Keyboard help */
+.shortcut-toggle {
+  flex: none; width: 28px; height: 28px; border-radius: 50%; border: 1px solid #ffffff60;
+  background: transparent; font-size: 15px; color: #ecf1e9;
+}
+.shortcut-toggle:hover { background: #ffffff20 }
+.shortcuts {
+  width: min(430px, 94vw); color: var(--ink); background: var(--paper);
+  border: 1px solid var(--line); border-radius: 10px; padding: 22px 26px;
+  box-shadow: 0 16px 60px #09171240;
+}
+.shortcuts::backdrop { background: #0e211ca8 }
+.shortcuts form { display: flex; align-items: center; justify-content: space-between; gap: 8px }
+.shortcuts h2 { font: 24px/1.2 Georgia, serif }
+.shortcuts dl { display: grid; grid-template-columns: max-content 1fr; align-items: center; gap: 14px 20px; margin: 14px 0 4px; padding-top: 18px; border-top: 1px solid var(--line) }
+.shortcuts dt { text-align: right }
+.shortcuts dd { font-size: 14px; margin: 0 }
+.shortcuts kbd {
+  display: inline-block; min-width: 28px; text-align: center; padding: 3px 6px; font-size: 14px;
+  color: var(--green); border: 1px solid #c5d2c4; background: white; box-shadow: 0 1px 0 #c5d2c4;
 }
 
 /* Viewer and standalone pages */
