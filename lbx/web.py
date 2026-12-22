@@ -446,6 +446,13 @@ def create_app(data_dir=None, api_key=None, storage=None):
             )
         return albums + " AND n.parent=? ORDER BY n.path", (labels, filters["parent"])
 
+    @lru_cache(maxsize=16)
+    def album_order(revision, query, params):
+        # Reuse only the paths and titles. The bound parameters include the
+        # viewer's active access labels as well as any search and tag filters.
+        with repository.connect() as db:
+            return db.execute(f"SELECT path,title FROM ({query})", params).fetchall()
+
     def adjacent(rows, field, current):
         """Rows must be in display order and already filtered for this viewer."""
         index = next((i for i, row in enumerate(rows) if row[field] == current), None)
@@ -467,7 +474,7 @@ def create_app(data_dir=None, api_key=None, storage=None):
     def page_params(index):
         return {"page": index // CARD_PAGE_SIZE + 1} if index >= CARD_PAGE_SIZE else {}
 
-    def navigate(db, node, collections):
+    def navigate(db, node, collections, revision):
         """Choose neighbors and the page containing this card when going up."""
         parent = node["parent"]
         folders = [row for row in collections.values() if row["parent"] == parent]
@@ -481,7 +488,8 @@ def create_app(data_dir=None, api_key=None, storage=None):
             if not filters and request.args.get("via") in ("recent", "home"):
                 filters["via"] = request.args["via"]
             if filters:
-                links, index = neighbors(db.execute(*album_sql(filters)), node["path"])
+                query, params = album_sql(filters)
+                links, index = neighbors(album_order(revision, query, tuple(params)), node["path"])
                 # The album may no longer match a bookmarked search.
                 if index is not None:
                     node.update(neighbors=links, filters=filters)
@@ -734,7 +742,7 @@ def create_app(data_dir=None, api_key=None, storage=None):
                     current["first_album"] = content_url(db.execute(query + " LIMIT 1", arguments).fetchone()["path"])
                 view = "folder"
             context = common(db, collections)
-            navigate(db, current, collections)
+            navigate(db, current, collections, context["revision"])
             crumbs, parent = [], node["parent"]
             while parent is not None:
                 ancestor = db.execute("SELECT * FROM nodes WHERE path=?", (parent,)).fetchone()

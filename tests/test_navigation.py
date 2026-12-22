@@ -254,3 +254,22 @@ def test_albums_remember_recent_and_tag_order_across_collections(deployed):
     assert 'href="/Coast?via=recent"' in client.get("/?section=albums").text
     assert 'rel="prev" href="/Coast"' in client.get("/Lake?tag=missing").text
     assert "private/family" not in client.get("/Coast?via=recent").text
+
+
+@pytest.mark.parametrize("query", ["tag=summer", "via=recent"])
+def test_album_order_changes_with_viewer_and_revision(deployed, library, query):
+    app, repo, snapshot = deployed
+    guest = app.test_client()
+    shared = app.test_client()
+    target = "/trips/norway?" + query
+    for key in library[2]["access"].values():
+        shared.get("/", query_string={"key": key["token"]})
+    private = next(photo for photo in snapshot["media"] if photo["album"] == "private/family")
+    private["tags"] = ["summer"]
+    repo.commit(snapshot, 1)
+    assert "/private/family?" in shared.get(target).text
+    assert "/private/family?" not in guest.get(target).text
+    assert "/private/family?" in shared.get(target).text
+    next(node for node in snapshot["nodes"] if node["path"] == "private/family")["enabled"] = False
+    repo.commit(snapshot, 2)
+    assert "/private/family?" not in shared.get(target).text
