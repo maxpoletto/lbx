@@ -297,6 +297,50 @@ async function checkSelectMode(browser) {
   await page.close();
 }
 
+async function checkCursorBatches(browser) {
+  const base = process.argv[2];
+  const page = await browser.newPage({viewport: {width: 1280, height: 800}});
+  const {key, navigate, focused, errors} = keyboardControls(page);
+  // Make the arrow key request each batch, without viewport preloading.
+  await page.addInitScript(() => { delete window.IntersectionObserver; });
+  await page.goto(base + "/trips");
+  await key("Space");
+  await navigate("Enter", "/trips/side-00");
+  await focused('.album-card[href="/trips/side-00/stop"]');
+  await navigate("Escape", "/trips");
+  await focused('.folder-card[href="/trips/side-00"]');
+
+  // Five columns, 24 cards per batch. The fifth card in row five arrives
+  // with the first albums. Keep the same column when changing sections.
+  for (let i = 0; i < 5; i++) await key("ArrowRight");
+  await focused('.folder-card[href="/trips/side-04"]');
+  for (let i = 0; i < 4; i++) await key("ArrowDown");
+  await focused('.folder-card[href="/trips/side-24"]');
+  await key("ArrowDown");
+  await navigate("Enter", "/trips/ride-03");
+  await navigate("Escape", "/trips?page=2");
+  await focused('.album-card[href="/trips/ride-03"]');
+
+  // After going up, the previous batch is above the first visible card.
+  await key("ArrowUp");
+  await focused('.folder-card[href="/trips/side-24"]');
+  await key("ArrowUp");
+  await focused('.folder-card[href="/trips/side-19"]');
+
+  await page.goto(base + "/trips/norway?sort=name");
+  await page.setViewportSize({width: 390, height: 844});
+  await page.waitForFunction(() => getComputedStyle(document.querySelector("#photo-grid"))
+    .gridTemplateColumns.split(" ").length === 2);
+  await key("ArrowRight");
+  for (let i = 0; i < 24; i++) await key("ArrowDown");
+  await focused('[data-photo="49"]');
+  await key("Enter");
+  await page.locator("#lightbox[open]").waitFor();
+  assert.match(page.url(), /image-050.jpg/);
+  assert.deepEqual(errors, []);
+  await page.close();
+}
+
 async function checkPagination(browser) {
   const page = await browser.newPage({javaScriptEnabled: false});
   page.setDefaultTimeout(4500);
@@ -321,6 +365,7 @@ async function checkPagination(browser) {
     await checkPagination(browser);
     await checkKeyboard(browser);
     await checkSelectMode(browser);
+    await checkCursorBatches(browser);
   } finally {
     await browser.close();
   }

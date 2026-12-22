@@ -45,6 +45,7 @@ document.querySelector(".sign-out")?.form.addEventListener("submit", () => {
 const tileSelector = ".cover, [data-photo]";
 let selecting = false;
 let cursor;
+let loadMore;
 
 function focusTile(tile) {
   tile.focus({preventScroll: true});
@@ -71,31 +72,43 @@ function setSelectMode(active, returningTo) {
 
 // Follow the rendered rows, including across sections with different widths.
 // Only measure the current and adjacent rows. Home previews hide extra cards.
-function moveCursor(key) {
-  if (!cursor?.getClientRects().length) return setSelectMode(true);
+function cursorTarget(key, step) {
   const tiles = [...gallery.querySelectorAll(tileSelector)];
   const origin = cursor.getBoundingClientRect();
-  const step = key === "ArrowLeft" || key === "ArrowUp" ? -1 : 1;
   const horizontal = key === "ArrowLeft" || key === "ArrowRight";
   let next, row;
   let distance = Infinity;
   for (let i = tiles.indexOf(cursor) + step; tiles[i]; i += step) {
     const box = tiles[i].getClientRects()[0];
     if (!box) continue;
-    if (horizontal) {
-      if (box.top === origin.top) next = tiles[i];
-      break;
-    }
+    if (horizontal) return {tile: box.top === origin.top ? tiles[i] : null};
     if (box.top === origin.top) continue;
-    if (next && box.top !== row) break;
+    if (next && box.top !== row) return {tile: next};
     const dx = Math.abs(box.left + box.width / 2 - (origin.left + origin.width / 2));
+    if (dx === 0) return {tile: tiles[i]};
     if (dx < distance) {
       next = tiles[i];
       row = box.top;
       distance = dx;
     }
   }
-  if (next) focusTile(next);
+  return {tile: next, atEdge: true};
+}
+
+async function moveCursor(key) {
+  if (!cursor?.getClientRects().length) return setSelectMode(true);
+  const step = key === "ArrowLeft" || key === "ArrowUp" ? -1 : 1;
+  let target = cursorTarget(key, step);
+  // A batch can end partway through a row. Share any pending viewport
+  // request, then measure again unless the user has moved on.
+  const pending = target.atEdge && loadMore?.(step);
+  if (pending) {
+    const start = cursor;
+    await pending;
+    if (cursor !== start || document.activeElement !== start) return;
+    target = cursorTarget(key, step);
+  }
+  if (target.tile) focusTile(target.tile);
 }
 
 let enterPhoto;
@@ -291,8 +304,8 @@ if (grid) density.addEventListener("click", () => {
   try { localStorage.setItem("lbx-compact", String(compact)); } catch { /* Private browsing. */ }
 });
 
-// Keep one contiguous range around the requested page. The lightbox can
-// request the same pending batch as the viewport at either boundary.
+// A page has one scrolling list of covers or photos. The viewport, cursor
+// and lightbox share its contiguous range and pending requests at both ends.
 function enableScrolling(container, data, galleryURL, label, insert, dialog) {
   const page = Number(data.page);
   const pages = Number(data.pages);
@@ -405,7 +418,7 @@ gallery?.addEventListener("click", event => {
 });
 
 if (cards) {
-  enableScrolling(cards, cards.dataset, location.href, cards.dataset.label, (batch, position) => {
+  loadMore = enableScrolling(cards, cards.dataset, location.href, cards.dataset.label, (batch, position) => {
     for (const [kind, html] of Object.entries(batch.blocks)) {
       const shelf = cards.querySelector(`[data-kind="${kind}"]`);
       shelf.insertAdjacentHTML(position, html);
@@ -449,7 +462,7 @@ if (dataElement && typeof HTMLDialogElement !== "undefined") {
   const galleryURL = new URL(data.base, location.origin);
   galleryURL.search = location.search;
   if (data.selected) galleryURL.searchParams.delete("page");
-  const loadMore = enableScrolling(grid, data, galleryURL, "photographs", (batch, position) => {
+  loadMore = enableScrolling(grid, data, galleryURL, "photographs", (batch, position) => {
     grid.insertAdjacentHTML(position, batch.html);
     for (const photo of batch.photos) photos[photo.number - 1] = photo;
   }, dialog);
