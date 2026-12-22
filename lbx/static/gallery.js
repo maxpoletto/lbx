@@ -42,13 +42,70 @@ document.querySelector(".sign-out")?.form.addEventListener("submit", () => {
   } catch { /* Storage is optional. */ }
 });
 
+const tileSelector = ".cover, [data-photo]";
+let selecting = false;
+let cursor;
+
+function focusTile(tile) {
+  tile.focus({preventScroll: true});
+  tile.scrollIntoView({block: "nearest", behavior: "instant"});
+}
+
+// Tab, a click or closing the viewer can also move the cursor.
+gallery?.addEventListener("focusin", event => {
+  if (selecting && event.target.matches(tileSelector)) cursor = event.target;
+});
+
+function setSelectMode(active, returningTo) {
+  selecting = active;
+  gallery.classList.toggle("selecting", active);
+  if (active) {
+    cursor = returningTo || gallery.querySelector(tileSelector);
+    if (cursor) focusTile(cursor);
+  } else {
+    cursor?.blur();
+    cursor = null;
+    if (returningTo) focusTile(returningTo);
+  }
+}
+
+// Follow the rendered rows, including across sections with different widths.
+// Only measure the current and adjacent rows. Home previews hide extra cards.
+function moveCursor(key) {
+  if (!cursor?.getClientRects().length) return setSelectMode(true);
+  const tiles = [...gallery.querySelectorAll(tileSelector)];
+  const origin = cursor.getBoundingClientRect();
+  const step = key === "ArrowLeft" || key === "ArrowUp" ? -1 : 1;
+  const horizontal = key === "ArrowLeft" || key === "ArrowRight";
+  let next, row;
+  let distance = Infinity;
+  for (let i = tiles.indexOf(cursor) + step; tiles[i]; i += step) {
+    const box = tiles[i].getClientRects()[0];
+    if (!box) continue;
+    if (horizontal) {
+      if (box.top === origin.top) next = tiles[i];
+      break;
+    }
+    if (box.top === origin.top) continue;
+    if (next && box.top !== row) break;
+    const dx = Math.abs(box.left + box.width / 2 - (origin.left + origin.width / 2));
+    if (dx < distance) {
+      next = tiles[i];
+      row = box.top;
+      distance = dx;
+    }
+  }
+  if (next) focusTile(next);
+}
+
 let enterPhoto;
 function enterGallery() {
+  if (selecting) return cursor?.click();
   if (gallery.dataset.album) return location.assign(gallery.dataset.album);
   const album = gallery.querySelector(".album-card");
   if (album && gallery.dataset.view !== "home") return album.click();
   if (enterPhoto) return enterPhoto();
-  gallery.querySelector(".cover, [data-photo]")?.click();
+  gallery.querySelector(tileSelector)?.click();
 }
 
 const shortcuts = $("shortcuts");
@@ -82,6 +139,12 @@ document.addEventListener("keydown", event => {
   if (event.key === "/") {
     event.preventDefault();
     $("search")?.focus();
+  } else if (event.key === " " && !event.target.closest("button, summary")) {
+    event.preventDefault();
+    if (!event.repeat) {
+      setSelectMode(!selecting);
+      remember("lbx:select", selecting);
+    }
   } else if (event.key === "Escape" && gallery.dataset.up && !event.repeat) {
     event.preventDefault();
     const up = new URL(gallery.dataset.up, location.origin);
@@ -90,11 +153,15 @@ document.addEventListener("keydown", event => {
   } else if (event.key === "Enter" && !event.repeat && !event.target.closest("a, button, summary")) {
     event.preventDefault();
     enterGallery();
-  } else if (peerNav && !event.target.closest(".main-nav") &&
-             (event.key === "ArrowLeft" || event.key === "ArrowRight")) {
-    const rel = event.key === "ArrowLeft" ? "prev" : "next";
-    event.preventDefault();
-    peerNav.querySelector(`[rel="${rel}"]`)?.click();
+  } else if (event.key.startsWith("Arrow") && !event.target.closest(".main-nav")) {
+    if (selecting) {
+      event.preventDefault();
+      moveCursor(event.key);
+    } else if (peerNav && (event.key === "ArrowLeft" || event.key === "ArrowRight")) {
+      const rel = event.key === "ArrowLeft" ? "prev" : "next";
+      event.preventDefault();
+      peerNav.querySelector(`[rel="${rel}"]`)?.click();
+    }
   }
 });
 
@@ -277,7 +344,7 @@ function enableScrolling(container, data, galleryURL, label, insert, dialog) {
       edge.button.textContent = "Gallery changed. Reload";
       return;
     }
-    const anchor = direction < 0 ? container.querySelector(".cover, [data-photo]") : null;
+    const anchor = direction < 0 ? container.querySelector(tileSelector) : null;
     const top = anchor?.getBoundingClientRect().top;
     insert(batch, direction < 0 ? "afterbegin" : "beforeend");
     edge.page += direction;
@@ -323,17 +390,21 @@ function enableScrolling(container, data, galleryURL, label, insert, dialog) {
 }
 
 const cards = $("card-list");
-if (cards) {
-  // Back may reload the page. Start it at the batch containing the selected
-  // card instead of fetching every intervening batch to restore the position.
-  cards.addEventListener("click", event => {
-    const card = event.target.closest(".cover");
-    if (!card || event.defaultPrevented || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
-    const url = new URL(location.href);
+// Back may reload the page. Start it at the batch containing the selected
+// card instead of fetching every intervening batch to restore the position.
+gallery?.addEventListener("click", event => {
+  if (!cards && !selecting) return;
+  const card = event.target.closest(".cover");
+  if (!card || event.defaultPrevented || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+  const url = new URL(location.href);
+  if (cards) {
     if (card.dataset.page === "1") url.searchParams.delete("page");
     else url.searchParams.set("page", card.dataset.page);
-    history.replaceState({returnCard: card.href}, "", url);
-  });
+  }
+  history.replaceState({returnCard: card.href}, "", url);
+});
+
+if (cards) {
   enableScrolling(cards, cards.dataset, location.href, cards.dataset.label, (batch, position) => {
     for (const [kind, html] of Object.entries(batch.blocks)) {
       const shelf = cards.querySelector(`[data-kind="${kind}"]`);
@@ -344,19 +415,22 @@ if (cards) {
 }
 
 // Both browser Back and Escape return to the batch containing the active card.
-window.addEventListener("pageshow", () => {
+function returnCard() {
   const from = recall("lbx:return");
   if (from) remember("lbx:return", null);
   if (!history.state?.returnCard && from?.to !== location.href) return;
-  const card = [...document.querySelectorAll(".cover")].find(link => {
+  const card = [...gallery.querySelectorAll(".cover")].find(link => {
     if (from?.to !== location.href) return link.href === history.state.returnCard;
     if (link.pathname !== from.path) return false;
     return !link.classList.contains("tag-card") || new URL(link.href).searchParams.get("tag") === from.tag;
   });
-  if (card) {
-    card.focus({preventScroll: true});
-    card.scrollIntoView({block: "nearest", behavior: "instant"});
-  }
+  return card?.getClientRects().length ? card : null;
+}
+
+// Enable the cursor as soon as the grid is ready, even if images are still loading.
+if (gallery && recall("lbx:select")) setSelectMode(true, returnCard());
+window.addEventListener("pageshow", event => {
+  if (gallery && (event.persisted || !selecting)) setSelectMode(recall("lbx:select") === true, returnCard());
 });
 
 const dataElement = $("photo-data");
@@ -482,6 +556,7 @@ if (dataElement && typeof HTMLDialogElement !== "undefined") {
     document.body.style.overflow = "";
     history.replaceState(null, "", galleryURL);
     const tile = grid.querySelector(`[data-photo="${index}"]`);
+    if (selecting) return focusTile(tile);
     tile.focus({preventScroll: true});
     const bounds = tile.getBoundingClientRect();
     if (bounds.top >= innerHeight || bounds.bottom <= 0) {

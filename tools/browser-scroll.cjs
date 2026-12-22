@@ -137,19 +137,24 @@ async function checkGrid(browser, mobile) {
   await page.close();
 }
 
-async function checkKeyboard(browser) {
-  const base = process.argv[2];
-  const page = await browser.newPage();
+function keyboardControls(page) {
   page.setDefaultTimeout(3500);
   const errors = [];
   page.on("pageerror", error => errors.push(error.message));
   const key = name => page.keyboard.press(name);
   const navigate = async (name, path) => {
     await key(name);
-    await page.waitForURL(base + path);
+    await page.waitForURL(process.argv[2] + path);
   };
-  const viewer = page.locator("#lightbox");
   const focused = selector => page.waitForFunction(s => document.activeElement.matches(s), selector);
+  return {key, navigate, focused, errors};
+}
+
+async function checkKeyboard(browser) {
+  const base = process.argv[2];
+  const page = await browser.newPage();
+  const {key, navigate, focused, errors} = keyboardControls(page);
+  const viewer = page.locator("#lightbox");
 
   async function shortcuts() {
     const help = page.getByRole("dialog", {name: "Keyboard shortcuts"});
@@ -222,6 +227,76 @@ async function checkKeyboard(browser) {
   await page.close();
 }
 
+async function checkSelectMode(browser) {
+  const base = process.argv[2];
+  const page = await browser.newPage({viewport: {width: 1280, height: 800}});
+  const {key, navigate, focused, errors} = keyboardControls(page);
+
+  // The home page has separate rows for collections, tags and recent albums.
+  await page.goto(base + "/");
+  await key("Space");
+  await focused('.folder-card[href="/trips"]');
+  await key("ArrowDown");
+  await focused('.tag-card[href*="tag=bike"]');
+  await navigate("Enter", "/_/search?tag=bike&view=albums");
+  await focused('.album-card[href="/trips/ride-00?tag=bike"]');
+  await key("ArrowRight");
+  await key("ArrowDown");
+  await focused('.album-card[href="/trips/ride-06?tag=bike"]');
+  await key("ArrowUp");
+  await navigate("Enter", "/trips/ride-01?tag=bike");
+
+  // No arrow may leave the album, even at an edge or on a short row.
+  await focused('[data-photo="0"]');
+  await key("ArrowLeft");
+  await key("ArrowRight");
+  await key("ArrowRight");
+  await key("ArrowDown");
+  await focused('[data-photo="1"]');
+  await key("Enter");
+  await page.locator("#lightbox[open]").waitFor();
+  assert.equal(await page.locator("#lightbox-counter").innerText(), "02 / 02");
+  await key("ArrowLeft");
+  await navigate("Escape", "/trips/ride-01?tag=bike");
+  await focused('[data-photo="0"]');
+  await navigate("Escape", "/_/search?tag=bike&view=albums");
+  await focused('.album-card[href="/trips/ride-01?tag=bike"]');
+  await key("ArrowRight");
+  await navigate("Enter", "/trips/ride-02?tag=bike");
+  await focused('[data-photo="0"]');
+
+  // Search and the shortcuts dialog keep their own keyboard controls.
+  await key("?");
+  await key("Escape");
+  await key("/");
+  await page.keyboard.type("a b");
+  assert.equal(await page.locator("#search").inputValue(), "a b");
+  await page.locator("#search").blur();
+  await key("ArrowRight");
+  await focused('[data-photo="1"]');
+  await key("Space");
+  await navigate("ArrowRight", "/trips/ride-03?tag=bike");
+  await navigate("ArrowLeft", "/trips/ride-02?tag=bike");
+
+  // Toggling select mode on an already focused tile must restore its cursor.
+  await key("Enter");
+  await page.locator("#lightbox[open]").waitFor();
+  await navigate("Escape", "/trips/ride-02?tag=bike");
+  await focused('[data-photo="0"]');
+  await key("Space");
+  await key("ArrowRight");
+  await focused('[data-photo="1"]');
+  await navigate("Escape", "/_/search?tag=bike&view=albums");
+  await navigate("Escape", "/");
+  await focused('.tag-card[href*="tag=bike"]');
+  await key("ArrowRight");
+  await navigate("Enter", "/_/search?tag=summer&view=albums");
+  await page.goBack();
+  await focused('.tag-card[href*="tag=summer"]');
+  assert.deepEqual(errors, []);
+  await page.close();
+}
+
 async function checkPagination(browser) {
   const page = await browser.newPage({javaScriptEnabled: false});
   page.setDefaultTimeout(4500);
@@ -245,6 +320,7 @@ async function checkPagination(browser) {
     await checkGrid(browser, true);
     await checkPagination(browser);
     await checkKeyboard(browser);
+    await checkSelectMode(browser);
   } finally {
     await browser.close();
   }

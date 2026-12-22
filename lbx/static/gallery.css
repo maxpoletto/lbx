@@ -266,6 +266,12 @@ kbd { font: 12px/18px monospace; color: #d0dad5; border: 1px solid #ffffff47; bo
   .cover-count .icon { display: none }
 }
 
+/* Keyboard navigation */
+.selecting .collection-nav { visibility: hidden }
+.selecting :is(.cover, .photo-tile):focus {
+  outline: 2px solid #008547; outline-offset: 1px; scroll-margin: var(--gap);
+}
+
 /* Keyboard help */
 .shortcut-toggle {
   flex: none; width: 28px; height: 28px; border-radius: 50%; border: 1px solid #ffffff60;
