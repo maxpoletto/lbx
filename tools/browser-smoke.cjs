@@ -189,8 +189,11 @@ async function checkPhotoOrder(page, columns) {
     await page.locator("[data-photo]").click();
     await page.waitForFunction(() => document.querySelector("#lightbox-image").naturalWidth > 0);
     await page.keyboard.press("Escape");
+    const rememberedPhotos = () => page.evaluate(() => Object.keys(sessionStorage).filter(key => key.startsWith("lbx:photo:")));
+    assert.ok((await rememberedPhotos()).some(key => key.includes("/keepsakes/")));
     await page.getByRole("button", {name: "Forget sharing keys"}).click();
     await page.waitForURL(base + "/");
+    assert.deepEqual(await rememberedPhotos(), []);
 
     const mobile = await browser.newPage({viewport: {width: 390, height: 844}, isMobile: true, hasTouch: true});
     mobile.on("pageerror", error => errors.push(error.message));

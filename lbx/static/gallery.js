@@ -33,6 +33,15 @@ function recall(key) {
   catch { return null; }
 }
 
+const photoPrefix = "lbx:photo:";
+document.querySelector(".sign-out")?.form.addEventListener("submit", () => {
+  try {
+    for (const key of Object.keys(sessionStorage)) {
+      if (key.startsWith(photoPrefix) || key === "lbx:return") sessionStorage.removeItem(key);
+    }
+  } catch { /* Storage is optional. */ }
+});
+
 let enterPhoto;
 function enterGallery() {
   if (gallery.dataset.album) return location.assign(gallery.dataset.album);
@@ -371,7 +380,7 @@ if (dataElement && typeof HTMLDialogElement !== "undefined") {
     for (const photo of batch.photos) photos[photo.number - 1] = photo;
   }, dialog);
 
-  const positionKey = gallery.dataset.view === "album" ? "lbx:photo:" + data.base : null;
+  const positionKey = gallery.dataset.view === "album" ? photoPrefix + data.base : null;
   enterPhoto = () => {
     const saved = positionKey && recall(positionKey);
     if (saved?.revision === data.revision) {
