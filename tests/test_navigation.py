@@ -204,3 +204,33 @@ def test_each_more_link_paginates_its_own_section(deployed):
         assert batch["blocks"][kind].count(f'class="cover {card}-card"') == remaining
         assert batch["total"] == 24 + remaining
     assert client.get("/?section=unknown").status_code == 404
+
+
+def test_album_arrows_follow_visible_siblings_and_stop_at_the_edges(deployed, library):
+    app, repo, snapshot = deployed
+    album = next(n for n in snapshot["nodes"] if n["path"] == "trips/norway")
+    for name in ("A", "Disabled", "Family", "Rigi & See"):
+        snapshot["nodes"].append(
+            dict(
+                album,
+                path="trips/" + name,
+                title=name,
+                aliases=[],
+                enabled=name != "Disabled",
+                acl=[["outer"]] if name == "Family" else [],
+            )
+        )
+    repo.commit(snapshot, 1)
+    client = app.test_client()
+    first = client.get("/trips/A?lang=it").text
+    assert 'rel="prev"' not in first
+    assert 'rel="next" href="/trips/Rigi%20%26%20See?lang=it"' in first
+    assert "Family" not in first and "Disabled" not in first
+    assert 'aria-label="Adjacent albums"' in first
+    assert 'rel="next"' not in client.get("/trips/norway/fjord.jpg").text
+    assert 'rel="prev" href="/trips/Rigi%20%26%20See"' in client.get("/trips/norway").text
+    client.get("/?key=" + library[2]["access"]["outer"]["token"])
+    assert 'rel="next" href="/trips/Family"' in client.get("/trips/A").text
+    next(key for key in snapshot["access"] if key["label"] == "outer")["expires_at"] = 0
+    repo.commit(snapshot, 2)
+    assert "/trips/Family" not in client.get("/trips/A").text

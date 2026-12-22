@@ -412,15 +412,19 @@ def create_app(data_dir=None, api_key=None, storage=None):
             "language": g.lang,
         }
 
-    def collection_neighbors(collections, node):
-        # visible_collections is already ordered by path, across all pages.
-        siblings = [path for path, row in collections.items() if row["parent"] == node["parent"]]
-        index = siblings.index(node["path"])
-        return {
-            direction: node_dict(collections[siblings[position]])
-            for direction, position in (("prev", index - 1), ("next", index + 1))
-            if 0 <= position < len(siblings)
-        }
+    def neighbors(rows, path):
+        """Rows must be in display order and already filtered for this viewer."""
+        rows = list(rows)
+        index = next(i for i, row in enumerate(rows) if row["path"] == path)
+        links = {}
+        for direction, position in (("prev", index - 1), ("next", index + 1)):
+            if 0 <= position < len(rows):
+                row = rows[position]
+                links[direction] = {
+                    "url": content_url(row["path"]),
+                    "title": text_value(json.loads(row["title"]), g.lang),
+                }
+        return links
 
     def cards(db, nodes):
         result = []
@@ -636,13 +640,20 @@ def create_app(data_dir=None, api_key=None, storage=None):
                     ).fetchone()
                     if banner:
                         current["banner_url"] = "/_/m/" + banner["public_id"]
+                siblings = db.execute(
+                    f"SELECT n.path,n.title FROM nodes n WHERE n.kind='album' AND n.parent=? AND {allowed_sql()} "
+                    "ORDER BY n.path",
+                    (node["parent"], canonical(g.labels)),
+                )
+                current["neighbors"] = neighbors(siblings, node["path"])
                 view = "album"
             collections = visible_collections(db)
             totals = {}
             if node["kind"] == "folder":
                 if path not in collections:
                     abort(404)
-                current["neighbors"] = collection_neighbors(collections, node)
+                siblings = (row for row in collections.values() if row["parent"] == node["parent"])
+                current["neighbors"] = neighbors(siblings, node["path"])
                 children = f"""FROM nodes n WHERE n.parent=? AND {allowed_sql()}
                     AND (n.kind='album' OR n.path IN (SELECT value FROM json_each(?)))"""
                 params = (path, canonical(g.labels), canonical(list(collections)))

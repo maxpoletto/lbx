@@ -17,15 +17,15 @@ function closeMenus(event) {
 }
 document.addEventListener("click", closeMenus);
 document.addEventListener("focusin", closeMenus);
-const collectionNav = document.querySelector(".collection-nav");
+const peerNav = document.querySelector(".collection-nav");
 document.addEventListener("keydown", (event) => {
-  if (collectionNav && (event.key === "ArrowLeft" || event.key === "ArrowRight")) {
+  if (peerNav && (event.key === "ArrowLeft" || event.key === "ArrowRight")) {
     if (event.defaultPrevented || event.isComposing || event.altKey || event.metaKey ||
         event.ctrlKey || event.shiftKey || event.target.isContentEditable ||
-        event.target.closest("input, textarea, select, dialog, .main-nav") ||
+        event.target.closest("input, textarea, select, dialog, .main-nav") || $("lightbox")?.open ||
         document.querySelector(".main-nav details[open]")) return;
     const rel = event.key === "ArrowLeft" ? "prev" : "next";
-    const link = collectionNav.querySelector(`[rel="${rel}"]`);
+    const link = peerNav.querySelector(`[rel="${rel}"]`);
     if (link) {
       event.preventDefault();
       link.click();
