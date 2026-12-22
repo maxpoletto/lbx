@@ -104,7 +104,10 @@ command starts its own local server and checks desktop and mobile browsing,
 Back navigation, the lightbox, retries, library changes and the page links
 available without JavaScript. Keyboard tests follow a tag across batches,
 return to the active card, reopen a photo outside the first batch and check
-that the shortcuts dialog leaves the viewer in place.
+that the shortcuts dialog leaves the viewer in place. Select mode tests
+move through collections, tags, albums and photos. With viewport preloading
+disabled, they check that the cursor can fetch a missing part of a row and
+move between batches in both directions.
 
 ```sh
 LBX_BROWSER_TESTS=1 ./dev pytest -q tests/test_photo_batches.py

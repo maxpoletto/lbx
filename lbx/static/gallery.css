@@ -289,6 +289,7 @@ kbd { font: 12px/18px monospace; color: #d0dad5; border: 1px solid #ffffff47; bo
 .shortcuts dl { display: grid; grid-template-columns: max-content 1fr; align-items: center; gap: 14px 20px; margin: 14px 0 4px; padding-top: 18px; border-top: 1px solid var(--line) }
 .shortcuts dt { text-align: right }
 .shortcuts dd { font-size: 14px; margin: 0 }
+.shortcuts p { margin: 18px 0 0; font-size: 14px; line-height: 1.5; color: var(--green) }
 .shortcuts kbd {
   display: inline-block; min-width: 28px; text-align: center; padding: 3px 6px; font-size: 14px;
   color: var(--green); border: 1px solid #c5d2c4; background: white; box-shadow: 0 1px 0 #c5d2c4;

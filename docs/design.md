@@ -550,8 +550,13 @@ Each server process caches up to 16 lists of album paths and titles, keyed
 by revision, query, active key names and filters. Gallery pages keep their
 `private, no-store` policy. The browser remembers the last photo filename
 and revision for each visited album in tab session storage. Forgetting
-sharing keys clears those positions in that tab. Navigation still works
-when storage is unavailable.
+sharing keys clears those positions in that tab.
+
+The tab also remembers whether select mode is on. The cursor focuses an
+ordinary link and uses the rendered rows to find its neighbors, skipping
+hidden preview cards. It shares the viewport's batch requests so a row can
+continue across a batch boundary. If session storage is unavailable, the
+cursor works on the current page and new pages open in normal mode.
 
 Sync still serializes a full metadata snapshot and rebuilds effective metadata
 in O(N), with a 128 MiB HTTP request limit. A streaming/delta protocol, job queue,

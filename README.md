@@ -243,8 +243,8 @@ album manifest.
 
 ### Keyboard navigation
 
-Use **←** and **→** to move at the current level, **Enter** to go deeper
-and **Esc** to go back up. For example, open `2025/`, press **→** to move
+In **normal mode**, use **←** and **→** to move at the current level, **Enter**
+to go deeper and **Esc** to go back up. Open `2025/`, press **→** to move
 to `2026/`, then **Enter** to open the first album. Arrow through albums
 until you find one you like. Press **Enter** again to browse its photos.
 **Esc** returns to that album so you can arrow to the next one.
@@ -266,6 +266,17 @@ the directory order within its collection.
 photo viewed in each album until the library revision changes or you forget
 sharing keys. **↑** and **↓** scroll the page. Press **/** to search or
 **?** to see the shortcuts. **Esc** dismisses an open menu or dialog first.
+
+Press **Space** on a grid to switch to **select mode**. A green outline
+appears on the top-left thumbnail. Use all four arrows to move it and
+**Enter** to open the selection. Left and right stop at the edges of a row.
+Up and down follow the nearest column, even across sections.
+
+In the photo viewer, **←** and **→** still step through photos. **Esc**
+returns to the last photo you viewed in the grid. To change albums,
+press **Esc** again, move to another album in the collection or tag
+results and press **Enter**. Select mode stays on in this tab until you
+press **Space** again on a grid.
 
 ### Gallery navigation
 
