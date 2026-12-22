@@ -81,10 +81,12 @@
              {{ node.banner_url }}?size=large {{ sizes.large }}w"
      sizes="100vw" alt="" fetchpriority="high">
 {% endif %}
-<main class="page-content">
+<main class="page-content" data-view="{{ view }}"
+      {% if view != 'home' or section %}data-up="{{ link(node.up, node.up_params) if node and node.up else link('/') }}"{% endif %}>
   {% if view != 'home' or section %}
   <nav class="breadcrumbs" aria-label="Breadcrumb">
     <a href="{{ link('/') }}">{{ site.name }}</a>
+    {% if node and node.origin %}{{ icon('chevron') }}<a href="{{ link(node.up, node.up_params) }}">{{ node.origin }}</a>{% endif %}
     {% for crumb in breadcrumbs if crumb.path %}{{ icon('chevron') }}<a href="{{ link(crumb.url) }}">{{ crumb.title }}</a>{% endfor %}
     {{ icon('chevron') }}<span aria-current="page">{{ headings[section] if section else 'Search' if view == 'search' else node.title }}</span>
   </nav>
@@ -101,7 +103,7 @@
     <nav class="collection-nav" aria-label="Adjacent {{ kind }}s">
       {% for direction, sibling in node.neighbors.items() %}
       {% set label = ('Previous' if direction == 'prev' else 'Next') ~ ' ' ~ kind ~ ' · ' ~ sibling.title %}
-      <a class="icon-button" rel="{{ direction }}" href="{{ link(sibling.url) }}"
+      <a class="icon-button" rel="{{ direction }}" href="{{ link(sibling.url, node.filters) }}"
          title="{{ label }}" aria-label="{{ label }}" aria-keyshortcuts="{{ 'ArrowLeft' if direction == 'prev' else 'ArrowRight' }}">
         {{ icon('chevron') }}
       </a>
@@ -155,6 +157,7 @@
         {% if view == 'album' %}
         <form method="get" class="sort-form">
           {% if locale %}<input type="hidden" name="lang" value="{{ language }}">{% endif %}
+          {% for key, value in node.filters.items() %}<input type="hidden" name="{{ key }}" value="{{ value }}">{% endfor %}
           <label for="sort">Sort by</label>
           <select name="sort" id="sort">
             {% for value, label in sort_options.items() %}
@@ -188,7 +191,7 @@
   {% endif %}
 
   {% if pages > 1 %}
-  {% set filters = {'section': section} if section else {'sort': sort} if view == 'album' else {'q': query, 'tag': tag} if view == 'search' else {} %}
+  {% set filters = {'section': section} if section else dict(node.filters, sort=sort) if view == 'album' else {'q': query, 'tag': tag} if view == 'search' else {} %}
   {% if tag %}{% set filters = dict(filters, view=tag_view) %}{% endif %}
   <nav class="pagination" aria-label="Pages">
     {% if page > 1 %}<a href="{{ base_url if selected else '' }}?{{ dict(filters, page=page-1, **locale)|urlencode }}">← Previous</a>{% endif %}

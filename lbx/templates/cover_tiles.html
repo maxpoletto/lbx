@@ -2,7 +2,7 @@
 {% from "links.html" import link, tag_link with context %}
 {% for item in items %}
 <a class="cover {{ 'tag' if kind == 'tags' else item.kind }}-card" data-page="{{ page }}"
-   href="{{ tag_link(item.title) if kind == 'tags' else link(item.url) }}">
+   href="{{ tag_link(item.title) if kind == 'tags' else link(item.url, item.filters) }}">
   {% if item.cover_url %}
   <img src="{{ item.cover_url }}" alt="" loading="{{ 'eager' if not incremental and kind == 'collections' and loop.index <= 3 else 'lazy' }}" decoding="async">
   {% else %}{{ icon('folder' if kind == 'collections' else 'image', 'placeholder') }}{% endif %}

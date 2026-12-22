@@ -234,3 +234,23 @@ def test_album_arrows_follow_visible_siblings_and_stop_at_the_edges(deployed, li
     next(key for key in snapshot["access"] if key["label"] == "outer")["expires_at"] = 0
     repo.commit(snapshot, 2)
     assert "/trips/Family" not in client.get("/trips/A").text
+
+
+def test_albums_remember_recent_and_tag_order_across_collections(deployed):
+    app, repo, snapshot = deployed
+    album = next(n for n in snapshot["nodes"] if n["path"] == "trips/norway")
+    photo = next(m for m in snapshot["media"] if m["album"] == album["path"])
+    for name, time, tags in [("Alps", 10, ["bike"]), ("Coast", 30, []), ("Lake", 20, ["bike"])]:
+        snapshot["nodes"].append(dict(album, path=name, title=name, parent="", aliases=[]))
+        snapshot["media"].append(dict(photo, album=name, mtime=time, tags=tags))
+    repo.commit(snapshot, 1)
+    client = app.test_client()
+    assert 'rel="next" href="/Coast"' in client.get("/Alps").text
+    assert 'rel="next" href="/Lake?tag=bike"' in client.get("/Alps?tag=bike").text
+    assert 'rel="next"' not in client.get("/Lake?tag=bike").text
+    assert 'rel="prev" href="/trips/norway?via=recent"' in client.get("/Coast?via=recent").text
+    assert 'rel="next" href="/Alps?via=home"' in client.get("/Lake?via=home").text
+    assert 'href="/Coast?via=home"' in client.get("/").text
+    assert 'href="/Coast?via=recent"' in client.get("/?section=albums").text
+    assert 'rel="prev" href="/Coast"' in client.get("/Lake?tag=missing").text
+    assert "private/family" not in client.get("/Coast?via=recent").text

@@ -72,7 +72,12 @@ def test_tag_card_batches_keep_the_match_count_and_locale(many_cards):
     assert batch["total"] == 51 and "photos" not in batch
     cards = batch["blocks"]["albums"]
     assert cards.count("album-card") == 3 and "Giro 50" in cards and "1 of 2" in " ".join(cards.split())
-    assert 'href="/trips/ride-50?lang=it"' in cards
+    assert 'href="/trips/ride-50?tag=bike&amp;lang=it"' in cards
+    album = client.get("/trips/ride-24?tag=bike&lang=it").text
+    assert 'rel="prev" href="/trips/ride-23?tag=bike&amp;lang=it"' in album
+    assert 'data-up="/_/search?tag=bike&amp;view=albums&amp;page=2&amp;lang=it"' in album
+    assert 'rel="prev"' not in client.get("/trips/ride-00?tag=bike").text
+    assert 'rel="prev" href="/trips/norway"' in client.get("/trips/ride-00").text
 
 
 @pytest.mark.parametrize(

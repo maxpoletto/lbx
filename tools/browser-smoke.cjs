@@ -124,7 +124,7 @@ async function checkPhotoOrder(page, columns) {
     assert.equal(await tagViews.locator('[aria-current="page"]').getAttribute("data-view"), "albums");
     assert.equal(await page.locator(".album-card").count(), 2);
     await page.locator(".album-card").filter({hasText: "Lakes"}).click();
-    await page.waitForURL(base + "/closer-to-home/quiet-mornings");
+    await page.waitForURL(base + "/closer-to-home/quiet-mornings?tag=water");
     assert.equal(await page.locator("[data-photo]").count(), 3);
     await page.goBack();
     await tagViews.getByRole("link", {name: "Photographs 6"}).click();

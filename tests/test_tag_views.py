@@ -18,7 +18,7 @@ def test_tag_albums_include_partial_and_inherited_matches_and_open_full_albums(d
         assert 'aria-current="page">Albums <span>1</span>' in page
         assert 'href="/_/search?tag=bike&view=photos&lang=it"' in page
         assert page.count('class="cover album-card"') == 1 and "1 of 2" in page
-        assert 'href="/trips/norway?lang=it"' in page
+        assert 'href="/trips/norway?tag=bike&lang=it"' in page
         assert 'id="photo-grid"' not in page and "No photographs" not in page
     album_page = client.get("/trips/norway?lang=it").text
     assert album_page.count("data-photo=") == 2 and "tag-views" not in album_page

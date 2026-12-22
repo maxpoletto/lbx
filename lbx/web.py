@@ -11,7 +11,7 @@ from functools import lru_cache, wraps
 from pathlib import Path
 from urllib.parse import urlencode
 
-from flask import Flask, abort, g, jsonify, redirect, render_template, request, send_file, session
+from flask import Flask, abort, g, jsonify, redirect, render_template, request, send_file, session, url_for
 from flask.sessions import SecureCookieSessionInterface
 from markdown_it import MarkdownIt
 from markupsafe import Markup
@@ -412,10 +412,46 @@ def create_app(data_dir=None, api_key=None, storage=None):
             "language": g.lang,
         }
 
+    def search_sql(tag, q):
+        words = re.findall(r"\w+", q, flags=re.UNICODE)[:12]
+        predicates, params = [allowed_sql()], [canonical(g.labels)]
+        if words:
+            predicates.append("m.id IN (SELECT rowid FROM media_fts WHERE media_fts MATCH ?)")
+            params.append(" AND ".join('"' + word + '"*' for word in words))
+        if tag:
+            predicates.append("? IN (SELECT value FROM json_each(m.tags))")
+            params.append(tag)
+        if not words and not tag:
+            predicates.append("0")
+        query = (
+            " FROM media m JOIN sources s ON s.hash=m.source_hash JOIN nodes n ON n.path=m.album WHERE "
+            + " AND ".join(predicates)
+        )
+        return query, params
+
+    def album_sql(filters):
+        """Use the same ordered, authorized album list for cards and arrows."""
+        if tag := filters.get("tag"):
+            query, params = search_sql(tag, filters.get("q", ""))
+            return "SELECT n.*, count(*) AS matches" + query + " GROUP BY m.album ORDER BY m.album", params
+        albums = f"SELECT n.* FROM nodes n WHERE n.kind='album' AND {allowed_sql()}"
+        labels = canonical(g.labels)
+        if q := filters.get("q"):
+            # Plain text search has a single shelf of title matches.
+            return albums + " AND instr(lower(n.title),lower(?))>0 ORDER BY n.path LIMIT ?", (labels, q, CARD_PAGE_SIZE)
+        if "via" in filters:
+            return (
+                albums + " ORDER BY coalesce((SELECT max(m.mtime) FROM media m WHERE m.album=n.path),0) DESC,n.path",
+                (labels,),
+            )
+        return albums + " AND n.parent=? ORDER BY n.path", (labels, filters["parent"])
+
     def neighbors(rows, path):
         """Rows must be in display order and already filtered for this viewer."""
         rows = list(rows)
-        index = next(i for i, row in enumerate(rows) if row["path"] == path)
+        index = next((i for i, row in enumerate(rows) if row["path"] == path), None)
+        if index is None:
+            return {}, None
         links = {}
         for direction, position in (("prev", index - 1), ("next", index + 1)):
             if 0 <= position < len(rows):
@@ -424,9 +460,51 @@ def create_app(data_dir=None, api_key=None, storage=None):
                     "url": content_url(row["path"]),
                     "title": text_value(json.loads(row["title"]), g.lang),
                 }
-        return links
+        return links, index
 
-    def cards(db, nodes):
+    def page_params(index):
+        return {"page": index // CARD_PAGE_SIZE + 1} if index >= CARD_PAGE_SIZE else {}
+
+    def navigate(db, node, collections):
+        """Choose neighbors and the page containing this card when going up."""
+        parent = node["parent"]
+        folders = [row for row in collections.values() if row["parent"] == parent]
+        node["filters"] = {}
+        if node["kind"] == "folder":
+            links, index = neighbors(folders, node["path"])
+        else:
+            filters = {key: request.args[key] for key in ("tag", "q") if request.args.get(key)}
+            if "q" in filters:
+                filters["q"] = filters["q"][:200]
+            if not filters and request.args.get("via") in ("recent", "home"):
+                filters["via"] = request.args["via"]
+            if filters:
+                links, index = neighbors(db.execute(*album_sql(filters)), node["path"])
+                # The album may no longer match a bookmarked search.
+                if index is not None:
+                    node.update(neighbors=links, filters=filters)
+                    if "via" in filters:
+                        params = {} if filters["via"] == "home" and index < HOME_PREVIEW else {"section": "albums"}
+                        node.update(up="/", up_params=params | page_params(index), origin=SECTIONS["albums"])
+                    else:
+                        tag = filters.get("tag")
+                        params = dict(filters, view="albums") if tag else filters
+                        node.update(
+                            up=url_for("search"),
+                            up_params=params | page_params(index),
+                            origin="#" + tag if tag else "Search",
+                        )
+                    return
+            links, index = neighbors(db.execute(*album_sql({"parent": parent})), node["path"])
+            index += len(folders)
+        params = {}
+        if parent:
+            params = page_params(index)
+        elif node["kind"] == "folder" and index >= HOME_PREVIEW:
+            params = {"section": "collections", **page_params(index)}
+        node.update(neighbors=links, up=content_url(parent), up_params=params)
+
+    def cards(db, nodes, filters=None):
         result = []
         for node in nodes:
             # Album rows are already authorized. For folders, check every descendant
@@ -443,6 +521,7 @@ def create_app(data_dir=None, api_key=None, storage=None):
             ).fetchone()
             node["count"] = db.execute(f"SELECT count(*) FROM media m WHERE {condition}", params).fetchone()[0]
             node["cover_url"] = "/_/m/" + matched["public_id"] + "?size=small" if matched else None
+            node["filters"] = filters or {}
             result.append(node)
         return result
 
@@ -463,13 +542,10 @@ def create_app(data_dir=None, api_key=None, storage=None):
         if not section or section == "albums":
             albums = f"FROM nodes n WHERE n.kind='album' AND {allowed_sql()}"
             totals["albums"] = db.execute("SELECT count(*) " + albums, (labels,)).fetchone()[0]
-            recent = db.execute(
-                f"""SELECT n.* {albums}
-                ORDER BY coalesce((SELECT max(m.mtime) FROM media m WHERE m.album=n.path),0) DESC,n.path
-                LIMIT ? OFFSET ?""",
-                (labels, limit, start),
-            ).fetchall()
-            blocks["albums"] = cards(db, map(node_dict, recent))
+            filters = {"via": "recent" if section else "home"}
+            query, params = album_sql(filters)
+            recent = db.execute(query + " LIMIT ? OFFSET ?", (*params, limit, start))
+            blocks["albums"] = cards(db, map(node_dict, recent), filters)
         count = totals.get(section, 0)
         if tiles and section:
             return card_batch(db, page, count, **blocks)
@@ -498,22 +574,9 @@ def create_app(data_dir=None, api_key=None, storage=None):
         if tag:
             mode = request.args.get("view", request.cookies.get("lbx_tag_view"))
             tag_view = "photos" if mode == "photos" else "albums"
-        words = re.findall(r"\w+", q, flags=re.UNICODE)[:12]
         page = max(1, min(1_000_000, request.args.get("page", 1, type=int)))
         with repository.connect() as db:
-            predicates, params = [allowed_sql()], [canonical(g.labels)]
-            if words:
-                predicates.append("m.id IN (SELECT rowid FROM media_fts WHERE media_fts MATCH ?)")
-                params.append(" AND ".join('"' + word + '"*' for word in words))
-            if tag:
-                predicates.append("? IN (SELECT value FROM json_each(m.tags))")
-                params.append(tag)
-            if not words and not tag:
-                predicates.append("0")
-            query = (
-                " FROM media m JOIN sources s ON s.hash=m.source_hash JOIN nodes n ON n.path=m.album WHERE "
-                + " AND ".join(predicates)
-            )
+            query, params = search_sql(tag, q)
             tiles = request.args.get("tiles") == "1"
             # Both tabs count the same authorized photos, including inherited
             # tags. Only photo batches can skip the album count.
@@ -522,9 +585,11 @@ def create_app(data_dir=None, api_key=None, storage=None):
                 "SELECT count(*), " + ("count(DISTINCT m.album)" if count_albums else "0") + query, params
             ).fetchone()
             photos, album_rows, grid = [], [], None
+            filters = {k: v for k, v in (("tag", tag), ("q", q)) if v}
             if tag_view == "albums":
+                query, params = album_sql(filters)
                 album_rows = db.execute(
-                    "SELECT n.*, count(*) AS matches" + query + " GROUP BY m.album ORDER BY m.album LIMIT ? OFFSET ?",
+                    query + " LIMIT ? OFFSET ?",
                     (*params, CARD_PAGE_SIZE, (page - 1) * CARD_PAGE_SIZE),
                 ).fetchall()
                 pages = (album_count + CARD_PAGE_SIZE - 1) // CARD_PAGE_SIZE
@@ -539,12 +604,8 @@ def create_app(data_dir=None, api_key=None, storage=None):
                     return photo_batch(db, photos, grid, page, total)
                 pages = (total + PAGE_SIZE - 1) // PAGE_SIZE
                 if q and not tag:
-                    album_rows = db.execute(
-                        f"SELECT n.* FROM nodes n WHERE n.kind='album' AND {allowed_sql()} "
-                        "AND instr(lower(n.title),lower(?))>0 ORDER BY n.path LIMIT ?",
-                        (canonical(g.labels), q, CARD_PAGE_SIZE),
-                    ).fetchall()
-            albums = cards(db, map(node_dict, album_rows))
+                    album_rows = db.execute(*album_sql(filters))
+            albums = cards(db, map(node_dict, album_rows), filters)
             if tiles:
                 return card_batch(db, page, album_count, albums=albums)
             context = common(db, visible_collections(db))
@@ -640,20 +701,12 @@ def create_app(data_dir=None, api_key=None, storage=None):
                     ).fetchone()
                     if banner:
                         current["banner_url"] = "/_/m/" + banner["public_id"]
-                siblings = db.execute(
-                    f"SELECT n.path,n.title FROM nodes n WHERE n.kind='album' AND n.parent=? AND {allowed_sql()} "
-                    "ORDER BY n.path",
-                    (node["parent"], canonical(g.labels)),
-                )
-                current["neighbors"] = neighbors(siblings, node["path"])
                 view = "album"
             collections = visible_collections(db)
             totals = {}
             if node["kind"] == "folder":
                 if path not in collections:
                     abort(404)
-                siblings = (row for row in collections.values() if row["parent"] == node["parent"])
-                current["neighbors"] = neighbors(siblings, node["path"])
                 children = f"""FROM nodes n WHERE n.parent=? AND {allowed_sql()}
                     AND (n.kind='album' OR n.path IN (SELECT value FROM json_each(?)))"""
                 params = (path, canonical(g.labels), canonical(list(collections)))
@@ -669,6 +722,7 @@ def create_app(data_dir=None, api_key=None, storage=None):
                     return card_batch(db, page, total, collections=folders, albums=albums)
                 view = "folder"
             context = common(db, collections)
+            navigate(db, current, collections)
             crumbs, parent = [], node["parent"]
             while parent is not None:
                 ancestor = db.execute("SELECT * FROM nodes WHERE path=?", (parent,)).fetchone()

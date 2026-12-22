@@ -123,15 +123,15 @@ async function checkGrid(browser, mobile) {
   assert.deepEqual(loads, ["2", "3"]);
   assert.equal(await covers.last().locator(".cover-title").textContent(), "Giro 50");
   await covers.last().click();
-  await page.waitForURL(base + "/trips/ride-50?lang=it");
+  await page.waitForURL(base + "/trips/ride-50?tag=bike&lang=it");
   assert.equal(await tiles.count(), 2);
   await page.goBack();
   await page.waitForFunction(() => {
-    const rect = document.querySelector('a.cover[href="/trips/ride-50?lang=it"]')?.getBoundingClientRect();
+    const rect = document.querySelector('a.cover[href="/trips/ride-50?tag=bike&lang=it"]')?.getBoundingClientRect();
     return rect && rect.bottom > 0 && rect.top < innerHeight;
   });
   await page.goto(bike + "&page=2");
-  await page.locator('a.cover[href="/trips/ride-00?lang=it"]').waitFor({state: "attached"});
+  await page.locator('a.cover[href="/trips/ride-00?tag=bike&lang=it"]').waitFor({state: "attached"});
   assert.equal(await covers.first().locator(".cover-title").textContent(), "Giro 0");
   assert.deepEqual(errors, []);
   await page.close();
