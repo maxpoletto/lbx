@@ -234,14 +234,20 @@ def scale_filter(clip, settings):
     width = height * 16 // 9
     if clip.width < clip.height:
         width, height = height, width
-    return f"scale='min(iw,{width})':'min(ih,{height})':force_original_aspect_ratio=decrease:force_divisible_by=2"
+    # A JPEG cannot rely on the player's pixel-aspect correction. Fit the
+    # display aspect ratio (dar) inside the source and configured bounds.
+    w, h = f"min(iw,{width})", f"min(ih,{height})"
+    scale = f"min({w}/dar,{h})"
+    return f"scale='max(2,2*trunc({scale}*dar/2))':'max(2,2*trunc({scale}/2))',setsar=1"
 
 
 def ffmpeg_input(clip, start=0):
     command = ["ffmpeg", "-nostdin", "-v", "error", "-protocol_whitelist", "file"]
     if start:
         command.extend(["-ss", str(start)])
-    command.extend(["-i", str(clip.path), "-map", "0:V:0", "-map_metadata", "-1", "-map_chapters", "-1"])
+    command.extend(
+        ["-i", str(clip.path), "-map", "0:V:0", "-map_metadata", "-1", "-map_metadata:s", "-1", "-map_chapters", "-1"]
+    )
     return command
 
 
@@ -266,7 +272,7 @@ def run_conversion(command, on_time):
             try:
                 for line in process.stdout:
                     key, _, value = line.strip().partition("=")
-                    if key == "out_time_us" and value.isdecimal():
+                    if on_time is not None and key == "out_time_us" and value.isdecimal():
                         on_time(int(value) / 1_000_000)
                 if process.wait():
                     errors.seek(0)

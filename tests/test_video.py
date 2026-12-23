@@ -323,3 +323,34 @@ def test_video_scan_caches_probes_and_keeps_photo_estimates_separate(library, mo
     (root / "loose.mp4").touch()
     with pytest.raises(LBXError, match="leaf album"):
         inventory(root, credentials)
+
+
+@pytest.mark.skipif(not (shutil.which("ffmpeg") and shutil.which("ffprobe")), reason="FFmpeg tools unavailable")
+def test_anamorphic_video_and_poster_keep_display_proportions(tmp_path):
+    from PIL import Image
+
+    path = tmp_path / "pal.mpg"
+    subprocess.run(
+        [
+            "ffmpeg",
+            "-v",
+            "error",
+            "-f",
+            "lavfi",
+            "-i",
+            "testsrc2=size=720x576:duration=1:rate=25",
+            "-aspect",
+            "4:3",
+            "-c:v",
+            "mpeg2video",
+            str(path),
+        ],
+        check=True,
+    )
+    clip = video.probe(path, path.stat())
+    output, image = tmp_path / "play.mp4", tmp_path / "frame.jpg"
+    video.poster(clip, video.VIDEO_DEFAULTS, image, 0.1)
+    with Image.open(image) as frame:
+        assert frame.size == (720, 540)
+    video.convert(clip, video.VIDEO_DEFAULTS, output)
+    assert video.probe(output, output.stat()).resolution == "720×540"
