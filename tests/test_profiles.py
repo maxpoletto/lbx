@@ -1,4 +1,5 @@
 import shutil
+from unittest.mock import patch
 
 import pytest
 
@@ -44,7 +45,7 @@ def test_register_find_rename_move_and_forget(library, tmp_path, capsys, monkeyp
     assert main(["archive", "tree"]) == 1
 
 
-def test_named_init_and_album_paths(tmp_path, monkeypatch, capsys):
+def test_named_init_and_album_paths(tmp_path):
     root = tmp_path / "master"
     assert main(["init", str(root), "--library", "photos", "--server", "https://photos.example"]) == 0
     identity = read_json(root / "manifest.json")
@@ -59,10 +60,13 @@ def test_named_init_and_album_paths(tmp_path, monkeypatch, capsys):
     photo(root / "trip/1.jpg")
     assert main(["photos", "tree"]) == 0
     assert main(["tree", str(root)]) == 0
-    called = []
-    monkeypatch.setattr("lbx.album.edit_album", lambda path, library_name: called.append((path, library_name)))
-    assert main(["photos", "album", "trip"]) == 0
-    assert called == [(root / "trip", "photos")]
+    with patch("lbx.album.edit_album", autospec=True) as edit:
+        assert main(["photos", "album", "trip"]) == 0
+        edit.assert_called_once_with(root / "trip", library_name="photos", video_only=False)
+        assert main(["photos", "album", "--video", "trip"]) == 0
+        edit.assert_called_with(root / "trip", library_name="photos", video_only=True)
+        assert main(["photos", "album", "--video"]) == 0
+        edit.assert_called_with(root, library_name="photos", video_only=True)
     assert main(["photos", "album", "../other"]) == 1
     assert main(["photos", "tree", "--data", "x"]) != 0
     assert main(["library", "forget", "photos"]) == 0

@@ -532,10 +532,15 @@ the master. Use lbx library add to register an existing library.""",
         "or a leaf album for its title, description, tags, sort order, highlight photo and title banner. "
         "Both let you enable or disable publishing, choose public or private "
         "visibility and assign key names created with lbx access. "
+        "Use --video to edit video settings alone at any level. "
         "Press Tab to complete tags and choices. Review changes before saving.",
     )
     album.add_argument("directory", type=Path, nargs="?", help="Library root, leaf album or collection with --video")
-    album.add_argument("--video", action="store_true", help="Edit only video settings here and inherit them below")
+    album.add_argument(
+        "--video",
+        action="store_true",
+        help="Edit video settings here. Descendants inherit each option until they override it.",
+    )
 
     tree = inspect(
         "tree",
@@ -565,11 +570,14 @@ the master. Use lbx library add to register an existing library.""",
     )
     doctor.add_argument("--no-progress", action="store_true", help="Hide progress output on stderr")
 
+    video_scope = (
+        "Video trials cover all albums until a manifest sets video options, then only those with video uploads enabled."
+    )
     estimate = inspect(
         "estimate",
         "Estimate photo or video storage locally",
         description="Measure distinct originals and sample on-demand images locally. "
-        "With --video, inspect clips and estimate playback MP4s separately. No sync or cache updates.",
+        f"With --video, inspect clips and estimate playback MP4s separately. {video_scope} No sync or cache updates.",
     )
     library_arguments(estimate)
     estimate.add_argument("--video", action="store_true", help="Plan videos only using ffprobe and FFmpeg")
@@ -588,7 +596,7 @@ the master. Use lbx library add to register an existing library.""",
         "Benchmark local photo or video conversion",
         description="Time local reads, hashing and display conversion on the same sample at several worker counts. "
         "Uses the root max_size (2400 if uncapped). With --video, time local MP4 encoders instead. "
-        "No uploads or changes to the library.",
+        f"{video_scope} No uploads or changes to the library.",
     )
     library_arguments(benchmark)
     benchmark.add_argument(
