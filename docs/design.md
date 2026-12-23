@@ -20,7 +20,7 @@ Each master contains a [private profile](../README.md#name-a-library)
 in `.lbx/config.json`. The root manifest and profile must agree on the
 nonsecret `site_id`. The profile holds the identity secret, owner API key,
 viewer keys and server origin. The disposable `.lbx/hash-cache.json`
-holds local stat stamps, content hashes and embedded captions.
+holds local stat stamps, content hashes, video properties and embedded captions.
 
 A local name maps to a master path on one computer. The directory containing
 the mapping is named after the expected `site_id`. Named commands check it
@@ -54,7 +54,7 @@ A backup of the master including `.lbx/config.json` can rebuild the server.
 | FTS schema | A real `media.search_text` column backs an external-content FTS5 table with insert/update/delete triggers in the same transaction. |
 | Filename collision | Photo page URLs retain the complete filename, including extension; `(album, filename)` is unique. |
 | Internationalized text | Text or objects keyed by language, nested under `media[filename]`. No delimiter parsing or duplicate `captions` keys. Duplicate JSON keys are rejected. |
-| Maximum size | `max_size` caps every delivered representation, including downloads. `0` removes the site cap; this prototype's original derivative is bounded to 20,000 pixels. Raw source bytes are never served to viewers. |
+| Maximum size | `max_size` caps delivered images, including downloads. Video playback has separate limits. `0` removes the site cap; this prototype's original derivative is bounded to 20,000 pixels. Raw source bytes are never served to viewers. |
 | Sort values | Strings throughout: `name`, `mtime`, `taken`, each optionally followed by `:rev`. Taken time falls back to file mtime; filename breaks ties. |
 | Storage setting | Deployment environment only. Object keys are backend-independent. No bucket names, paths, or credentials in manifests. |
 | TLS | Reverse proxy using Caddy, Apache or nginx. The CLI refuses remote HTTP unless explicitly allowed for development. |
@@ -80,7 +80,7 @@ photos/
       fjord.jpg
 ```
 
-Directories contain subdirectories or supported photographs, never both. The
+Directories contain subdirectories or supported media, never both. The
 root is always a folder; other leaf directories are albums (including empty
 ones). Only the root manifest is required; folder and album manifests are
 optional, and album manifests can omit the title. Without local metadata,
@@ -102,7 +102,7 @@ The root-only boolean `default_enabled` defaults to `false`. It applies to
 leaf albums with no local `enabled` field, regardless of their key groups.
 
 Root-only fields include `version` (must be `"1"`), `name` (required), `author`,
-`url`, `featured_tags`, `max_size`, `cache_formats` and `upload_mode`. The `url` field is informational. Use CLI
+`url`, `featured_tags`, `max_size`, `cache_formats`, `upload_mode` and `video`. The `url` field is informational. Use CLI
 or server configuration to choose where to sync. `max_size` is an integer
 from 0 to 20,000, measuring the
 longest edge in pixels. In the default `"original"` upload mode, omission or
@@ -170,10 +170,11 @@ The server stores the card selection in `nodes.cover` and the optional
 banner filename in `nodes.title_photo`.
 
 Media metadata is an object
-keyed by filename with optional `title`, `caption`, and `tags`. Media titles and
+keyed by filename with optional `title`, `caption`, `tags` and, for videos,
+`poster_time` in seconds. Media titles and
 captions accept text or language objects. Tags union with inherited album tags.
 Missing media titles use the exact filename stem (only the final extension is
-removed). For captions, LBX uses the first applicable value in this order.
+removed). For photo captions, LBX uses the first applicable value in this order.
 
 1. A manifest `media[filename].caption`, including an empty string or translations.
 2. IPTC `Caption-Abstract` (2:120), XMP `dc:description`, EXIF `ImageDescription`,
@@ -190,7 +191,7 @@ caption. Metadata for absent or filtered files warns. A missing explicit
 cover fails validation.
 
 `lbx album <directory>` edits one local manifest. At the root it guides the
-user through site details, tags, sorting, image limits, album layout,
+user through site details, tags, sorting, image limits, video settings, album layout,
 filters, enabled state and access. The version stays fixed. A home page
 heading that matches the old library name follows a rename unless edited
 separately. A leaf album gets prompts for title, description, tags, sort
@@ -342,14 +343,16 @@ GET  /_/api/v1/status
 GET  /_/api/v1/catalog
 POST /_/api/v1/sync/negotiate     # snapshot -> revision, missing hashes, storage, diff counts, disabled albums
 PUT  /_/api/v1/sources/<sha256>   # raw bytes; hash and image verified before insertion
+GET  /_/api/v1/videos/<sha256>    # number of bytes staged so far
+PUT  /_/api/v1/videos/<sha256>    # one chunk with size, offset and optional playback key
 POST /_/api/v1/sync/commit        # {snapshot, revision, prune}
 ```
 
 The snapshot contains site settings, effective nodes, media references, access
 key names, token hashes and expiries, and site identity. It includes every directory and every
-included photo, not just changed manifests. Source bytes are separately
+included photo and video. Source bytes are separately
 negotiated and uploaded once per distinct hash. A local stat cache avoids
-rehashing unchanged photographs. Include/exclude changes and ancestor metadata
+rehashing unchanged media files. Include/exclude changes and ancestor metadata
 changes are still discovered by every scan.
 
 An S3 server can request local previews by returning `prewarm: true` at
@@ -434,7 +437,8 @@ dry-run output shows the server URL and revision, lists the changed paths
 with their new visibility, and counts the affected photos. These changes
 can be published without uploading any files.
 
-The server returns `retained_source_bytes`, the sum of
+When videos need uploading the dry run projects photo uploads separately
+and omits the combined storage total. The server returns `retained_source_bytes`, the sum of
 recorded source sizes excluding objects that need replacement. The client
 adds the sizes of distinct missing sources to project total source storage.
 In display mode the dry run encodes missing JPEGs locally. If different
@@ -453,15 +457,15 @@ leaves an existing server projection unchanged. The server and master directory
 need not be on the same machine; the CLI sends the complete validated snapshot
 and missing source bytes over the owner API.
 
-The CLI uploads one source at a time over HTTP, including when the server is
-local. There is no local batch-copy/import mode. The server performs the same
-hash check, full image decode, metadata extraction, and storage write in either
-case. This decode validates the image; it does not resize it.
+The CLI uploads over HTTP even when the server is local. For images the
+server performs a hash check, full image decode, metadata extraction and
+storage write. Video decoding takes place on the master.
 
 ## Storage, image pipeline, and operating limits
 
 Schema lives beside its implementation in `lbx/db.py`:
-`state`, `nodes`, `aliases`, `media`, `sources`, `display_sources`, `access_keys` and `media_fts`.
+`state`, `nodes`, `aliases`, `media`, `sources`, `display_sources`, `videos`,
+`video_assets`, `access_keys` and `media_fts`.
 There are no irreplaceable server-generated media IDs, duplicate blob ownership,
 or FTS columns drawn from unrelated tables.
 
@@ -479,7 +483,7 @@ directory; it does not reference the master files in place. Allow disk space
 for these sources, SQLite, and generated variants in addition to the master
 tree. Derivatives are first generated when a viewer requests them.
 
-`lbx estimate` uses the same inventory and filters as sync without contacting
+The photo estimate uses the same inventory and filters as sync without contacting
 a server or updating the hash cache. Distinct lengths imply distinct sources.
 For matching lengths it compares SHA-256 digests, reading bytes only on cache
 misses. The initial space estimate adds a SQLite allowance of 1 MiB plus
@@ -522,14 +526,13 @@ acceptable format return 406. Switching formats keeps existing cache entries.
 Accept and Cookie are included in cache variation. Downloads always use
 a processed display copy.
 
-Supported inputs: static JPEG, PNG, WebP, single-page TIFF, up to 128 MiB per
+Supported images include static JPEG, PNG, WebP and single-page TIFF up to 128 MiB per
 upload and Pillow's 60-million-pixel decode limit. Corrupt, animated, and
 unsupported inputs are rejected. Non-media files are ignored with warnings.
-Video inspection is available locally. Video sync and playback, RAW, HEIC,
-and AVIF output remain future work. Server-side Pillow processing runs in
+RAW, HEIC and AVIF output are unsupported. Server-side Pillow processing runs in
 the request thread.
 
-Album and search pages render an initial batch of up to 48 photos. A direct
+Album and search pages render an initial batch of up to 48 photos and videos. A direct
 photo link starts with the batch containing that photo. As either end of the
 grid approaches the viewport, the browser requests the adjacent batch from
 the same route with `?page=N&tiles=1`, preserving filters and language.
@@ -600,13 +603,50 @@ administration, background jobs, and rate limiting (terminate/limit requests at
 the reverse proxy if needed). SQLite schema migrations must be introduced before
 upgrading existing installations across future incompatible schema changes.
 
+## Video delivery
+
+The root `video` object opts into video publishing independently of image
+delivery. See [video settings and examples](../README.md#publish-videos).
+The master probes the first video stream excluding cover art and the first
+audio stream. It caches duration, capture time, dimensions and codec details
+with the source hash. Capture time falls back to mtime when sorting.
+Clip titles and captions use filename stems unless overridden.
+
+Negotiation computes a playback key from the original hash, encoder settings
+and pipeline version. A separate poster key depends on the original hash,
+resolution, frame time and version. `video_assets` maps those keys to stored
+hashes. Changing a poster or adding an original backup reuses the playback
+copy. The master checks the input hash before preparing missing assets.
+FFmpeg applies rotation, fits the display aspect ratio using square pixels,
+drops metadata and chapters, and places the MP4 index before the media.
+The master probes each conversion before upload and retains finished MP4s in
+`.lbx/video-cache/` until acknowledged. A single network worker sends one
+clip's outputs while the next clip converts.
+
+Posters use the image upload endpoint with a `poster` key. Movies use
+sequential 8 MiB chunks keyed by the SHA-256 of the actual bytes. The size
+is the full object length. A playback upload carries its conversion key.
+A backup upload carries only the size and offset. The server locks each
+`uploads/<hash>.part` during appends and checks the offset. Once complete it
+checks the digest and the top-level layout of playback MP4s, then stores
+the object. The server trusts the authenticated master to validate codecs.
+A retry asks for the staged offset and continues there.
+
+Publication requires every referenced hash to be present. For a video,
+`media.source_hash` points to the JPEG poster. The related `videos` row
+links to playback and optional original hashes, duration and capture time.
+The same album rules govern search, posters, cards, downloads and playback.
+`/_/video/<album>/<filename>` resolves only the playback object and checks
+access on every GET or HEAD. It supports a single byte range per request.
+The server forwards the exact range to S3 or seeks on disk and delivers
+blocks of at most 256 KiB. Backups have no viewer route.
+
 ## Video planning
 
-`estimate --video` and `benchmark --video` opt into a separate list of
-video files during the normal local inventory. The scanner applies album
-filters and ignores hidden files. It keeps video candidates out of the
-photo snapshot, cache and manifest photo fields. Video files in the root
-or alongside subdirectories remain unsupported and produce warnings.
+`estimate --video` and `benchmark --video` can inspect leaf albums even
+when video sync is disabled. The scanner applies album filters and ignores
+hidden files. With video publishing enabled, clips at the root or beside
+subdirectories block sync under the same hierarchy rule as photos.
 
 Only same-size candidates need hashing to identify duplicates. LBX runs
 `ffprobe` once per distinct source, skipping attached cover art and using
@@ -624,7 +664,7 @@ projection multiplies each measured output byte rate by the corresponding
 group duration and sums the results. Conversion time uses the same weights.
 Short clips, scene changes and encoder startup costs can affect the result.
 
-FFmpeg produces one temporary MP4 at a time. It fits the frame within
+FFmpeg produces one temporary MP4 at a time. By default the frame fits within
 1920×1080 or 1080×1920 without upscaling and caps the rate at 30 fps.
 The baseline uses libx264 at CRF 22 with the medium preset. On macOS the
 benchmark repeats the sample with H.264 VideoToolbox at a 5 Mbps target

@@ -160,13 +160,20 @@ of Git. Record the source revision, tag the tested version and deploy the
 tested image by digest. Keep the prior release and matching backups
 available through the upgrade.
 
-## Video planning tests
+## Video tests
 
-Run `./dev pytest -q tests/test_video.py` to check the local inventory,
-duration weighting, error reporting and cleanup. The integration test
+Run `./dev pytest -q tests/test_video.py tests/test_video_sync.py` to check
+inventory, weighted estimates, posters, resumable uploads, range reads,
+access checks and cleanup. The integration test
 uses `ffmpeg` and `ffprobe` from PATH to generate an AVI and check its
 H.264/AAC playback copy. It skips when the tools are absent. Use an
 FFmpeg build with libx264 for the integration test and conversion trials.
+
+With `LBX_BROWSER_TESTS=1` and Playwright configured, the mixed-album
+test checks the viewer and downloads at desktop and mobile sizes. It
+also exercises playback and seeking if Chromium supports H.264. When
+FFmpeg is installed, the HTTPS proxy test includes an original larger
+than 128 MiB and checks a private seek after revoking the key.
 
 On a Mac, use `./dev lbx benchmark ./photos --video --sample 4` to exercise
 both encoders. The Linux tests simulate the VideoToolbox invocation and

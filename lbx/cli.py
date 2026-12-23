@@ -519,7 +519,7 @@ the master. Use lbx library add to register an existing library.""",
     album = setup(
         "album",
         "Edit library settings, album metadata and visibility",
-        description="Choose the library root for site settings and album defaults, "
+        description="Choose the library root for site settings, video uploads and album defaults, "
         "or a leaf album for its title, description, tags, sort order, highlight photo and title banner. "
         "Both let you enable or disable publishing, choose public or private "
         "visibility and assign key names created with lbx access. "
@@ -529,7 +529,7 @@ the master. Use lbx library add to register an existing library.""",
 
     tree = inspect(
         "tree",
-        "Show photo counts and permissions, or totals with --summary",
+        "Show media counts and permissions, or totals with --summary",
         description="A library name or path shows the local master, including unpublished edits. "
         "Use tree --data DIR or lbx --server URL tree to inspect a published revision. "
         "Both views include private and disabled albums. "
@@ -537,17 +537,17 @@ the master. Use lbx library add to register an existing library.""",
         "Use lbx album for one album or lbx access for bulk changes.",
     )
     source = tree.add_mutually_exclusive_group()
-    source.add_argument("root", type=Path, nargs="?", help="Master library to inventory without hashing photos")
+    source.add_argument("root", type=Path, nargs="?", help="Master library to inventory without hashing files")
     source.add_argument("--data", type=Path, help="Read the SQLite database in a server data directory")
     tree.add_argument(
-        "--summary", action="store_true", help="Count public, private and disabled albums and photos by collection"
+        "--summary", action="store_true", help="Count public, private and disabled albums and media by collection"
     )
 
     doctor = inspect(
         "doctor",
-        "Check manifests and rehash all local photos",
-        description="Validate the master library, rehash every included photo and refresh the hash cache. "
-        "For a quick visibility report without reading photo contents, use lbx tree ROOT --summary.",
+        "Check manifests and rehash included media",
+        description="Validate the master, rehash included files, probe enabled videos and refresh the hash cache. "
+        "For a quick visibility report without reading file contents, use lbx tree ROOT --summary.",
     )
     library_arguments(doctor)
     doctor.add_argument(
@@ -704,7 +704,7 @@ its keys work. Only list and show accept the read-only --server selector.""",
         ("grant", "Add a local key without enabling disabled albums or collections"),
         ("remove", "Remove a local key. Removing the last key disables the album or collection"),
         ("revoke", "Invalidate a key everywhere after sync. Preview unless --apply is supplied"),
-        ("share", "Print an invitation to a folder, album or photo using local keys"),
+        ("share", "Print an invitation to a folder, album, photo or video using local keys"),
     ):
         command = actions.add_parser(action, help=description, description=description + ".")
         if action in ("list", "show"):
@@ -739,7 +739,7 @@ its keys work. Only list and show accept the read-only --server selector.""",
             command.add_argument("--paths", action="store_true", help="Print unlocked private album paths only")
             command.add_argument("--print0", action="store_true", help="Print NUL-separated unlocked paths")
         elif action == "share":
-            command.add_argument("path", nargs="?", help="Folder, album or photo. Omit to choose with Tab.")
+            command.add_argument("path", nargs="?", help="Folder, album, photo or video. Omit to choose with Tab.")
             command.add_argument("--key", action="append", help="Key name. Repeat for private parent folders.")
             command.add_argument("--url", help="Public gallery URL for this invitation")
             command.epilog = "Example: lbx access share trips/norway --key friends --key guests"
@@ -756,7 +756,7 @@ its keys work. Only list and show accept the read-only --server selector.""",
         "--include-sources", action="store_true", help="Also select unused uploads, possibly full-resolution originals"
     )
     audit.add_argument("-v", "--verbose", action="store_true", help="List obsolete files and their sizes")
-    backup = maintain("backup", "Back up SQLite (copy photo storage separately)")
+    backup = maintain("backup", "Back up SQLite (copy media storage separately)")
     backup.add_argument("--data", type=Path, default=Path("data"))
     backup.add_argument("--output", type=Path, required=True)
     width = max(map(len, commands.choices))

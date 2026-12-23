@@ -174,6 +174,11 @@ After sync, check `my-photos/sources/` in the bucket. Large variants appear
 under `my-photos/variants/` on demand, except when a display upload can be
 reused. Keep separate backups of your originals.
 
+With video enabled, verify that a private video plays and that seeking near
+the end works. A request to `/_/video/<album>/<filename>` with a byte range
+should return HTTP 206 in the browser's network panel. Allow local disk
+space for [upload staging](deployment.md#choosing-the-storage-split).
+
 For 64 or more known sources LBX uses a paginated listing under
 `sources/` to check for missing objects. Allow the server to list that
 prefix. With listing denied LBX falls back to one HEAD per source, which

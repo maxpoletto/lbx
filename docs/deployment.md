@@ -37,7 +37,7 @@ persist in the `lbx_data` volume. Caddy has separate certificate state volumes.
 
 Source uploads and image decoding can take time. The server timeout is 180
 seconds, and Caddy is configured to allow the prototype's 128 MiB request limit.
-Only upload static media that fits the prototype's documented limits.
+Larger videos transfer in multiple requests.
 
 ## Using an existing Apache or nginx server
 
@@ -156,6 +156,33 @@ downloading the source to serve the first thumbnail. The setting only
 affects new uploads. Existing albums and changes to size or format fill
 in on demand. Setting `LBX_S3_MIN_SIZE=sources` with prewarming enabled
 generates every configured size locally during upload.
+
+For [video sync](../README.md#publish-videos), install FFmpeg only on
+the master. The server stages uploads in `<data>/uploads/` even with S3.
+Allow free space for the largest single upload, plus a second copy during
+a filesystem write. An interrupted upload leaves a resumable `.part` file.
+While sync is stopped you can discard abandoned parts to reclaim space.
+The next transfer of that file will start at zero.
+
+Posters, playback MP4s and optional original backups are source objects.
+To locate a backed-up original, run this query on a copy of the published
+database. An empty original hash means the gallery only retained playback
+and a poster for this entry.
+
+```sql
+SELECT m.album, m.filename, v.original_hash
+FROM videos AS v JOIN media AS m ON m.id = v.media_id
+ORDER BY m.album, m.filename;
+```
+
+Look for a nonempty hash under `sources/<first two hex digits>/<full hash>`
+in the bucket prefix or filesystem object directory. Save that object using
+the recorded filename. Keep the database and object backups together.
+
+Playback uses S3 byte ranges directly. It bypasses the image cache and the
+pixel cutoff. Keep the bucket private. The 8 MiB upload chunks fit the
+sample proxy limits. Allow enough time for the final request to hash the
+whole file and transfer it to the bucket.
 
 The budget covers rendered image bytes in `s3-cache.sqlite3`, a disposable
 least-recently-used cache for the S3 sizes. Allow extra room for SQLite

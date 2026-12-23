@@ -114,7 +114,7 @@ def validate_media(media, paths, settings):
         for field in PHOTO_FIELDS:
             filename = node.get(field)
             if filename is not None and (not isinstance(filename, str) or (path, filename) not in seen):
-                raise LBXError(f"{path}: {field} must name an included photo in this album")
+                raise LBXError(f"{path}: {field} must name an included photo or video in this album")
 
 
 def validate_snapshot(snapshot):

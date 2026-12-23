@@ -207,10 +207,10 @@ def select_destination(tree, path):
             names = [photo.name for photo, _ in albums[path]]
             if names:
                 while True:
-                    photo = ask("Photo filename (Enter for the whole album)", choices=names)
+                    photo = ask("Photo or video filename (Enter for the whole album)", choices=names)
                     if not photo or photo in names:
                         break
-                    print("Choose an included photo with Tab.")
+                    print("Choose an included file with Tab.")
                 if photo:
                     path += "/" + photo
         elif not node:
@@ -219,7 +219,7 @@ def select_destination(tree, path):
                 node = nodes[parent]
         if node and node["enabled"]:
             return path, node
-        error = "This destination is disabled." if node else "No such folder, album or included photo."
+        error = "This destination is disabled." if node else "No such folder, album or included file."
         if not interactive:
             raise LBXError(error)
         print(error)

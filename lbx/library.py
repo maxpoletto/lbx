@@ -453,9 +453,9 @@ def inventory(root, credentials, *, progress=None, include_videos=False):
             )
         for key in PHOTO_FIELDS:
             if node[key] is not None and node[key] not in included:
-                errors.append(f"{manifest_path}: {key} must name an included photo")
+                errors.append(f"{manifest_path}: {key} must name an included photo or video")
         if set(manifest.get("media", {})) - included:
-            warnings.append(f"{directory}: metadata refers to absent or filtered photos")
+            warnings.append(f"{directory}: metadata refers to absent or filtered photos or videos")
         if album:
             albums.append((node, selected, manifest.get("media", {})))
         # Continue into mixed directories and past invalid manifests to find

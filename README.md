@@ -2,6 +2,7 @@
 
 LBX turns your photo directories into a self-hosted gallery with stable
 paths, private sharing, full-text search and a keyboard/touch lightbox.
+[Optional videos](#publish-videos) appear alongside photographs in the same albums.
 
 It uses Flask, SQLite, and Pillow, with plain HTML, CSS, and
 JavaScript. There is no frontend build, external font, database service, or
@@ -114,7 +115,9 @@ it a local name. This leaves the keys and server unchanged.
 - **`.lbx/config.json`** inside the master holds its identity secret, owner
   API key, sharing keys and server URL. LBX creates the directory with mode
   `0700` and writes the file with mode `0600`. Keep the file private.
-- **`.lbx/hash-cache.json`** is disposable. LBX rebuilds it from the photos.
+- **`.lbx/hash-cache.json`** is disposable. LBX rebuilds it from the media.
+- **`.lbx/video-cache/`** holds completed MP4s awaiting upload confirmation.
+  It can be discarded while sync is stopped.
 - **`~/.config/lbx/libraries/<site_id>/config.json`** contains only a local
   name and master path. `$XDG_CONFIG_HOME` overrides `~/.config`. LBX checks
   the public ID against the mounted master to catch a different drive at
@@ -236,7 +239,7 @@ or `media` is valid. A manifest caption always wins, including a translation
 or an explicit `"caption": ""` to suppress embedded text. Only the resulting
 caption appears in the lightbox and contributes to caption search.
 
-A directory holds subdirectories or photographs, never both. An optional
+A directory holds subdirectories or media files, never both. An optional
 local `readme.md` supplies the description
 when the manifest omits it or sets it to empty text, including when there is no
 album manifest.
@@ -254,7 +257,11 @@ until you find one you like. Press **Enter** again to browse its photos.
 | Collection | Sibling collection | First album, or a subcollection | Parent collection or home |
 | Featured tag | Adjacent tag in menu order | Open the first result | Tags or home |
 | Album | Adjacent album in the list | First or last viewed photo | Return to the list |
-| Photo viewer | Previous or next photo | Activate the focused control | Return to the grid |
+| Viewer | Previous or next item | Activate the focused control | Return to the grid |
+
+In the video viewer, **Space** plays or pauses the clip. If the player
+itself has focus, the browser handles its own controls, including seeking.
+Use the arrows beside the player to change items at any time.
 
 The arrows beside a title follow the same order. Navigation stops at each
 end and skips anything you can't view. Open an album from **#bike** to step
@@ -488,9 +495,8 @@ missing JPEG locally to measure it, so it can take longer than `estimate`.
 
 ### Plan video storage
 
-Use `--video` for a separate, local report. LBX can inspect videos and
-measure sample conversions. Sync and the gallery still handle photos only.
-These commands leave the master, its cache and the server untouched.
+Use `--video` for a separate, local report before or after enabling video
+sync. These commands leave the master, its cache and the server untouched.
 
 Install [FFmpeg](https://ffmpeg.org/download.html) on the master machine
 for these commands. On macOS, [Homebrew's FFmpeg package](https://formulae.brew.sh/formula/ffmpeg)
@@ -533,6 +539,80 @@ LBX converts up to ten seconds from the middle of each clip and deletes
 the temporary MP4 after measuring it. A larger sample helps with varied
 footage. If probing fails, the report identifies the files and marks the
 results as partial. See [how video estimates work](docs/design.md#video-planning).
+
+### Publish videos
+
+Videos are off by default. Install FFmpeg on the master as described
+[above](#plan-video-storage). Restart the updated server before syncing.
+The server needs no video tools.
+
+Run `./dev lbx album ./photos` on the root and choose **display** at the
+video prompt. Alternatively, add `"video": {}` to the existing root
+`manifest.json`. This enables the following defaults.
+
+```json
+{
+  "video": {
+    "upload_mode": "display",
+    "max_resolution": 1080,
+    "max_fps": 30,
+    "encoder": "libx264",
+    "quality": 22
+  }
+}
+```
+
+- **display** stores a JPEG poster and a browser-ready MP4 for each clip.
+  **original** also stores the exact master file. Visitors can download the
+  MP4 only. Keep a separate backup. The root photo `upload_mode` and
+  `max_size` are independent of these video settings.
+- **max_resolution** accepts 144–2160. At 1080, playback fits inside
+  1920×1080 for landscape or 1080×1920 for portrait, without enlarging
+  smaller files. **max_fps** accepts 1–60.
+- **libx264** uses constant quality (CRF 1–51). Lower numbers usually
+  produce larger files. For faster encoding on a compatible Mac, choose
+  **h264_videotoolbox**. It targets 5 Mbps and ignores `quality`.
+  Both produce H.264 with stereo AAC when audio is present.
+
+**Review access before publishing.** Videos inherit the same access as
+photos in their album, including albums already public on the server.
+Disabled albums upload too. Use the verbose preview to check each album.
+
+```sh
+./dev lbx sync ./photos --dry-run -v
+./dev lbx sync ./photos
+```
+
+Sync runs one video encoder at a time while uploading the previous clip.
+Allow working space for two playback copies on the master. The server
+stages one file at a time in 8 MiB chunks. After an interruption, rerun
+`sync` to resume. A complete MP4 waiting on the master can be reused.
+A clip interrupted mid-encode starts its conversion again. The existing
+gallery stays in place until the whole sync succeeds.
+
+A clip can supply an album card or banner. By default LBX picks the frame
+10% into the clip. To select a different frame, set `poster_time` in
+seconds in the album's `manifest.json`. Choose a time before the end.
+
+```json
+{
+  "highlight_photo": "lake.MOV",
+  "media": {
+    "lake.MOV": {"caption": "A morning crossing", "poster_time": 3.5}
+  }
+}
+```
+
+The grid shows posters with a play symbol and duration. Open one to
+play, seek or go fullscreen with the browser controls. The ordinary
+album URL plus the original filename opens the viewer, even if the
+original file was an AVI or MOV. Use `/_/video/trips/norway/lake.MOV`
+for the playback MP4 and `/_/raw/trips/norway/lake.MOV` for the poster.
+Both URLs require access to the album.
+
+To stop syncing videos, remove any video artwork selections, then remove
+the root `video` field or choose **disabled**. Review `sync --dry-run` before
+applying removals with `--prune`. Old uploads remain in server storage.
 
 ### Validate and sync
 
@@ -625,14 +705,14 @@ counts are unchanged. Deletion counts and blocking errors are always shown.
 | `estimate` | Plan photo storage or use `--video` to inspect clips and estimate playback sizes. | None. |
 | `benchmark` | Time local display JPEG conversion at several worker counts or use `--video` for MP4 trials. | None. |
 | `tree` | Print the hierarchy and access rules or use `--summary` for totals by collection. Neither reads photo contents. | Read a published revision via `lbx --server URL tree` or `tree --data DIR`. |
-| `doctor` | Validate the whole tree and rehash every supported photo; `--verify-images` also decodes each unique source. Refreshes the local hash cache. | None. |
-| `sync` | Validate the tree, hash changed files and prepare missing display JPEGs if selected. `--rehash` forces all hashes. | Negotiate missing sources, validate and store uploads, and publish metadata. |
+| `doctor` | Validate the tree, rehash included files and probe enabled videos. `--verify-images` also decodes each unique photo. Refreshes the local hash cache. | None. |
+| `sync` | Validate the tree, hash changed files and prepare missing display JPEGs, video posters and MP4s. `--rehash` forces all hashes. | Negotiate missing sources, validate and store uploads, and publish metadata. |
 
 To check why a collection is missing from the gallery, run
 `./dev lbx tree ./photos --summary`. Compare the published version with
 `./dev lbx tree --data ./data --summary` on the server. A full `doctor` run
-includes the same table. Each cell counts albums and photos after filename filters,
-including repeat copies of the same photo. Rows use top-level directory
+includes the same table. Each cell counts albums and included items after filename filters,
+including repeat copies. With video enabled the totals include clips. Rows use top-level directory
 names. Albums directly under the library root share the `(root)` row.
 
 ```text
@@ -661,7 +741,10 @@ no upload. LBX caches the result even when a photo has no embedded caption.
 `sync --dry-run` scans, hashes and negotiates with the server. It reports the
 bytes to upload and the projected total for stored sources, including
 previous uploads retained after `--prune`. These figures exclude SQLite and
-the image cache. Dry runs skip uploads, publication and local cache updates.
+the image cache. When videos need uploading, the byte count covers photos
+only and LBX omits the combined total. Use `estimate --video` for a separate
+projection. Dry runs skip video conversion, uploads, publication and local
+cache updates.
 
 If a sync will disable previously enabled albums, LBX warns with album
 and photo counts. `sync --dry-run` lists their paths before publication,
@@ -939,14 +1022,14 @@ your Mac and a Docker Compose configuration for the server.
 
 ## Limits and verification
 
-The upload limit is 128 MiB and the decode limit is 60 megapixels.
+The photo upload limit is 128 MiB and the decode limit is 60 megapixels.
 Full-library metadata negotiation scales with the collection size. LBX
 generates image derivatives on first request. With S3, it prepares local
 sizes during upload by default. All delivered images,
 including downloads, respect `max_size` and omit source EXIF. In display
 mode the full-resolution originals stay on the master.
 
-LBX supports still images. It has no subtree sync, S3 cleanup, visitor
+LBX has no adaptive video streaming, subtree sync, S3 cleanup, visitor
 statistics or browser-based administration. The S3 tests use a simulated
 SDK client.
 
