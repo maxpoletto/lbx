@@ -22,12 +22,13 @@ from .progress import ProgressEvent, byte_size
 from .util import LBXError
 
 
-def unique_sources(tree, progress):
+def unique_sources(tree, progress, *, video=False):
     """Only same-size files can be duplicates. Hash those on cache misses."""
-    counts = Counter(stat.st_size for _, stat in tree.photos())
-    cache = tree.cached_photos() if any(n > 1 for n in counts.values()) else {}
+    files = tree.videos if video else list(tree.photos())
+    counts = Counter(stat.st_size for _, stat in files)
+    cache = tree.cached_photos() if not video and any(n > 1 for n in counts.values()) else {}
     sources, pending, by_hash = [], [], {}
-    for path, stat in tree.photos():
+    for path, stat in files:
         if counts[stat.st_size] == 1:
             sources.append((path, stat))
             continue

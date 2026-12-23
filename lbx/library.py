@@ -16,6 +16,7 @@ from .util import LBXError, clean_path, digest, is_digest, read_json, valid_iden
 
 LANGUAGE = re.compile(r"[A-Za-z]{2,8}(?:-[A-Za-z0-9]{2,8})*")
 EXTENSIONS = {".jpg", ".jpeg", ".png", ".webp", ".tif", ".tiff"}
+VIDEO_EXTENSIONS = {".mp4", ".mov", ".avi", ".mpg", ".mpeg", ".m4v", ".mts", ".m2ts", ".mkv", ".webm"}
 SORTS = {
     "taken": "Date taken",
     "taken:rev": "Newest first",
@@ -225,6 +226,7 @@ class Inventory:
     albums: list[tuple[dict, list[tuple[Path, os.stat_result]], dict]]
     warnings: list[str]
     manifests: dict[str, dict]
+    videos: list[tuple[Path, os.stat_result]]
 
     def photos(self):
         for _, photos, _ in self.albums:
@@ -275,14 +277,14 @@ def effective_access(manifest, parent, site, *, album):
     return {"enabled": enabled, "acl": acl}
 
 
-def inventory(root, credentials, *, progress=None):
-    """Validate the tree and collect included photos without reading their contents."""
+def inventory(root, credentials, *, progress=None, include_videos=False):
+    """Collect photo stats. Keep optional video candidates separate from the sync inventory."""
     root = Path(root).resolve()
     if not valid_identity(credentials):
         raise LBXError("Invalid private library profile")
     identity = {key: credentials[key] for key in ("site_id", "secret")}
     nodes, warnings = [], []
-    errors, hints, albums = [], [], []
+    errors, hints, albums, videos = [], [], [], []
     site_manifest = {}
     manifests = {}
     found_files = found_bytes = found_directories = 0
@@ -320,7 +322,8 @@ def inventory(root, credentials, *, progress=None):
         errors.extend(f"{link}: symlinks are not supported" for link in sorted(links))
         entries = [p for p in entries if p not in links]
         directories = [p for p in entries if p.is_dir()]
-        photos = [p for p in entries if p.is_file() and p.suffix.lower() in EXTENSIONS]
+        files = [p for p in entries if p.is_file() and p.name not in ("manifest.json", "readme.md")]
+        photos = {p for p in files if p.suffix.lower() in EXTENSIONS}
         if directories and photos:
             errors.append(
                 f"{directory}: contains both photos ({len(photos)}) and subdirectories "
@@ -398,21 +401,27 @@ def inventory(root, credentials, *, progress=None):
             else:
                 aliases[alias] = relative
         included, selected = set(), []
-        for photo in photos:
+        for path in files:
+            if path not in photos and not (include_videos and album and path.suffix.lower() in VIDEO_EXTENSIONS):
+                warnings.append(f"Ignored unsupported file: {path}")
+                continue
             try:
-                clean_path(photo.name)
+                clean_path(path.name)
             except LBXError as exc:
-                errors.append(f"{photo}: {exc}")
+                errors.append(f"{path}: {exc}")
                 continue
-            if not included_by_filters(photo.name, filters):
+            if not included_by_filters(path.name, filters):
                 continue
-            included.add(photo.name)
             try:
-                stat = photo.stat()
+                stat = path.stat()
             except OSError as exc:
-                errors.append(f"{photo}: cannot stat media: {exc}")
+                errors.append(f"{path}: cannot stat media: {exc}")
                 continue
-            selected.append((photo, stat))
+            if path in photos:
+                included.add(path.name)
+                selected.append((path, stat))
+            else:
+                videos.append((path, stat))
             found_files += 1
             found_bytes += stat.st_size
             report(
@@ -425,9 +434,6 @@ def inventory(root, credentials, *, progress=None):
                 errors.append(f"{manifest_path}: {key} must name an included photo")
         if set(manifest.get("media", {})) - included:
             warnings.append(f"{directory}: metadata refers to absent or filtered photos")
-        for entry in entries:
-            if entry.is_file() and entry not in photos and entry.name not in ("manifest.json", "readme.md"):
-                warnings.append(f"Ignored unsupported file: {entry}")
         if album:
             albums.append((node, selected, manifest.get("media", {})))
         # Continue into mixed directories and past invalid manifests to find
@@ -461,7 +467,7 @@ def inventory(root, credentials, *, progress=None):
     for key in ("featured_tags", "cache_formats"):
         if key in site_manifest:
             site[key] = site_manifest[key]
-    return Inventory(root, identity, site, nodes, albums, warnings, manifests)
+    return Inventory(root, identity, site, nodes, albums, warnings, manifests, videos)
 
 
 def hash_source(photo, expected_stamp, *, read_caption=False):

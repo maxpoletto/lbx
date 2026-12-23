@@ -513,11 +513,13 @@ the master. Use lbx library add to register an existing library.""",
 
     estimate = inspect(
         "estimate",
-        "Estimate server storage from a local sample",
+        "Estimate photo storage or inspect videos locally",
         description="Measure distinct originals and sample on-demand images locally. "
         "No server, uploads or local cache updates.",
     )
     library_arguments(estimate)
+    estimate.add_argument("--video", action="store_true", help="Inspect videos only, using ffprobe")
+    estimate.add_argument("-v", "--verbose", action="store_true", help="List each distinct video with --video")
     estimate.add_argument(
         "--sample",
         type=int,
@@ -752,10 +754,17 @@ def main(argv=None):
 
             edit_album(args.directory, library_name=args.library_name)
         elif args.command == "estimate":
-            from .estimate import estimate_library
-
             with ProgressDisplay(enabled=not args.no_progress, compact=True) as progress:
-                estimate_library(args.root, args.profile, args.sample, progress)
+                if args.video:
+                    from .video import video_inventory
+
+                    video_inventory(args.root, args.profile, progress, verbose=args.verbose)
+                else:
+                    from .estimate import estimate_library
+
+                    if args.verbose:
+                        raise LBXError("Use --verbose with --video to list individual clips")
+                    estimate_library(args.root, args.profile, args.sample, progress)
         elif args.command == "benchmark":
             from .benchmark import benchmark_library
 
