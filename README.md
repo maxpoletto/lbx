@@ -486,6 +486,54 @@ For an **existing server**, use `./dev lbx sync ./photos --dry-run` to see
 the extra bytes needed for this upload. In display mode this encodes every
 missing JPEG locally to measure it, so it can take longer than `estimate`.
 
+### Plan video storage
+
+Use `--video` for a separate, local report. LBX can inspect videos and
+measure sample conversions. Sync and the gallery still handle photos only.
+These commands leave the master, its cache and the server untouched.
+
+Install [FFmpeg](https://ffmpeg.org/download.html) on the master machine
+for these commands. On macOS, [Homebrew's FFmpeg package](https://formulae.brew.sh/formula/ffmpeg)
+includes both `ffprobe` and `ffmpeg` with the libx264 encoder.
+
+```sh
+brew install ffmpeg
+```
+
+First, check what you have. This reads metadata with `ffprobe` and skips
+conversion. Add `-v` for the path, duration, size, resolution, frame rate
+and codecs of each distinct video.
+
+```sh
+./dev lbx estimate ./photos --video --sample 0
+```
+
+Then measure playback copies. Choose either command. The benchmark includes
+the estimate and also tries Apple's VideoToolbox encoder on macOS.
+
+```sh
+./dev lbx estimate ./photos --video
+./dev lbx benchmark ./photos --video --sample 16
+```
+
+- **Video originals** gives the exact total size after deduplication.
+  The scanner includes disabled and private albums and applies inherited
+  filename filters. It checks MP4, MOV, AVI, MPG, MPEG, M4V, MTS, M2TS, MKV
+  and WebM files in leaf albums.
+- **Estimated playback MP4s** projects storage for a web copy of every
+  distinct video. **Originals plus separate playback MP4s** also includes
+  a backup of the originals. Budget separately for photos, posters and
+  temporary space. The photo upload limit is shown for context.
+- **Conversion time** assumes one encode at a time. A speed of 2× means
+  a minute of footage took about 30 seconds to convert. VideoToolbox and
+  libx264 use different quality settings, so compare both speed and size.
+
+The estimate samples 16 videos by default and the benchmark samples 24.
+LBX converts up to ten seconds from the middle of each clip and deletes
+the temporary MP4 after measuring it. A larger sample helps with varied
+footage. If probing fails, the report identifies the files and marks the
+results as partial. See [how video estimates work](docs/design.md#video-planning).
+
 ### Validate and sync
 
 For an optional offline check of the entire archive, run
@@ -574,8 +622,8 @@ counts are unchanged. Deletion counts and blocking errors are always shown.
 
 | Command | Local work | Server work |
 | --- | --- | --- |
-| `estimate` | Validate the tree, deduplicate originals and sample cached image sizes. | None. |
-| `benchmark` | Time reads, hashing and local display JPEG conversion at several worker counts. | None. |
+| `estimate` | Plan photo storage or use `--video` to inspect clips and estimate playback sizes. | None. |
+| `benchmark` | Time local display JPEG conversion at several worker counts or use `--video` for MP4 trials. | None. |
 | `tree` | Print the hierarchy and access rules or use `--summary` for totals by collection. Neither reads photo contents. | Read a published revision via `lbx --server URL tree` or `tree --data DIR`. |
 | `doctor` | Validate the whole tree and rehash every supported photo; `--verify-images` also decodes each unique source. Refreshes the local hash cache. | None. |
 | `sync` | Validate the tree, hash changed files and prepare missing display JPEGs if selected. `--rehash` forces all hashes. | Negotiate missing sources, validate and store uploads, and publish metadata. |

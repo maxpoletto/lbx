@@ -160,6 +160,18 @@ of Git. Record the source revision, tag the tested version and deploy the
 tested image by digest. Keep the prior release and matching backups
 available through the upgrade.
 
+## Video planning tests
+
+Run `./dev pytest -q tests/test_video.py` to check the local inventory,
+duration weighting, error reporting and cleanup. The integration test
+uses `ffmpeg` and `ffprobe` from PATH to generate an AVI and check its
+H.264/AAC playback copy. It skips when the tools are absent. Use an
+FFmpeg build with libx264 for the integration test and conversion trials.
+
+On a Mac, use `./dev lbx benchmark ./photos --video --sample 4` to exercise
+both encoders. The Linux tests simulate the VideoToolbox invocation and
+check that a hardware failure preserves the software results.
+
 ## Display upload measurements
 
 Run `./dev lbx benchmark ./photos --sample 24 --jobs 1 2 4 6 8` to compare

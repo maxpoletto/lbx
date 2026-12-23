@@ -525,8 +525,9 @@ a processed display copy.
 Supported inputs: static JPEG, PNG, WebP, single-page TIFF, up to 128 MiB per
 upload and Pillow's 60-million-pixel decode limit. Corrupt, animated, and
 unsupported inputs are rejected. Non-media files are ignored with warnings.
-Video, RAW, HEIC, and AVIF output remain future work. Server-side Pillow
-processing runs in the request thread.
+Video inspection is available locally. Video sync and playback, RAW, HEIC,
+and AVIF output remain future work. Server-side Pillow processing runs in
+the request thread.
 
 Album and search pages render an initial batch of up to 48 photos. A direct
 photo link starts with the batch containing that photo. As either end of the
@@ -598,3 +599,37 @@ Deferred features also include view statistics, automatic pruning, browser
 administration, background jobs, and rate limiting (terminate/limit requests at
 the reverse proxy if needed). SQLite schema migrations must be introduced before
 upgrading existing installations across future incompatible schema changes.
+
+## Video planning
+
+`estimate --video` and `benchmark --video` opt into a separate list of
+video files during the normal local inventory. The scanner applies album
+filters and ignores hidden files. It keeps video candidates out of the
+photo snapshot, cache and manifest photo fields. Video files in the root
+or alongside subdirectories remain unsupported and produce warnings.
+
+Only same-size candidates need hashing to identify duplicates. LBX runs
+`ffprobe` once per distinct source, skipping attached cover art and using
+the first video and audio streams. The displayed dimensions account for
+quarter-turn rotation. Duration comes from the video stream or, if
+unavailable, the container. An unreadable file still contributes to source
+bytes. The commands report all probe failures, label partial projections
+and return a nonzero status. A failed software encode stops the trial.
+
+LBX sorts the distinct readable videos by pixel count and then source
+bytes per second. It divides this list into equal-count groups and picks
+the clip containing the midpoint of each group's total running time. Each
+sample covers the middle ten seconds or the whole clip if shorter. The
+projection multiplies each measured output byte rate by the corresponding
+group duration and sums the results. Conversion time uses the same weights.
+Short clips, scene changes and encoder startup costs can affect the result.
+
+FFmpeg produces one temporary MP4 at a time. It fits the frame within
+1920×1080 or 1080×1920 without upscaling and caps the rate at 30 fps.
+The baseline uses libx264 at CRF 22 with the medium preset. On macOS the
+benchmark repeats the sample with H.264 VideoToolbox at a 5 Mbps target
+with software fallback disabled. The two settings do not guarantee equal
+visual quality. Both encode audio as stereo AAC at 128 kbps if present.
+Timing includes process startup and file I/O. Probing and output checks
+are outside the timed interval. No server, upload or persistent conversion
+cache is involved.
