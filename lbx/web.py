@@ -34,6 +34,7 @@ from .storage import storage_from_environment
 from .tree import published_report
 from .urls import content_url
 from .util import LBXError, canonical, text_value
+from .video_upload import CHUNK_BYTES, accept_chunk, uploaded_bytes
 
 PAGE_SIZE = 48
 PHOTO_COLUMNS = "m.album, m.filename, m.title, m.caption, m.tags, s.public_id, s.metadata"
@@ -221,10 +222,28 @@ def create_app(data_dir=None, api_key=None, storage=None):
                 stream,
                 total,
                 preview_site=preview_site,
+                poster=request.args.get("poster"),
                 master_hash=request.args.get("master"),
                 display_size=request.args.get("max_size", type=int),
             )
         return jsonify(stored=source_hash), 201
+
+    @app.route("/_/api/v1/videos/<sha>", methods=["GET", "PUT"])
+    @owner
+    def upload_video(sha):
+        if request.method != "PUT":
+            return jsonify(offset=uploaded_bytes(repository, sha))
+        request.max_content_length = CHUNK_BYTES + 1
+        return jsonify(
+            accept_chunk(
+                repository,
+                sha,
+                request.get_data(cache=False),
+                offset=request.args.get("offset", type=int),
+                size=request.args.get("size", type=int),
+                playback=request.args.get("playback"),
+            )
+        )
 
     @app.post("/_/api/v1/sync/commit")
     @owner

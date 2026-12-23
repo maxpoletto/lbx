@@ -14,6 +14,7 @@ from .images import MAX_SIZE_LIMIT, inspect_image, prepare_local_variants, sourc
 from .library import validate_image_settings
 from .snapshot import validate_snapshot
 from .util import LBXError, all_text, canonical, digest, is_digest
+from .video_settings import asset_keys, video_settings
 
 SCHEMA = """
 PRAGMA foreign_keys=ON;
@@ -47,6 +48,17 @@ CREATE TABLE IF NOT EXISTS media (
  search_text TEXT NOT NULL, UNIQUE(album, filename)
 );
 CREATE INDEX IF NOT EXISTS media_source ON media(source_hash);
+CREATE TABLE IF NOT EXISTS video_assets (
+ recipe TEXT PRIMARY KEY, kind TEXT NOT NULL CHECK(kind IN ('poster','playback')),
+ source_hash TEXT NOT NULL REFERENCES sources(hash) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS video_asset_source ON video_assets(source_hash);
+CREATE TABLE IF NOT EXISTS videos (
+ media_id INTEGER PRIMARY KEY REFERENCES media(id) ON DELETE CASCADE,
+ playback_hash TEXT NOT NULL REFERENCES sources(hash),
+ original_hash TEXT REFERENCES sources(hash),
+ seconds REAL NOT NULL, taken TEXT
+);
 CREATE VIRTUAL TABLE IF NOT EXISTS media_fts USING fts5(search_text, content='media', content_rowid='id');
 CREATE TRIGGER IF NOT EXISTS media_ai AFTER INSERT ON media BEGIN
  INSERT INTO media_fts(rowid,search_text) VALUES(new.id,new.search_text);
@@ -149,11 +161,19 @@ class Repository:
             previous_enabled = remote_nodes.get(node["path"])
             if node["kind"] == "album" and previous_enabled is not None and previous_enabled != node["enabled"]:
                 switched[node["enabled"]].append(node["path"])
-        remote = {(r[0], r[1]): r[2] for r in db.execute("SELECT album,filename,source_hash FROM media")}
-        # Negotiate by the master's hash so the client can skip conversion
-        # entirely on cache hits. Published media always reference stored bytes.
+        remote = {
+            (r[0], r[1]): tuple(r[2:])
+            for r in db.execute(
+                """SELECT m.album,m.filename,m.source_hash,v.playback_hash,v.original_hash
+               FROM media m LEFT JOIN videos v ON v.media_id=m.id"""
+            )
+        }
         mode = snapshot["site"].get("upload_mode", "original")
-        masters = {m["source_hash"] for m in snapshot["media"]}
+        settings = video_settings(snapshot["site"])
+        # Negotiate with master hashes. Only stored object hashes go into the
+        # published snapshot, so an unchanged sync needs no conversions.
+        masters = {m["source_hash"] for m in snapshot["media"] if "video" not in m}
+        copies = {h: h for h in masters}
         if mode == "display":
             copies = dict(
                 db.execute(
@@ -161,16 +181,42 @@ class Repository:
                     (snapshot["site"]["max_size"],),
                 )
             )
-            snapshot = dict(
-                snapshot, media=[dict(m, source_hash=copies.get(m["source_hash"])) for m in snapshot["media"]]
+        assets = {}
+        if settings:
+            assets = {
+                (kind, key): sha for kind, key, sha in db.execute("SELECT kind,recipe,source_hash FROM video_assets")
+            }
+        requested, projected, local = {}, [], {}
+        videos = 0
+        for item in snapshot["media"]:
+            master = item["source_hash"]
+            if video := item.get("video"):
+                videos += 1
+                keys = asset_keys(master, settings, video["poster_time"])
+                resolved = {}
+                for kind, key in keys.items():
+                    resolved[kind] = requested[key] = master if kind == "original" else assets.get((kind, key))
+                poster = resolved.pop("poster")
+                stored = dict(item, source_hash=poster, video=dict(video, **resolved))
+            else:
+                stored = dict(item, source_hash=copies.get(master))
+            projected.append(stored)
+            details = stored.get("video", {})
+            local[item["album"], item["filename"]] = (
+                stored["source_hash"],
+                details.get("playback"),
+                details.get("original"),
             )
-        else:
-            copies = {h: h for h in masters}
-        local = {(m["album"], m["filename"]): m["source_hash"] for m in snapshot["media"]}
+        snapshot = dict(snapshot, media=projected)
         known = dict(db.execute("SELECT hash, byte_size FROM sources"))
-        needed = set(local.values())
+        movies = {r[0] for r in db.execute("SELECT hash FROM sources WHERE json_extract(metadata,'$.video')=1")}
+        images = {value[0] for value in local.values()}
+        if images & movies:
+            raise LBXError("Cannot use a video file as an image source")
+        needed = images | set(requested.values())
         absent = (needed - known.keys()) | self.storage.missing_sources(needed & known.keys())
         missing = sorted(h for h in masters if copies.get(h) in absent)
+        video_uploads = sorted(key for key, sha in requested.items() if sha in absent)
         # Pruning removes references only. A lost object with a surviving row
         # will be replaced, so don't count it in both retained and new bytes.
         retained = sum(known.values()) - sum(known.get(h, 0) for h in absent)
@@ -179,7 +225,7 @@ class Repository:
             "upload_mode": mode,
             "mode_changed": bool(state["revision"]) and previous.get("upload_mode", "original") != mode,
             "revision": state["revision"],
-            "unchanged": not missing and state["snapshot_hash"] == digest(snapshot),
+            "unchanged": not missing and not video_uploads and state["snapshot_hash"] == digest(snapshot),
             "missing": missing,
             "retained_source_bytes": retained,
             "add": len(local.keys() - remote.keys()),
@@ -189,7 +235,8 @@ class Repository:
             "disabled_albums": sorted(switched[False]),
             "enabled_albums": sorted(switched[True]),
             "albums": sum(n["kind"] == "album" for n in snapshot["nodes"]),
-            "photos": len(local),
+            "photos": len(local) - videos,
+            **({"videos": videos, "video_uploads": video_uploads} if settings else {}),
         }, snapshot
 
     def plan(self, snapshot):
@@ -200,10 +247,33 @@ class Repository:
                 plan["prewarm"] = True
             return plan
 
-    def upload(self, source_hash, stream, byte_size, *, master_hash=None, display_size=None, preview_site=None):
+    def record_source(self, db, source_hash, byte_size, metadata, *, poster=None, playback=None):
+        state = db.execute("SELECT identity FROM state WHERE id=1").fetchone()
+        identity = json.loads(state[0]) if state[0] else None
+        token = public_id(identity["secret"], source_hash) if identity else None
+        previous = db.execute("SELECT metadata FROM sources WHERE hash=?", (source_hash,)).fetchone()
+        if previous and json.loads(previous[0]).get("video") != metadata.get("video"):
+            raise LBXError("Conflicting source types for this hash")
+        db.execute(
+            "INSERT INTO sources(hash,public_id,byte_size,metadata) VALUES(?,?,?,?) "
+            "ON CONFLICT(hash) DO UPDATE SET byte_size=excluded.byte_size, metadata=excluded.metadata",
+            (source_hash, token, byte_size, canonical(metadata)),
+        )
+        if poster or playback:
+            db.execute(
+                "INSERT INTO video_assets(recipe,kind,source_hash) VALUES(?,?,?) "
+                "ON CONFLICT(recipe) DO UPDATE SET source_hash=excluded.source_hash, kind=excluded.kind",
+                (poster or playback, "poster" if poster else "playback", source_hash),
+            )
+
+    def upload(
+        self, source_hash, stream, byte_size, *, master_hash=None, display_size=None, preview_site=None, poster=None
+    ):
         if not is_digest(source_hash):
             raise LBXError("Invalid source hash")
         display_upload = master_hash is not None or display_size is not None
+        if poster is not None and (display_upload or not is_digest(poster)):
+            raise LBXError("Invalid video poster key")
         if display_upload and (
             not is_digest(master_hash) or type(display_size) is not int or not 1 <= display_size <= MAX_SIZE_LIMIT
         ):
@@ -222,14 +292,7 @@ class Repository:
         metadata = inspect_image(stream, display_size=display_size, on_decoded=prepare)
         stream.seek(0)
         with self.connect() as db:
-            state = db.execute("SELECT identity FROM state WHERE id=1").fetchone()
-            identity = json.loads(state[0]) if state[0] else None
-            token = public_id(identity["secret"], source_hash) if identity else None
-            db.execute(
-                "INSERT INTO sources(hash,public_id,byte_size,metadata) VALUES(?,?,?,?) "
-                "ON CONFLICT(hash) DO UPDATE SET byte_size=excluded.byte_size, metadata=excluded.metadata",
-                (source_hash, token, byte_size, canonical(metadata)),
-            )
+            self.record_source(db, source_hash, byte_size, metadata, poster=poster)
             if master_hash is not None:
                 db.execute(
                     "INSERT INTO display_sources(master_hash,max_size,source_hash) VALUES(?,?,?) "
@@ -247,7 +310,7 @@ class Repository:
             plan, snapshot = self._plan(db, snapshot)
             if plan["revision"] != revision:
                 raise Conflict("The server changed during sync; run sync again")
-            if plan["missing"]:
+            if plan["missing"] or plan.get("video_uploads"):
                 raise Conflict("Source uploads are incomplete; run sync again")
             if (plan["remove"] or plan["remove_nodes"]) and not prune:
                 raise Conflict("Sync would remove content; run with --prune after reviewing --dry-run")
@@ -303,6 +366,7 @@ class Repository:
                 )
                 db.executemany("INSERT INTO aliases VALUES(?,?)", [(a, node["path"]) for a in node["aliases"]])
             metadata = {r[0]: json.loads(r[1]) for r in db.execute("SELECT hash,metadata FROM sources")}
+            db.execute("DELETE FROM videos")
             for item in snapshot["media"]:
                 search = " ".join(
                     (
@@ -331,6 +395,19 @@ class Repository:
                         search,
                     ),
                 )
+                if video := item.get("video"):
+                    db.execute(
+                        """INSERT INTO videos(media_id,playback_hash,original_hash,seconds,taken)
+                           SELECT id,?,?,?,? FROM media WHERE album=? AND filename=?""",
+                        (
+                            video["playback"],
+                            video.get("original"),
+                            video["seconds"],
+                            video.get("taken"),
+                            item["album"],
+                            item["filename"],
+                        ),
+                    )
             db.execute(
                 "UPDATE state SET revision=revision+1,snapshot_hash=?,identity=?,site=?,synced_at=? WHERE id=1",
                 (digest(snapshot), canonical(snapshot["identity"]), canonical(snapshot["site"]), time.time()),

@@ -51,10 +51,18 @@ def audit(data, *, purge=False, include_sources=False, verbose=False):
         formats, bounds = cache_formats(site), variant_bounds(site)
         # All media protect their uploads, including disabled and private albums.
         live = {row[0] for row in db.execute("SELECT DISTINCT source_hash FROM media")}
+        images = live.copy()
+        if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='videos'").fetchone():
+            live.update(
+                row[0]
+                for row in db.execute(
+                    "SELECT playback_hash FROM videos UNION SELECT original_hash FROM videos WHERE original_hash IS NOT NULL"
+                )
+            )
         expected, edges = {}, {}
         for sha, size, metadata in db.execute("SELECT hash,byte_size,metadata FROM sources"):
             expected[sha] = size
-            if sha in live:
+            if sha in images:
                 edges[sha] = stored_display_edge(site, metadata)
         if live - expected.keys():
             raise LBXError("The database has photos without source records. Repair the library before purging.")
@@ -68,7 +76,7 @@ def audit(data, *, purge=False, include_sources=False, verbose=False):
                 size = entry.stat(follow_symlinks=False).st_size
                 if variant:
                     bound, fmt = variant
-                    needed = sha in live and fmt in formats and bound in bounds
+                    needed = sha in images and fmt in formats and bound in bounds
                     if needed and not reuse_display_jpeg(fmt, bound, edges[sha]):
                         group = "Current cache"
                     else:
@@ -129,5 +137,5 @@ def audit(data, *, purge=False, include_sources=False, verbose=False):
         if include_sources:
             # Also retire mappings for files already absent after an interrupted purge.
             db.execute("DELETE FROM display_sources WHERE source_hash NOT IN (SELECT source_hash FROM media)")
-            db.execute("DELETE FROM sources WHERE hash NOT IN (SELECT source_hash FROM media)")
+            db.executemany("DELETE FROM sources WHERE hash=?", ((sha,) for sha in expected.keys() - live))
     print(f"Removed {summary}.")
