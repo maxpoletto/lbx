@@ -2,7 +2,7 @@
 
 import io
 import sys
-from collections import Counter
+from collections import Counter, defaultdict
 
 from .images import (
     CACHE_FORMATS,
@@ -22,18 +22,18 @@ from .progress import ProgressEvent, byte_size
 from .util import LBXError
 
 
-def unique_sources(tree, progress, *, video=False):
+def source_groups(tree, progress, *, video=False):
     """Only same-size files can be duplicates. Hash those on cache misses."""
     files = tree.videos if video else list(tree.photos())
     counts = Counter(stat.st_size for _, stat in files)
     cache = tree.cached_photos() if not video and any(n > 1 for n in counts.values()) else {}
-    sources, pending, by_hash = [], [], {}
+    sources, pending, by_hash = [], [], defaultdict(list)
     for path, stat in files:
         if counts[stat.st_size] == 1:
-            sources.append((path, stat))
+            sources.append([(path, stat)])
             continue
         if entry := cache.get(path):
-            by_hash[entry["hash"]] = (path, stat)
+            by_hash[entry["hash"]].append((path, stat))
         else:
             pending.append((path, stat))
 
@@ -45,12 +45,16 @@ def unique_sources(tree, progress, *, video=False):
             entry = hash_source(path, stamp(stat))
         except (LBXError, OSError) as exc:
             raise LBXError(f"{path}: {exc}") from exc
-        by_hash[entry["hash"]] = (path, stat)
+        by_hash[entry["hash"]].append((path, stat))
         done += stat.st_size
     if pending:
         progress(ProgressEvent("Deduplicating", len(pending), len(pending), done, total, finished=True))
     sources.extend(by_hash.values())
     return sources
+
+
+def unique_sources(tree, progress, *, video=False):
+    return [group[-1] for group in source_groups(tree, progress, video=video)]
 
 
 def sample_groups(ordered, sample_size):

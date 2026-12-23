@@ -9,6 +9,7 @@ from lbx import profiles, video
 from lbx.cli import main
 from lbx.library import inventory, scan
 from lbx.util import write_json
+from lbx.video_settings import VIDEO_DEFAULTS, video_settings
 
 
 def test_video_inventory_is_opt_in_and_respects_album_filters(library):
@@ -119,7 +120,9 @@ def test_video_estimate_weights_rates_by_duration(library, monkeypatch, capsys):
         path = root / "trips/norway" / f"{index}.mp4"
         path.write_bytes(bytes(index + 1))
         clips.append(video.Video(path, path.stat(), seconds, 320 * (index + 1), 240, "h264", "none", 30))
-    monkeypatch.setattr(video, "video_inventory", lambda *args, **kw: (clips, []))
+    monkeypatch.setattr(
+        video, "video_inventory", lambda *args, **kw: ([(clip, [VIDEO_DEFAULTS]) for clip in clips], [])
+    )
     runs = []
 
     def encode(clip, encoder, output, settings):
@@ -258,7 +261,7 @@ def test_full_conversion_and_poster(tmp_path):
     assert clip.taken == "2019-02-01T12:34:56"
     output = tmp_path / "playback.mp4"
     poster = tmp_path / "poster.jpg"
-    settings = video.video_settings({"video": {"max_resolution": 270, "max_fps": 20}})
+    settings = video_settings({"video": {"max_resolution": 270, "max_fps": 20}})
     times = []
     video.convert(clip, settings, output, on_time=times.append)
     result = video.probe(output, output.stat())
@@ -381,3 +384,47 @@ def test_video_inheritance_and_validation(library):
     with pytest.raises(LBXError) as exc:
         inventory(root, credentials)
     assert str(collection) in str(exc.value) and str(album) in str(exc.value)
+
+
+def test_video_planning_follows_the_active_albums_and_counts_playback_variants(library, monkeypatch, capsys):
+    root, _, _ = library
+    paths = [root / "trips/norway/lake.mov", root / "private/family/same.mov", root / "private/friends/same.mp4"]
+    for path in paths:
+        path.parent.mkdir(exist_ok=True)
+        path.write_bytes(b"one clip")
+    (root / "trips/other").mkdir()
+    (root / "trips/other/excluded.mov").write_bytes(b"not enabled")
+    write_json(paths[0].parent / "manifest.json", {"video": {"max_resolution": 360}})
+    probes, trials = [], []
+
+    def probe(path, stat):
+        probes.append(path)
+        return video.Video(path, stat, 10, 1280, 720, "h264", "none", 24)
+
+    def sample(clip, encoder, output, settings):
+        trials.append((encoder, settings["max_resolution"], settings["quality"]))
+        return 1000, 1
+
+    monkeypatch.setattr(video, "probe", probe)
+    monkeypatch.setattr(video, "encode_clip", sample)
+    args = ["estimate", str(root), "--video"]
+    assert main(args) == 0
+    assert probes == [paths[0]] and trials == [("libx264", 360, 22)]
+    assert "1 video · 1 album" in capsys.readouterr().out
+
+    write_json(root / "private/manifest.json", {"video": {"quality": 19, "max_resolution": 720}})
+    write_json(paths[1].parent / "manifest.json", {"video": {"upload_mode": "original"}})
+    trials.clear()
+    probes.clear()
+    assert main(args) == 0
+    report = capsys.readouterr().out
+    assert "3 videos · 3 albums · 1 unique original" in report
+    assert len(probes) == 1
+    assert sorted(trials) == [("libx264", 360, 22), ("libx264", 720, 19)]
+    assert "2,000 bytes" in report and "2,008 bytes" in report
+
+    write_json(paths[0].parent / "manifest.json", {"video": {"upload_mode": "disabled"}})
+    write_json(root / "private/manifest.json", {"video": {"upload_mode": "disabled"}})
+    write_json(paths[1].parent / "manifest.json", {})
+    assert main(args) == 0
+    assert "0 videos" in capsys.readouterr().out and len(probes) == 1

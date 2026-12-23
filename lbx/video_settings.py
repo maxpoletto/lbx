@@ -48,14 +48,18 @@ def album_videos(site, nodes):
     }
 
 
-def asset_keys(master, settings, poster_time):
-    """Independent cache keys let edits reuse the other outputs."""
+def playback_options(settings):
     playback = {k: v for k, v in settings.items() if k != "upload_mode"}
     if settings["encoder"] == "h264_videotoolbox":
         playback.pop("quality")
+    return playback
+
+
+def asset_keys(master, settings, poster_time):
+    """Independent cache keys let edits reuse the other outputs."""
     keys = {
         "poster": digest(["poster-v1", master, settings["max_resolution"], poster_time]),
-        "playback": digest(["playback-v1", master, playback]),
+        "playback": digest(["playback-v1", master, playback_options(settings)]),
     }
     if settings["upload_mode"] == "original":
         keys["original"] = master
