@@ -2,6 +2,7 @@
 
 import json
 import os
+import shutil
 import socket
 import ssl
 import subprocess
@@ -16,7 +17,9 @@ from urllib.request import build_opener
 import pytest
 
 from lbx.cli import NoRedirects, main
-from lbx.images import MAX_UPLOAD_BYTES
+from lbx.images import MAX_UPLOAD_BYTES, source_key
+from lbx.util import read_json, write_json
+from lbx.video_sync import file_hash
 
 DEPLOY = Path(__file__).parents[1] / "deploy"
 pytestmark = pytest.mark.skipif(not os.getenv("LBX_PROXY_TESTS"), reason="Optional HTTPS proxy integration")
@@ -143,14 +146,19 @@ def check_https(proxy, library, tmp_path, monkeypatch):
         command = proxy_command(proxy, tmp_path, number, backend)
         with service(command, number, tmp_path, log):
 
-            def get(path, cookie=""):
+            def get(path, cookie="", **headers):
                 client = HTTPSConnection(
                     "127.0.0.1", number, context=ssl.create_default_context(cafile=certificate), timeout=10
                 )
                 client.request(
                     "GET",
                     path,
-                    headers={"Cookie": cookie, "X-Forwarded-Proto": "http", "X-Forwarded-Host": "wrong.example"},
+                    headers={
+                        **headers,
+                        "Cookie": cookie,
+                        "X-Forwarded-Proto": "http",
+                        "X-Forwarded-Host": "wrong.example",
+                    },
                 )
                 response = client.getresponse()
                 body = response.read()
@@ -160,6 +168,31 @@ def check_https(proxy, library, tmp_path, monkeypatch):
             # A valid JPEG with padding exercises the complete HTTP upload limit.
             with (root / "trips/norway/fjord.jpg").open("ab") as image:
                 image.truncate(MAX_UPLOAD_BYTES)
+            with_video = shutil.which("ffmpeg") and shutil.which("ffprobe")
+            if with_video:
+                manifest = root / "manifest.json"
+                write_json(manifest, dict(read_json(manifest), video={"upload_mode": "original"}))
+                movie = root / "private/family/wave.mp4"
+                subprocess.run(
+                    [
+                        "ffmpeg",
+                        "-v",
+                        "error",
+                        "-f",
+                        "lavfi",
+                        "-i",
+                        "testsrc2=size=320x180:duration=2",
+                        "-c:v",
+                        "mpeg4",
+                        str(movie),
+                    ],
+                    check=True,
+                )
+                # Put a large free-space box after the streams. The original
+                # must cross the proxy in chunks, with every byte intact.
+                with movie.open("ab") as stream:
+                    stream.write(MAX_UPLOAD_BYTES.to_bytes(4, "big") + b"free")
+                    stream.truncate(stream.tell() + MAX_UPLOAD_BYTES - 8)
             sync = ["sync", str(root), "--server", url, "--no-progress"]
             assert main(sync) == 0
             assert main(["--server", url, "tree", "--summary"]) == 0
@@ -172,7 +205,16 @@ def check_https(proxy, library, tmp_path, monkeypatch):
             cookie = cookie.split(";")[0]
             response, data = get(path + "?tiles=1", cookie)
             assert response.status == 200
-            download = json.loads(data)["photos"][0]["download"]
+            entries = json.loads(data)["photos"]
+            download = next(entry["download"] for entry in entries if entry["filename"] == "secret.jpg")
+            if with_video:
+                digest = file_hash(movie)
+                assert file_hash(tmp_path / "data/objects" / source_key(digest)) == digest
+                playback = next(entry["playback"] for entry in entries if "playback" in entry)
+                assert get(playback, Range="bytes=4-7")[0].status == 404
+                response, payload = get(playback, cookie, Range="bytes=4-7")
+                assert response.status == 206 and payload == b"ftyp"
+                assert response.headers["Content-Range"].startswith("bytes 4-7/")
             assert get(download)[0].status == 404
             response, _ = get(download, cookie)
             assert response.status == 200 and "no-store" in response.headers["Cache-Control"]
@@ -180,6 +222,8 @@ def check_https(proxy, library, tmp_path, monkeypatch):
             assert get(download, cookie)[0].status == 200
             assert main(sync) == 0
             assert get(download, cookie)[0].status == 404
+            if with_video:
+                assert get(playback, cookie, Range="bytes=4-7")[0].status == 404
     for logfile in tmp_path.glob("*.log"):
         for secret in (*keys, owner["api_key"], cookie):
             assert secret not in logfile.read_text()
