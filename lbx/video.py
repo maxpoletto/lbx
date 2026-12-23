@@ -1,4 +1,4 @@
-"""Offline video planning. No video data enters the published photo snapshot."""
+"""Video inspection and playback conversion on the master."""
 
 import json
 import math
@@ -9,6 +9,7 @@ import tempfile
 import time
 from collections import Counter
 from dataclasses import dataclass
+from datetime import datetime
 from fractions import Fraction
 from pathlib import Path
 
@@ -16,7 +17,8 @@ from .estimate import sample_groups, unique_sources
 from .images import MAX_UPLOAD_BYTES
 from .library import inventory, stamp
 from .progress import ProgressEvent, byte_size, duration
-from .util import LBXError
+from .util import LBXError, read_json
+from .video_settings import VIDEO_DEFAULTS, video_settings
 
 SAMPLE_SECONDS = 10
 
@@ -31,6 +33,7 @@ class Video:
     codec: str
     audio: str
     fps: float | None
+    taken: str | None = None
 
     @property
     def resolution(self):
@@ -100,13 +103,18 @@ def parse_probe(output, path, stat):
         fps = float(Fraction(video.get("avg_frame_rate", "0/0")))
     except (ZeroDivisionError, ValueError, TypeError, OverflowError):
         fps = None
-    return Video(path, stat, seconds, width, height, video.get("codec_name", "unknown"), audio, fps)
+    created = video.get("tags", {}).get("creation_time") or container.get("tags", {}).get("creation_time")
+    try:
+        taken = datetime.fromisoformat(created).replace(tzinfo=None).isoformat(timespec="seconds")
+    except (ValueError, TypeError):
+        taken = None
+    return Video(path, stat, seconds, width, height, video.get("codec_name", "unknown"), audio, fps, taken)
 
 
 def probe(path, stat):
     fields = (
         "stream=codec_type,codec_name,width,height,avg_frame_rate,duration:"
-        "stream_disposition=attached_pic:stream_side_data=rotation:format=duration"
+        "stream_disposition=attached_pic:stream_side_data=rotation:stream_tags=creation_time:format=duration:format_tags=creation_time"
     )
     output = run_tool(
         ["ffprobe", "-v", "error", "-protocol_whitelist", "file", "-show_entries", fields, "-of", "json", str(path)],
@@ -166,7 +174,7 @@ def video_inventory(root, credentials, progress, *, verbose=False):
         print("Video codecs: " + counts(v.codec for v in clips))
         print("Audio codecs: " + counts(v.audio for v in clips))
         print("Resolutions: " + counts((v.resolution for v in clips), limit=8))
-        print(f"Above 30 fps: {sum((v.fps or 0) > 30 for v in clips):,}")
+        print(f"Above 30 fps (0.1 tolerance): {sum((v.fps or 0) > 30.1 for v in clips):,}")
         if verbose:
             for v in clips:
                 fps = f"{v.fps:.2f} fps" if v.fps else "fps unknown"
@@ -190,39 +198,98 @@ def video_samples(clips, count):
                 break
 
 
-def encode_clip(clip, encoder, output):
-    """Time only the conversion. Validate the temporary MP4 before counting its bytes."""
-    width, height = (1920, 1080) if clip.width >= clip.height else (1080, 1920)
-    scale = f"scale='min(iw,{width})':'min(ih,{height})':force_original_aspect_ratio=decrease:force_divisible_by=2"
+def scale_filter(clip, settings):
+    height = settings["max_resolution"]
+    width = height * 16 // 9
+    if clip.width < clip.height:
+        width, height = height, width
+    return f"scale='min(iw,{width})':'min(ih,{height})':force_original_aspect_ratio=decrease:force_divisible_by=2"
+
+
+def ffmpeg_input(clip, start=0):
     command = ["ffmpeg", "-nostdin", "-v", "error", "-protocol_whitelist", "file"]
-    if clip.seconds > clip.excerpt:
-        command.extend(["-ss", str((clip.seconds - clip.excerpt) / 2)])
-    command.extend(["-i", str(clip.path), "-t", str(clip.excerpt), "-map", "0:V:0", "-map", "0:a:0?"])
-    command.extend(["-vf", scale, "-fpsmax", "30", "-pix_fmt", "yuv420p", "-c:v", encoder])
+    if start:
+        command.extend(["-ss", str(start)])
+    command.extend(["-i", str(clip.path), "-map", "0:V:0", "-map_metadata", "-1", "-map_chapters", "-1"])
+    return command
+
+
+def poster(clip, settings, output, seconds):
+    command = ffmpeg_input(clip, seconds)
+    command.extend(["-frames:v", "1", "-vf", scale_filter(clip, settings), "-q:v", "2", "-update", "1", str(output)])
+    run_tool(command, timeout=180)
+    if not output.is_file() or not output.stat().st_size:
+        raise ClipError(f"No frame at {seconds:g} s. Choose an earlier poster_time")
+
+
+def run_conversion(command, on_time):
+    # stderr may contain many warnings on old cameras. Drain progress on
+    # stdout independently and always terminate the encoder on cancellation.
+    try:
+        with (
+            tempfile.TemporaryFile() as errors,
+            subprocess.Popen(
+                command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=errors, text=True
+            ) as process,
+        ):
+            try:
+                for line in process.stdout:
+                    key, _, value = line.strip().partition("=")
+                    if key == "out_time_us" and value.isdecimal():
+                        on_time(int(value) / 1_000_000)
+                if process.wait():
+                    errors.seek(0)
+                    raise ClipError(errors.read(500).decode(errors="replace").strip() or "Video conversion failed")
+            finally:
+                if process.poll() is None:
+                    process.kill()
+    except FileNotFoundError as exc:
+        raise LBXError("Cannot find ffmpeg. Install FFmpeg on the master.") from exc
+
+
+def convert(clip, settings, output, *, on_time=None, sample=False):
+    seconds = clip.excerpt if sample else clip.seconds
+    command = ffmpeg_input(clip, (clip.seconds - seconds) / 2)
+    if sample:
+        command.extend(["-t", str(seconds)])
+    else:
+        command.extend(["-progress", "pipe:1", "-nostats"])
+    encoder = settings["encoder"]
+    command.extend(["-map", "0:a:0?", "-vf", scale_filter(clip, settings), "-fpsmax", str(settings["max_fps"])])
+    command.extend(["-pix_fmt", "yuv420p", "-c:v", encoder])
     if encoder == "libx264":
-        command.extend(["-crf", "22", "-preset", "medium"])
+        command.extend(["-crf", str(settings["quality"]), "-preset", "medium"])
     else:
         command.extend(["-allow_sw", "0", "-b:v", "5M"])
-    command.extend(["-c:a", "aac", "-ac", "2", "-b:a", "128k", "-map_metadata", "-1", "-map_chapters", "-1"])
-    command.extend(["-movflags", "+faststart", str(output)])
+    command.extend(["-c:a", "aac", "-ac", "2", "-b:a", "128k", "-movflags", "+faststart", str(output)])
     start = time.perf_counter()
-    run_tool(command, timeout=180)
+    if sample:
+        run_tool(command, timeout=180)
+    else:
+        run_conversion(command, on_time)
     elapsed = time.perf_counter() - start
     if stamp(clip.path.stat()) != stamp(clip.stat):
         raise ClipError("File changed while encoding")
     result = probe(output, output.stat())
-    if result.codec != "h264" or result.seconds < clip.excerpt * 0.9:
-        raise ClipError("Incomplete playback sample")
+    if result.codec != "h264" or result.seconds < seconds - min(2, seconds * 0.1):
+        raise ClipError("Incomplete playback conversion")
+    if clip.audio != "none" and result.audio != "aac":
+        raise ClipError("Missing playback audio")
     return result.stat.st_size, elapsed
 
 
-def measure(samples, encoder, progress):
+def encode_clip(clip, encoder, output, settings=VIDEO_DEFAULTS):
+    """Time only the conversion. Validate the temporary MP4 before counting its bytes."""
+    return convert(clip, dict(settings, encoder=encoder), output, sample=True)
+
+
+def measure(samples, encoder, progress, settings):
     playback = seconds = elapsed = projected = 0
     for index, (clip, weight) in enumerate(samples):
         progress(ProgressEvent(encoder, index, len(samples), detail=clip.path.name))
         try:
             with tempfile.TemporaryDirectory(prefix="lbx-video-") as work:
-                size, runtime = encode_clip(clip, encoder, Path(work) / "sample.mp4")
+                size, runtime = encode_clip(clip, encoder, Path(work) / "sample.mp4", settings)
         except (ClipError, OSError) as exc:
             raise ClipError(f"{clip.path}: {exc}") from exc
         playback += size * weight / clip.excerpt
@@ -237,18 +304,22 @@ def measure(samples, encoder, progress):
     return playback
 
 
-def playback_trial(clips, sample_size, progress, benchmark):
+def playback_trial(clips, sample_size, progress, benchmark, settings):
     samples = list(video_samples(clips, sample_size))
     print(f"\nPlayback trial · sampled {len(samples):,} of {len(clips):,} · up to {SAMPLE_SECONDS} s per video")
-    print("H.264 CRF 22 · up to 1080p, 30 fps · AAC when present", flush=True)
-    playback = measure(samples, "libx264", progress)
+    encoder = "libx264" if benchmark else settings["encoder"]
+    rate = f"CRF {settings['quality']}" if encoder == "libx264" else "VideoToolbox · 5 Mbps target"
+    print(
+        f"H.264 {rate} · up to {settings['max_resolution']}p, {settings['max_fps']} fps · AAC when present", flush=True
+    )
+    playback = measure(samples, encoder, progress, settings)
     originals = sum(v.stat.st_size for v in clips)
     print(f"Originals plus separate playback MP4s: ~{byte_size(originals + playback)}")
     print("Assumes every video is converted. Excludes posters, photos and temporary space. No videos are synced.")
     if benchmark and sys.platform == "darwin":
         print("\nVideoToolbox · 5 Mbps target · same clips, different quality settings", flush=True)
         try:
-            measure(samples, "h264_videotoolbox", progress)
+            measure(samples, "h264_videotoolbox", progress, settings)
         except ClipError as exc:
             progress.clear()
             print(f"VideoToolbox trial unavailable: {exc}", file=sys.stderr)
@@ -263,6 +334,7 @@ def plan_videos(root, credentials, sample_size, progress, *, benchmark=False, ve
         for error in errors:
             print(f"Warning: {error}", file=sys.stderr)
     if clips and sample_size:
-        playback_trial(clips, sample_size, progress, benchmark)
+        settings = video_settings(read_json(Path(root) / "manifest.json")) or VIDEO_DEFAULTS
+        playback_trial(clips, sample_size, progress, benchmark, settings)
     if errors:
         raise LBXError(f"Could not inspect {quantity(len(errors), 'video')}")

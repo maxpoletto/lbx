@@ -122,7 +122,7 @@ def test_video_estimate_weights_rates_by_duration(library, monkeypatch, capsys):
     monkeypatch.setattr(video, "video_inventory", lambda *args, **kw: (clips, []))
     runs = []
 
-    def encode(clip, encoder, output):
+    def encode(clip, encoder, output, settings):
         runs.append((clip, encoder, output))
         output.write_bytes(b"temporary")
         return (1000 if clip == clips[1] else 2000), 2
@@ -228,3 +228,65 @@ def test_real_playback_sample(tmp_path):
     assert result.resolution == "320×240"
     data = output.read_bytes()
     assert data.index(b"moov") < data.index(b"mdat")
+
+
+@pytest.mark.skipif(not (shutil.which("ffmpeg") and shutil.which("ffprobe")), reason="FFmpeg tools unavailable")
+def test_full_conversion_and_poster(tmp_path):
+    from PIL import Image
+
+    path = tmp_path / "long.mp4"
+    subprocess.run(
+        [
+            "ffmpeg",
+            "-v",
+            "error",
+            "-f",
+            "lavfi",
+            "-i",
+            "testsrc2=size=640x360:duration=11:rate=24",
+            "-metadata",
+            "creation_time=2019-02-01T12:34:56Z",
+            "-metadata",
+            "location=+45.0+003.0/",
+            "-c:v",
+            "mpeg4",
+            str(path),
+        ],
+        check=True,
+    )
+    clip = video.probe(path, path.stat())
+    assert clip.taken == "2019-02-01T12:34:56"
+    output = tmp_path / "playback.mp4"
+    poster = tmp_path / "poster.jpg"
+    settings = video.video_settings({"video": {"max_resolution": 270, "max_fps": 20}})
+    times = []
+    video.convert(clip, settings, output, on_time=times.append)
+    result = video.probe(output, output.stat())
+    assert result.resolution == "480×270" and result.fps <= 20
+    assert result.audio == "none" and result.seconds == pytest.approx(11, abs=0.1)
+    assert result.taken is None and b"location" not in output.read_bytes()
+    assert times and max(times) > 9
+    video.poster(clip, settings, poster, 10)
+    with Image.open(poster) as image:
+        assert image.size == (480, 270)
+        assert image.format == "JPEG"
+
+
+@pytest.mark.parametrize(
+    "settings",
+    [
+        None,
+        {"unknown": 1},
+        {"upload_mode": "bad"},
+        {"max_resolution": 0},
+        {"max_fps": True},
+        {"quality": 60},
+        {"encoder": "typo"},
+    ],
+)
+def test_reject_invalid_video_settings(settings):
+    from lbx.library import validate_site
+    from lbx.util import LBXError
+
+    with pytest.raises(LBXError, match="video"):
+        validate_site({"name": "gallery", "video": settings})

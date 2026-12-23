@@ -13,6 +13,7 @@ from .credentials import token_hash
 from .images import CACHE_FORMATS, DEFAULT_MAX_SIZE, MAX_SIZE_LIMIT
 from .progress import ProgressEvent
 from .util import LBXError, clean_path, digest, is_digest, read_json, valid_identity, valid_site_id, write_json
+from .video_settings import video_settings
 
 LANGUAGE = re.compile(r"[A-Za-z]{2,8}(?:-[A-Za-z0-9]{2,8})*")
 EXTENSIONS = {".jpg", ".jpeg", ".png", ".webp", ".tif", ".tiff"}
@@ -141,6 +142,7 @@ def validate_site(site):
             raise LBXError(f"{key} must be text")
     if "default_enabled" in site and type(site["default_enabled"]) is not bool:
         raise LBXError("default_enabled must be true or false")
+    video_settings(site)
     validate_image_settings(site)
     validate_featured_tags(site)
 
