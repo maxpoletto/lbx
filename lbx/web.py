@@ -247,20 +247,24 @@ def create_app(data_dir=None, api_key=None, storage=None):
         session.clear()
         return redirect("/", code=303)
 
+    @app.get("/_/raw/<path:entry>")
     @app.get("/_/m/<token>")
-    def media_bytes(token):
-        entry = request.args.get("entry")
-        where = ""
-        params = [token, canonical(g.labels)]
+    def media_bytes(token=None, entry=None):
+        conditions = [allowed_sql()]
+        params = [canonical(g.labels)]
+        if token is not None:
+            conditions.append("s.public_id=?")
+            params.append(token)
+            entry = request.args.get("entry")
         if entry is not None:
             album, _, filename = entry.rpartition("/")
-            where = " AND m.album=? AND m.filename=?"
+            conditions.append("m.album=? AND m.filename=?")
             params.extend((album, filename))
         with repository.connect() as db:
             source = db.execute(
                 f"""SELECT s.hash, s.metadata, state.site, m.filename FROM sources s JOIN media m ON m.source_hash=s.hash
                     JOIN nodes n ON n.path=m.album JOIN state ON state.id=1
-                    WHERE s.public_id=? AND {allowed_sql()}{where} LIMIT 1""",
+                    WHERE {" AND ".join(conditions)} LIMIT 1""",
                 params,
             ).fetchone()
         if not source:

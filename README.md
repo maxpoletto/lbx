@@ -363,6 +363,26 @@ ellipsis when needed. The lightbox keeps the full image, caption and counter
 regardless of grid settings. Restart the server after upgrading LBX, then run
 a normal `sync` to publish manifest changes.
 
+### Embed a photograph
+
+Prefix a photo's canonical path with `/_/raw` to get the image on its own.
+For example, `/trips/norway/fjord.jpg` opens the viewer, and this HTML
+displays the same photograph in another page.
+
+```html
+<img src="https://photos.example.org/_/raw/trips/norway/fjord.jpg?size=small"
+     alt="A morning on the fjord">
+```
+
+Use `thumb` (480 px), `small` (800), `medium` (1600) or `large` (2400,
+the default) for the longest edge. The library's size limit and configured
+formats still apply. LBX serves a display image and checks access to that
+exact album and filename. Replacing the file at the same path updates the
+embed on sync. Moving or renaming it requires updating the link.
+
+For a public website, use a public, enabled album. Private images need a
+visitor's authorized session cookie. Keep sharing keys out of embed URLs.
+
 ### Choose what to upload
 
 LBX keeps your local files untouched. By default, `"upload_mode": "original"`

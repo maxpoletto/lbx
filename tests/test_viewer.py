@@ -65,8 +65,11 @@ def test_nested_private_access_on_every_route(deployed, library):
     assert response.status_code == 303
     assert "key=" not in response.headers["Location"]
     assert b"Secret album" not in client.get("/private").data
+    raw = "/_/raw/private/family/secret.jpg"
+    assert client.get(raw).status_code == 404
     assert client.get("/private/family?key=" + inner).status_code == 303
     assert client.get("/private/family").status_code == 200
+    assert client.get(raw).mimetype == "image/jpeg"
     response = client.get("/_/m/" + token)
     assert response.status_code == 200
     assert "no-store" in response.headers["Cache-Control"]
@@ -278,6 +281,7 @@ def test_disabled_alias_is_unavailable(deployed):
     next(n for n in changed["nodes"] if n["path"] == "trips/norway")["enabled"] = False
     repo.commit(changed, 1)
     assert app.test_client().get("/north").status_code == 404
+    assert app.test_client().get("/_/raw/trips/norway/fjord.jpg").status_code == 404
 
 
 def test_manifestless_album_keeps_private_ancestor_access(deployed, library):

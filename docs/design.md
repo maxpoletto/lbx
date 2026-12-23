@@ -240,6 +240,7 @@ are filtered by current authorization in SQL before pagination.
 /norway                          # alias, redirects to canonical album
 /norway/fjord.jpg                # alias + filename, redirects
 /_/m/<stable-source-public-id>?size=medium&fmt=jpeg
+/_/raw/trips/norway/fjord.jpg?size=small
 /_/search?q=mountain
 /_/search?tag=travel&view=albums
 /_/search?tag=travel&view=photos
@@ -255,6 +256,11 @@ delivery if the viewer can access **any current reference** to those bytes.
 Putting a photograph in a public album also makes those bytes public when
 another reference is private. Deleting every reference makes its route return
 404 even while the unreferenced stored object remains.
+
+The `/_/raw/` route looks up the canonical album path and filename. It
+returns an inline display variant using the same delivery code as `/_/m/`.
+Missing, disabled or inaccessible entries return 404, even if another album
+publishes the same bytes. The path determines the entry on this route.
 
 Lightbox downloads use the selected album entry's filename stem and the
 delivered extension (`.jpg` or `.webp`). LBX checks that exact entry against
