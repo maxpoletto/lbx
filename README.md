@@ -159,7 +159,7 @@ Point the interactive editor at the library root to review its settings.
 
 The root prompts cover the library name, home page heading, author, website
 URL, description, tags, sorting, [featured tags](#gallery-navigation), image
-limits and [album layout](#album-layout).
+limits, [video settings](#publish-videos) and [album layout](#album-layout).
 You can also change filename filters, set the album enablement default,
 enable or disable the whole library, and set
 its visibility. For a private library, enter existing sharing key **names**.
@@ -173,8 +173,12 @@ To create or update a leaf album's `manifest.json`, use its directory instead.
 ```
 
 The album prompts cover title, description, tags, sort order, highlight and
-title photos, and publishing. You can re-enable a disabled album and set it
-to private in the same edit. Review who can see it after sync before saving.
+title photos, and publishing. Albums with clips or a local `video` setting
+also get video prompts. Use `album --video DIRECTORY` to edit just the video
+settings of the root, a collection or an album.
+
+You can re-enable an album and set it to private in the same edit.
+Review who can see it after sync before saving.
 Disabling a parent hides every descendant. Choosing public for an album
 keeps any private requirements on its parents.
 
@@ -496,7 +500,10 @@ missing JPEG locally to measure it, so it can take longer than `estimate`.
 ### Plan video storage
 
 Use `--video` for a separate, local report before or after enabling video
-sync. These commands leave the master, its cache and the server untouched.
+sync. If no manifest contains `video`, the report covers all leaf albums.
+Once any manifest sets `video`, the report covers only clips selected for
+sync. This lets you measure a single test album. These commands leave the
+master, its cache and the server untouched.
 
 Install [FFmpeg](https://ffmpeg.org/download.html) on the master machine
 for these commands. On macOS, [Homebrew's FFmpeg package](https://formulae.brew.sh/formula/ffmpeg)
@@ -526,10 +533,11 @@ the estimate and also tries Apple's VideoToolbox encoder on macOS.
   The scanner includes disabled and private albums and applies inherited
   filename filters. It checks MP4, MOV, AVI, MPG, MPEG, M4V, MTS, M2TS, MKV
   and WebM files in leaf albums.
-- **Estimated playback MP4s** projects storage for a web copy of every
-  distinct video. **Originals plus separate playback MP4s** also includes
-  a backup of the originals. Budget separately for photos, posters and
-  temporary space. The photo upload limit is shown for context.
+- **Estimated playback MP4s** projects storage for the web copies. A clip
+  in two albums shares one MP4 if both use the same playback settings.
+  The report adds any selected original backups once per distinct source
+  and shows what backing up all included clips would cost. Budget separately
+  for photos, posters and temporary space.
 - **Conversion time** assumes one encode at a time. A speed of 2× means
   a minute of footage took about 30 seconds to convert. VideoToolbox and
   libx264 use different quality settings, so compare both speed and size.
@@ -546,9 +554,36 @@ Videos are off by default. Install FFmpeg on the master as described
 [above](#plan-video-storage). Restart the updated server before syncing.
 The server needs no video tools.
 
-Run `./dev lbx album ./photos` on the root and choose **display** at the
-video prompt. Alternatively, add `"video": {}` to the existing root
-`manifest.json`. This enables the following defaults.
+**To try one album** in a library with videos off, leave the root manifest
+alone. Choose **display** in the album's video editor, or add `"video": {}`
+to the album's `manifest.json`. If the album has no manifest, create one
+containing `{"video": {}}`. Preview the selected clips and their visibility
+before publishing. Sync still processes changes elsewhere in the library.
+
+```sh
+./dev lbx album --video ./photos/trips/norway
+./dev lbx estimate ./photos --video --sample 0
+./dev lbx sync ./photos --dry-run -v
+```
+
+**To enable videos more broadly**, run the same editor on a collection
+or the root. Each option inherits from the closest manifest that sets it.
+For example, these entries in three different manifests enable videos
+throughout the library, exclude one collection and make one exception.
+
+| Manifest | Entry | Effect |
+| --- | --- | --- |
+| `photos/manifest.json` | `"video": {"max_resolution": 720}` | Publish clips at up to 720p. |
+| `photos/trips/manifest.json` | `"video": {"upload_mode": "disabled"}` | Skip clips in this collection. Photos are unchanged. |
+| `photos/trips/norway/manifest.json` | `"video": {}` | Publish clips in this album at up to 720p. |
+
+Omitting `video` inherits the parent settings. An explicit object opts
+in unless it specifies `"upload_mode": "disabled"`. Below a disabled
+parent, opting back in uses **display** unless you request **original**.
+Other settings, such as resolution, continue to inherit. Type `-` at the
+**Video uploads** prompt to remove the entire local override.
+
+These are the defaults when enabling videos for the first time.
 
 ```json
 {
@@ -584,7 +619,8 @@ Disabled albums upload too. Use the verbose preview to check each album.
 ```
 
 Sync runs one video encoder at a time while uploading the previous clip.
-Allow working space for two playback copies on the master. The server
+Allow working space on the master for two clips' playback copies, including
+any variants needed for different album settings. The server
 stages one file at a time in 8 MiB chunks. After an interruption, rerun
 `sync` to resume. A complete MP4 waiting on the master can be reused.
 A clip interrupted mid-encode starts its conversion again. The existing
@@ -610,9 +646,11 @@ original file was an AVI or MOV. Use `/_/video/trips/norway/lake.MOV`
 for the playback MP4 and `/_/raw/trips/norway/lake.MOV` for the poster.
 Both URLs require access to the album.
 
-To stop syncing videos, remove any video artwork selections, then remove
-the root `video` field or choose **disabled**. Review `sync --dry-run` before
-applying removals with `--prune`. Old uploads remain in server storage.
+To stop syncing clips in a subtree, choose **disabled** there. Check for
+descendant manifests that opt back in. LBX keeps video captions and artwork
+selections in the manifests and uses the default album artwork while the
+selected clips are off. Review `sync --dry-run -v` before applying removals
+with `--prune`. Old uploads remain in server storage.
 
 ### Validate and sync
 

@@ -86,8 +86,9 @@ ones). Only the root manifest is required; folder and album manifests are
 optional, and album manifests can omit the title. Without local metadata,
 an album has its exact directory name as the title, no description, and no
 additional tags. Parent tags, visibility/access requirements, enabled state,
-filtering, sorting and album layout still apply. Dotfiles/directories are ignored; visible
-symlinks are rejected. Validation still visits safe children of mixed directories
+filtering, sorting, video settings and album layout still apply. LBX ignores
+names starting with a dot and rejects visible symlinks. Validation still
+visits safe children of mixed directories
 and siblings of invalid manifests, collecting independent errors and warnings
 into one report. A failed preflight returns no partial projection and does not
 hash photos, write the hash cache, or contact the server. The report identifies
@@ -102,9 +103,9 @@ The root-only boolean `default_enabled` defaults to `false`. It applies to
 leaf albums with no local `enabled` field, regardless of their key groups.
 
 Root-only fields include `version` (must be `"1"`), `name` (required), `author`,
-`url`, `featured_tags`, `max_size`, `cache_formats`, `upload_mode` and `video`. The `url` field is informational. Use CLI
-or server configuration to choose where to sync. `max_size` is an integer
-from 0 to 20,000, measuring the
+`url`, `featured_tags`, `max_size`, `cache_formats` and the photo `upload_mode`.
+The `url` field is informational. Use CLI or server configuration to choose
+where to sync. `max_size` is an integer from 0 to 20,000, measuring the
 longest edge in pixels. In the default `"original"` upload mode, omission or
 0 removes the site cap. The optional `"display"` mode requires a positive cap.
 `init` writes 2400 when creating a new manifest. The root may use the ordinary
@@ -150,6 +151,7 @@ without changing the recipient's preference.
 | `access` | List of known key names. Required and nonempty when private. |
 | `tags` | Sorted, deduplicated union with parent. |
 | `sort_order` | Child wins; root defaults to `taken`. |
+| `video` | Optional object. Videos start disabled. Each field inherits independently. See [Video delivery](#video-delivery). |
 | `thumbnail_shape` | `"original"` keeps photo proportions (default). `"square"` center-crops album thumbnails in the browser. The closest setting wins. |
 | `thumbnail_size` | Maximum displayed width in CSS pixels, an integer from 64 to 1600 (default 320). The grid fits at least two columns and adds one in compact view. Independent of `max_size` and image generation. |
 | `show_captions` | Boolean, default `true`. Show the resolved caption under each album thumbnail, shortened to one line with an ellipsis as needed. |
@@ -188,18 +190,26 @@ Only the selected caption enters the snapshot and search index. The lightbox
 omits titles and captions equal to the filename or its stem. The full filename
 remains in Details. Identical title and caption text appears once as a 16px
 caption. Metadata for absent or filtered files warns. A missing explicit
-cover fails validation.
+cover fails validation. An existing, unfiltered clip with video publishing
+disabled keeps its local metadata. Its cover or banner selection falls back
+to the default in the published snapshot.
 
 `lbx album <directory>` edits one local manifest. At the root it guides the
 user through site details, tags, sorting, image limits, video settings, album layout,
 filters, enabled state and access. The version stays fixed. A home page
 heading that matches the old library name follows a rename unless edited
 separately. A leaf album gets prompts for title, description, tags, sort
-order, highlight and title photos, enabled state and access. The editor reports
-inherited restrictions and previews visibility after sync.
+order, video settings when clips or a local override are present, highlight
+and title photos, enabled state and access. The editor reports inherited
+restrictions and previews visibility after sync.
 
-Both modes read tag suggestions from folder, album and photo metadata in the
-master tree without hashing or decoding photos. The editor works offline.
+`lbx album --video <directory>` edits only the local video object at any
+level, including intermediate collections. Enter preserves inheritance.
+Resetting an individual encoding field restores the inherited value.
+Resetting the upload prompt removes the entire local video object.
+
+The editor works offline. Tag prompts read suggestions from folder, album
+and photo metadata in the master tree without hashing or decoding photos.
 The private access prompt offers active key names from the profile.
 Before initialization, names can be entered manually. `doctor` and `sync`
 validate them against the profile.
@@ -605,8 +615,21 @@ upgrading existing installations across future incompatible schema changes.
 
 ## Video delivery
 
-The root `video` object opts into video publishing independently of image
-delivery. See [video settings and examples](../README.md#publish-videos).
+The root, a collection or a leaf album can set `video` independently of
+photo delivery. With no setting, the root starts disabled and descendants
+inherit. An explicit object overlays the inherited encoding options. An
+omitted `video.upload_mode` keeps an active parent's mode or selects
+`display` when the parent has videos disabled. An explicit `disabled`
+skips clips altogether. Album access and enablement remain independent.
+See [video settings and examples](../README.md#publish-videos).
+
+The master sends the site default and the effective video settings of
+albums that differ from it. The server validates every clip against its
+album. Sync requires the server to acknowledge support for overrides
+before sending files. A clip shared by multiple albums gets one playback
+per distinct encoding and at most one original backup. An album references
+the backup only when its effective video mode is `original`.
+
 The master probes the first video stream excluding cover art and the first
 audio stream. It caches duration, capture time, dimensions and codec details
 with the source hash. Capture time falls back to mtime when sorting.
@@ -643,10 +666,12 @@ blocks of at most 256 KiB. Backups have no viewer route.
 
 ## Video planning
 
-`estimate --video` and `benchmark --video` can inspect leaf albums even
-when video sync is disabled. The scanner applies album filters and ignores
-hidden files. With video publishing enabled, clips at the root or beside
-subdirectories block sync under the same hierarchy rule as photos.
+Before any manifest sets `video`, `estimate --video` and `benchmark --video`
+inspect all leaf albums using the display defaults. Once configured, both
+commands use the same selection as sync, including private and hidden
+albums. The scanner applies album filters and ignores hidden files. With
+video publishing enabled, clips at the root or beside subdirectories
+block sync under the same hierarchy rule as photos.
 
 Only same-size candidates need hashing to identify duplicates. LBX runs
 `ffprobe` once per distinct source, skipping attached cover art and using
@@ -656,8 +681,9 @@ unavailable, the container. An unreadable file still contributes to source
 bytes. The commands report all probe failures, label partial projections
 and return a nonzero status. A failed software encode stops the trial.
 
-LBX sorts the distinct readable videos by pixel count and then source
-bytes per second. It divides this list into equal-count groups and picks
+LBX groups identical originals and counts each requested playback variant
+once. It orders the variants by encoding options, source pixel count and
+source bytes per second. It divides this list into equal-count groups and picks
 the clip containing the midpoint of each group's total running time. Each
 sample covers the middle ten seconds or the whole clip if shorter. The
 projection multiplies each measured output byte rate by the corresponding
