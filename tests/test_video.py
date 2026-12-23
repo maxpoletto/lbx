@@ -354,3 +354,30 @@ def test_anamorphic_video_and_poster_keep_display_proportions(tmp_path):
         assert frame.size == (720, 540)
     video.convert(clip, video.VIDEO_DEFAULTS, output)
     assert video.probe(output, output.stat()).resolution == "720×540"
+
+
+def test_video_inheritance_and_validation(library):
+    from lbx.util import LBXError, read_json
+
+    root, _, credentials = library
+    collection = root / "trips/manifest.json"
+    album = root / "trips/norway/manifest.json"
+    clip = album.parent / "lake.mov"
+    clip.touch()
+    write_json(root / "manifest.json", dict(read_json(root / "manifest.json"), video={"quality": 18}))
+    write_json(collection, {"video": {"upload_mode": "disabled", "max_resolution": 720}})
+    write_json(album, {"title_photo": clip.name, "media": {clip.name: {"caption": "Lake"}}})
+    tree = inventory(root, credentials)
+    assert not tree.videos and not tree.warnings
+    assert next(n for n in tree.nodes if n["path"] == "trips/norway")["title_photo"] is None
+    write_json(album, dict(read_json(album), video={}))
+    tree = inventory(root, credentials)
+    node = next(n for n in tree.nodes if n["path"] == "trips/norway")
+    assert node["title_photo"] == clip.name
+    assert node["video"]["quality"] == 18 and node["video"]["max_resolution"] == 720
+    assert node["video"]["upload_mode"] == "display"
+    write_json(collection, {"video": {"max_fps": False}})
+    write_json(album, {"video": None})
+    with pytest.raises(LBXError) as exc:
+        inventory(root, credentials)
+    assert str(collection) in str(exc.value) and str(album) in str(exc.value)

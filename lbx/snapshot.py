@@ -5,7 +5,7 @@ from pathlib import Path
 
 from .library import PHOTO_FIELDS, SORTS, VIDEO_EXTENSIONS, localized, string_list, validate_grid, validate_site
 from .util import LBXError, clean_path, is_digest, valid_identity
-from .video_settings import video_settings
+from .video_settings import album_videos
 
 
 def finite_number(value):
@@ -61,6 +61,8 @@ def validate_nodes(nodes, labels):
             raise LBXError("Invalid node type or sort order")
         if not is_digest(node["manifest_hash"]):
             raise LBXError("Invalid manifest hash")
+        if "video" in node and node["kind"] != "album":
+            raise LBXError("Only albums can override video settings in a snapshot")
         validate_grid(node.get("grid", {}))
         localized(node["title"], "title")
         localized(node["description"], "description")
@@ -101,7 +103,7 @@ def validate_media(media, paths, settings):
         if not is_digest(item["source_hash"]):
             raise LBXError("Invalid source hash")
         if "video" in item:
-            validate_clip(item["video"], filename, settings)
+            validate_clip(item["video"], filename, settings.get(album))
         if not finite_number(item["mtime"]):
             raise LBXError("Invalid modification time")
         if (album, filename) in seen:
@@ -118,6 +120,7 @@ def validate_media(media, paths, settings):
 
 
 def validate_snapshot(snapshot):
+    """Validate incoming metadata and return the enabled albums' video settings."""
     try:
         if not valid_identity(snapshot["identity"]):
             raise LBXError("Invalid collection identity")
@@ -129,6 +132,10 @@ def validate_snapshot(snapshot):
         validate_site(snapshot["site"])
         labels = validate_keys(snapshot["access"])
         paths = validate_nodes(snapshot["nodes"], labels)
-        validate_media(snapshot["media"], paths, video_settings(snapshot["site"]))
+        if "video" not in snapshot["site"] and any("video" in node for node in snapshot["nodes"]):
+            raise LBXError("Album video overrides require a site video default")
+        settings = album_videos(snapshot["site"], snapshot["nodes"])
+        validate_media(snapshot["media"], paths, settings)
+        return settings
     except (KeyError, TypeError, AttributeError) as exc:
         raise LBXError("Malformed snapshot") from exc

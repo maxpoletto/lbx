@@ -28,6 +28,7 @@ from .storage import storage_from_environment
 from .tree import album_counts, print_inventory, print_published, published_report, visibility
 from .urls import LOOPBACK_HOSTS, parse_server_url, server_origin
 from .util import LBXError, canonical, new_identity, read_json
+from .video_settings import album_videos
 from .video_sync import sync_videos, video_jobs
 
 DEFAULT_PORT = 8001
@@ -231,6 +232,7 @@ def report_album_changes(plan, snapshot, progress, *, detailed):
 
 def report_video_access(snapshot, *, verbose):
     by_album = Counter(item["album"] for item in snapshot["media"] if "video" in item)
+    settings = album_videos(snapshot["site"], snapshot["nodes"])
     states = {node["path"]: visibility(node).lower() for node in snapshot["nodes"]}
     totals = Counter()
     for path, count in by_album.items():
@@ -238,7 +240,8 @@ def report_video_access(snapshot, *, verbose):
     print("Video access after sync: " + " · ".join(f"{totals[key]} {key}" for key in ("public", "private", "disabled")))
     if verbose:
         for path, count in sorted(by_album.items()):
-            print(f"  {count:>4}  {states[path]:<8}  {path}")
+            mode = settings[path]["upload_mode"]
+            print(f"  {count:>4}  {states[path]:<8}  {mode:<8}  {path}")
 
 
 def _sync_library(args, progress):
@@ -262,6 +265,8 @@ def _sync_library(args, progress):
     plan = client.request("POST", "sync/negotiate", snapshot)
     if "video" in snapshot["site"] and "video_uploads" not in plan:
         raise LBXError("The server does not support video uploads. Upgrade it before syncing.")
+    if not plan.get("video_overrides") and any("video" in node for node in snapshot["nodes"]):
+        raise LBXError("Upgrade the server to support per-album video settings before syncing.")
     display = snapshot["site"].get("upload_mode") == "display"
     bound = snapshot["site"]["max_size"] if display else None
     if display and plan.get("upload_mode") != "display":
@@ -290,9 +295,13 @@ def _sync_library(args, progress):
         if plan.get("videos"):
             report_video_access(snapshot, verbose=args.verbose)
         if jobs:
-            mode = snapshot["site"]["video"]["upload_mode"]
+            backups = sum(kind == "original" for outputs in jobs.values() for kind, *_ in outputs)
             noun = "clip" if len(jobs) == 1 else "clips"
-            print(f"Video uploads: {len(jobs)} distinct {noun} ({mode}). Use estimate --video for storage estimates.")
+            print(
+                f"Video uploads: {len(jobs)} distinct {noun} · {backups} original backup"
+                + ("" if backups == 1 else "s")
+            )
+            print("Use estimate --video for storage estimates.")
         unit = "media files" if "videos" in plan or plan.get("removed_videos") else "photographs"
         print(
             f"+{plan['add']} new · {plan['update']} changed files · -{plan['remove']} {unit} / -{plan['remove_nodes']} directories"
@@ -319,7 +328,7 @@ def _sync_library(args, progress):
         preview_site = snapshot["site"] if plan.get("prewarm") else None
         send_uploads(client, uploads, bound, total_bytes, progress, args, preview_site=preview_site)
     if jobs:
-        sync_videos(client, args.root, snapshot["site"]["video"], files, jobs, progress, args.verbose)
+        sync_videos(client, args.root, files, jobs, progress, args.verbose)
     progress.message("Publishing metadata...")
     result = client.request(
         "POST", "sync/commit", {"snapshot": snapshot, "revision": plan["revision"], "prune": args.prune}
@@ -630,7 +639,7 @@ With LBX_API_KEY set
     sync = publish(
         "sync",
         "Validate, upload missing media and publish atomically",
-        description="Upload changed photos and any videos enabled in the root manifest. "
+        description="Upload changed photos and videos enabled by the applicable manifests. "
         "FFmpeg runs on the master. Retry sync to resume interrupted video uploads. "
         "Use --dry-run -v to review video access by album before publishing.",
     )

@@ -9,15 +9,19 @@ VIDEO_DEFAULTS = {
     "encoder": "libx264",
     "quality": 22,
 }
+VIDEO_OFF = VIDEO_DEFAULTS | {"upload_mode": "disabled"}
 
 
-def video_settings(site):
-    if "video" not in site:
-        return None
-    settings = site["video"]
+def resolve_video(manifest, parent=VIDEO_OFF):
+    """An explicit object opts in, even below a disabled ancestor."""
+    if "video" not in manifest:
+        return parent
+    settings = manifest["video"]
     if not isinstance(settings, dict) or settings.keys() - VIDEO_DEFAULTS.keys():
         raise LBXError("Expected a video settings object with fields " + ", ".join(VIDEO_DEFAULTS))
-    settings = VIDEO_DEFAULTS | settings
+    if parent["upload_mode"] == "disabled":
+        parent = parent | {"upload_mode": "display"}
+    settings = parent | settings
     if settings["upload_mode"] not in ("disabled", "original", "display"):
         raise LBXError("video.upload_mode must be disabled, display or original")
     if settings["encoder"] not in ("libx264", "h264_videotoolbox"):
@@ -25,7 +29,23 @@ def video_settings(site):
     for field, low, high in (("max_resolution", 144, 2160), ("max_fps", 1, 60), ("quality", 1, 51)):
         if type(settings[field]) is not int or not low <= settings[field] <= high:
             raise LBXError(f"video.{field} must be an integer between {low} and {high}")
+    return settings
+
+
+def video_settings(manifest, parent=VIDEO_OFF):
+    """Return settings for an active album, or None if videos are off."""
+    settings = resolve_video(manifest, parent)
     return None if settings["upload_mode"] == "disabled" else settings
+
+
+def album_videos(site, nodes):
+    """Resolve the snapshot's default and album overrides on both ends of sync."""
+    default = resolve_video(site)
+    return {
+        node["path"]: settings
+        for node in nodes
+        if node["kind"] == "album" and (settings := video_settings(node, default))
+    }
 
 
 def asset_keys(master, settings, poster_time):

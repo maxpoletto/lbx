@@ -310,8 +310,8 @@ def test_real_mixed_sync_and_playback(library, deployed, monkeypatch):
 
     root, _, _ = library
     app, _repo, _ = deployed
-    configure(root)
     movie = root / "trips/norway/sea.mov"
+    configure(movie.parent)
     subprocess.run(
         ["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "testsrc2=size=320x180:duration=4", "-c:v", "mpeg4", str(movie)],
         check=True,
@@ -327,3 +327,96 @@ def test_real_mixed_sync_and_playback(library, deployed, monkeypatch):
     assert client.get("/_/raw/trips/norway/sea.mov").mimetype == "image/jpeg"
     if os.getenv("LBX_BROWSER_TESTS"):
         run_browser_test(app, "browser-video.cjs")
+
+
+def test_local_video_opt_in_and_collection_exclusion(deployed, library, movie, local_encoder, monkeypatch, capsys):
+    from conftest import connect_to_test_server
+    from lbx.cli import main
+
+    app, repo, _ = deployed
+    root, _, owner = library
+    master = root / "manifest.json"
+    settings = read_json(master)
+    del settings["video"]
+    write_json(master, settings)
+    configure(movie.parent)
+    other = root / "private/family/other.mp4"
+    other.write_bytes(b"excluded")
+    connect_to_test_server(monkeypatch, app)
+    args = ["sync", str(root)]
+    assert main([*args, "--dry-run", "-v"]) == 0
+    report = capsys.readouterr()
+    assert "1 video" in report.out and "trips/norway" in report.out
+    assert "private/family" not in report.out and "other.mp4" not in report.err
+    assert main(args) == 0
+    assert app.test_client().get("/_/video/trips/norway/sea.mov").data == MP4
+    assert "Photos and videos" in app.test_client().get("/trips/norway").text
+    assert read_json(master) == settings
+    assert len(local_encoder) == 2
+
+    configure(root, upload_mode="original", quality=18)
+    configure(root / "trips", upload_mode="disabled", max_resolution=720)
+    excluded = root / "trips/sweden"
+    excluded.mkdir()
+    (excluded / "skip.mp4").touch()
+    snap, files, warnings = scan(root, owner)
+    assert not warnings
+    assert {p.name for p in files.values()} == {"fjord.jpg", "secret.jpg", "sea.mov", "other.mp4"}
+    assert main(args) == 0
+    with repo.connect() as db:
+        rows = dict(db.execute("SELECT filename,original_hash FROM videos JOIN media ON media.id=videos.media_id"))
+        assert rows == {"sea.mov": None, "other.mp4": hashlib.sha256(other.read_bytes()).hexdigest()}
+
+    sea = next(m for m in snap["media"] if m["filename"] == "sea.mov")
+    configure(movie.parent, upload_mode="disabled")
+    snap, _, _ = scan(root, owner)
+    snap["media"].append(sea)
+    with pytest.raises(LBXError, match="enabled video"):
+        repo.plan(snap)
+    assert main(args) == 1
+    assert main([*args, "--prune"]) == 0
+    assert app.test_client().get("/_/video/trips/norway/sea.mov").status_code == 404
+
+
+def test_duplicate_video_uses_effective_settings_per_album(deployed, library, movie, local_encoder, monkeypatch):
+    from conftest import connect_to_test_server
+    from lbx.cli import main
+
+    app, repo, _ = deployed
+    root, _, _ = library
+    other = root / "private/family/other.mp4"
+    other.write_bytes(movie.read_bytes())
+    configure(root, max_resolution=720, max_fps=25)
+    configure(root / "private", upload_mode="original", quality=21)
+    configure(other.parent, quality=19)
+    encodes = []
+
+    def convert(clip, settings, output, *, on_time):
+        encodes.append((settings["max_resolution"], settings["max_fps"], settings["quality"]))
+        output.write_bytes(MP4[:-1] + bytes([settings["quality"]]))
+
+    monkeypatch.setattr("lbx.video.convert", convert)
+    connect_to_test_server(monkeypatch, app)
+    args = ["sync", str(root)]
+    assert main(args) == 0
+    assert sorted(encodes) == [(720, 25, 19), (720, 25, 22)]
+    assert local_encoder == ["poster"]
+    with repo.connect() as db:
+        rows = db.execute("SELECT playback_hash,original_hash FROM videos").fetchall()
+        assert len({row[0] for row in rows}) == 2
+        assert {row[1] for row in rows} == {None, hashlib.sha256(movie.read_bytes()).hexdigest()}
+    configure(other.parent, quality=22)
+    assert main(args) == 0
+    assert len(encodes) == 2 and local_encoder == ["poster"]
+
+
+def test_server_must_recognize_album_overrides(deployed, library, movie, local_encoder, monkeypatch, capsys):
+    from lbx.cli import main
+
+    root, _, _ = library
+    configure(root, upload_mode="original")
+    configure(movie.parent, upload_mode="display")
+    monkeypatch.setattr("lbx.cli.Client.request", lambda *a: {"video_uploads": []})
+    assert main(["sync", str(root)]) == 1
+    assert "Upgrade the server" in capsys.readouterr().err
+    assert not local_encoder

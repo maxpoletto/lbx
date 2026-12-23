@@ -13,12 +13,14 @@ from . import profiles, video, video_upload
 from .library import stamp
 from .progress import ProgressEvent
 from .util import LBXError, is_digest
-from .video_settings import asset_keys
+from .video_settings import album_videos, asset_keys
 
 
 def video_jobs(snapshot, missing):
     """Group distinct requested outputs by original, including alternate posters."""
-    settings = snapshot["site"].get("video")
+    if not missing:
+        return {}
+    policies = album_videos(snapshot["site"], snapshot["nodes"])
     pending = set(missing)
     jobs = {}
     for item in snapshot["media"]:
@@ -26,9 +28,10 @@ def video_jobs(snapshot, missing):
             break
         if details := item.get("video"):
             master = item["source_hash"]
+            settings = policies[item["album"]]
             for kind, key in asset_keys(master, settings, details["poster_time"]).items():
                 if key in pending:
-                    jobs.setdefault(master, []).append((kind, key, details))
+                    jobs.setdefault(master, []).append((kind, key, details, settings))
                     pending.remove(key)
     if pending:
         raise LBXError("Server requested an unknown video conversion")
@@ -56,12 +59,12 @@ def playback_file(clip, settings, key, work, on_time):
         return sha, cached
 
 
-def prepare(path, master, requests, settings, work, report):
+def prepare(path, master, requests, work, report):
     stat = path.stat()
     if file_hash(path) != master:
         raise LBXError("Video changed after scanning. Retry sync")
     outputs = []
-    for kind, key, details in requests:
+    for kind, key, details, settings in requests:
         fields = details.copy()
         frame = fields.pop("poster_time")
         clip = video.Video(path, stat, **fields)
@@ -115,7 +118,7 @@ def send_file(client, sha, path, playback, report, cancelled):
                 return
 
 
-def sync_videos(client, root, settings, files, jobs, progress, verbose):
+def sync_videos(client, root, files, jobs, progress, verbose):
     work = profiles.private_path(root, "video-cache")
     work.mkdir(mode=0o700, exist_ok=True)
     cancelled = Event()
@@ -152,9 +155,7 @@ def sync_videos(client, root, settings, files, jobs, progress, verbose):
                         progress.clear()
                         print(f"Preparing video {path}", file=sys.stderr)
                 try:
-                    outputs = prepare(
-                        path, master, requests, settings, work, lambda action, path=path: report(path, action)
-                    )
+                    outputs = prepare(path, master, requests, work, lambda action, path=path: report(path, action))
                 except (OSError, LBXError) as exc:
                     raise LBXError(f"{path}: {exc}") from exc
                 if pending:

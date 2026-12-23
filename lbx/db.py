@@ -14,7 +14,7 @@ from .images import MAX_SIZE_LIMIT, inspect_image, prepare_local_variants, sourc
 from .library import validate_image_settings
 from .snapshot import validate_snapshot
 from .util import LBXError, all_text, canonical, digest, is_digest
-from .video_settings import asset_keys, video_settings
+from .video_settings import asset_keys
 
 SCHEMA = """
 PRAGMA foreign_keys=ON;
@@ -149,7 +149,7 @@ class Repository:
         with self.connect() as db:
             return dict(db.execute("SELECT * FROM state WHERE id=1").fetchone())
 
-    def _plan(self, db, snapshot):
+    def _plan(self, db, snapshot, video_settings):
         state = db.execute("SELECT * FROM state WHERE id=1").fetchone()
         if state["identity"] and json.loads(state["identity"]) != snapshot["identity"]:
             raise Conflict("This server belongs to another collection; use a fresh data directory")
@@ -169,7 +169,6 @@ class Repository:
             )
         }
         mode = snapshot["site"].get("upload_mode", "original")
-        settings = video_settings(snapshot["site"])
         # Negotiate with master hashes. Only stored object hashes go into the
         # published snapshot, so an unchanged sync needs no conversions.
         masters = {m["source_hash"] for m in snapshot["media"] if "video" not in m}
@@ -182,7 +181,7 @@ class Repository:
                 )
             )
         assets = {}
-        if settings:
+        if video_settings:
             assets = {
                 (kind, key): sha for kind, key, sha in db.execute("SELECT kind,recipe,source_hash FROM video_assets")
             }
@@ -192,7 +191,7 @@ class Repository:
             master = item["source_hash"]
             if video := item.get("video"):
                 videos += 1
-                keys = asset_keys(master, settings, video["poster_time"])
+                keys = asset_keys(master, video_settings[item["album"]], video["poster_time"])
                 resolved = {}
                 for kind, key in keys.items():
                     resolved[kind] = requested[key] = master if kind == "original" else assets.get((kind, key))
@@ -237,13 +236,17 @@ class Repository:
             "enabled_albums": sorted(switched[True]),
             "albums": sum(n["kind"] == "album" for n in snapshot["nodes"]),
             "photos": len(local) - videos,
-            **({"videos": videos, "video_uploads": video_uploads} if settings else {}),
+            **(
+                {"videos": videos, "video_uploads": video_uploads, "video_overrides": True}
+                if "video" in snapshot["site"]
+                else {}
+            ),
         }, snapshot
 
     def plan(self, snapshot):
-        validate_snapshot(snapshot)
+        video_settings = validate_snapshot(snapshot)
         with self.connect() as db:
-            plan, _ = self._plan(db, snapshot)
+            plan, _ = self._plan(db, snapshot, video_settings)
             if self.storage.prewarm:
                 plan["prewarm"] = True
             return plan
@@ -305,10 +308,10 @@ class Repository:
             self.storage.put(source_key(source_hash), stream)
 
     def commit(self, snapshot, revision, *, prune=False):
-        validate_snapshot(snapshot)
+        video_settings = validate_snapshot(snapshot)
         with self.connect() as db:
             db.execute("BEGIN IMMEDIATE")
-            plan, snapshot = self._plan(db, snapshot)
+            plan, snapshot = self._plan(db, snapshot, video_settings)
             if plan["revision"] != revision:
                 raise Conflict("The server changed during sync; run sync again")
             if plan["missing"] or plan.get("video_uploads"):

@@ -14,7 +14,7 @@ from .credentials import token_hash
 from .images import CACHE_FORMATS, DEFAULT_MAX_SIZE, MAX_SIZE_LIMIT
 from .progress import ProgressEvent
 from .util import LBXError, clean_path, digest, is_digest, read_json, valid_identity, valid_site_id, write_json
-from .video_settings import video_settings
+from .video_settings import VIDEO_OFF, resolve_video, video_settings
 
 LANGUAGE = re.compile(r"[A-Za-z]{2,8}(?:-[A-Za-z0-9]{2,8})*")
 EXTENSIONS = {".jpg", ".jpeg", ".png", ".webp", ".tif", ".tiff"}
@@ -45,12 +45,12 @@ ROOT_FIELDS = {
     "upload_mode",
     "featured_tags",
     "cache_formats",
-    "video",
 }
 PHOTO_FIELDS = ("highlight_photo", "title_photo")
 ALBUM_FIELDS = {"aliases", "media", *PHOTO_FIELDS}
 FIELDS = {
     *ROOT_FIELDS,
+    "video",
     "title",
     "description",
     "enabled",
@@ -178,6 +178,8 @@ def validate_manifest(manifest, *, root, album):
         raise LBXError('The root manifest must specify "version": "1"')
     if root:
         validate_site(manifest)
+    else:
+        video_settings(manifest)
     if album and "title" in manifest and not manifest["title"]:
         raise LBXError("Album title must not be empty")
     for key in ("title", "description"):
@@ -303,6 +305,8 @@ def inventory(root, credentials, *, progress=None, include_videos=False):
     nodes, warnings = [], []
     errors, hints, albums, videos = [], [], [], []
     site_manifest = {}
+    default_video = VIDEO_OFF
+    inactive_movies = []
     manifests = {}
     found_files = found_bytes = found_directories = 0
     aliases = {}
@@ -318,7 +322,7 @@ def inventory(root, credentials, *, progress=None, include_videos=False):
     report(ProgressEvent("Inventory", detail="finding directories and file sizes"))
 
     def walk(directory, parent=None):
-        nonlocal site_manifest, found_files, found_bytes, found_directories
+        nonlocal site_manifest, default_video, found_files, found_bytes, found_directories
         found_directories += 1
         report(
             ProgressEvent("Inventory", found_files, bytes_done=found_bytes, detail=f"{found_directories:,} directories")
@@ -376,6 +380,7 @@ def inventory(root, credentials, *, progress=None, include_videos=False):
         manifests[relative] = manifest
         if not relative:
             site_manifest = manifest
+            default_video = resolve_video(manifest)
             if manifest.get("site_id") != identity["site_id"]:
                 errors.append(f"{manifest_path}: site_id does not match the private profile")
         unknown_labels = set(manifest.get("access", [])) - keys.keys()
@@ -407,8 +412,17 @@ def inventory(root, credentials, *, progress=None, include_videos=False):
             **{key: manifest.get(key) for key in PHOTO_FIELDS},
             "manifest_hash": digest(manifest),
         }
+        video = resolve_video(manifest, parent["video"]) if parent else default_video
+        publish_videos = video["upload_mode"] != "disabled"
+        # Send fully resolved album overrides. Inactive encoding preferences
+        # still pass down to children, but have no effect on the server.
+        if album and video != default_video:
+            if publish_videos:
+                node["video"] = video
+            elif default_video["upload_mode"] != "disabled":
+                node["video"] = {"upload_mode": "disabled"}
         nodes.append(node)
-        inherited = dict(node, filters=filters)
+        inherited = dict(node, filters=filters, video=video)
         for alias in node["aliases"]:
             if alias in aliases:
                 errors.append(
@@ -417,14 +431,18 @@ def inventory(root, credentials, *, progress=None, include_videos=False):
                 )
             else:
                 aliases[alias] = relative
-        publish_videos = video_settings(site_manifest) is not None
-        included, selected = set(), []
+        included, selected, inactive = set(), [], set()
         for path in files:
             movie = path.suffix.lower() in VIDEO_EXTENSIONS
             if movie and publish_videos and not album:
                 errors.append(f"{path}: videos belong only in leaf album directories below the root")
                 continue
-            if path not in photos and not ((publish_videos or include_videos) and movie and album):
+            if movie and album and not publish_videos:
+                if included_by_filters(path.name, filters):
+                    inactive.add(path.name)
+                    inactive_movies.append(path)
+                continue
+            if path not in photos and not (movie and album):
                 warnings.append(f"Ignored unsupported file: {path}")
                 continue
             try:
@@ -439,9 +457,8 @@ def inventory(root, credentials, *, progress=None, include_videos=False):
             except OSError as exc:
                 errors.append(f"{path}: cannot stat media: {exc}")
                 continue
-            if path in photos or publish_videos:
-                included.add(path.name)
-                selected.append((path, stat))
+            included.add(path.name)
+            selected.append((path, stat))
             if movie:
                 videos.append((path, stat))
             found_files += 1
@@ -452,9 +469,11 @@ def inventory(root, credentials, *, progress=None, include_videos=False):
                 )
             )
         for key in PHOTO_FIELDS:
-            if node[key] is not None and node[key] not in included:
+            if node[key] in inactive:
+                node[key] = None
+            elif node[key] is not None and node[key] not in included:
                 errors.append(f"{manifest_path}: {key} must name an included photo or video")
-        if set(manifest.get("media", {})) - included:
+        if set(manifest.get("media", {})) - included - inactive:
             warnings.append(f"{directory}: metadata refers to absent or filtered photos or videos")
         if album:
             albums.append((node, selected, manifest.get("media", {})))
@@ -464,6 +483,18 @@ def inventory(root, credentials, *, progress=None, include_videos=False):
             walk(child, inherited)
 
     walk(root)
+    # Without an opt-in anywhere, --video is an exploratory inventory.
+    # Once configured, both planning and sync skip excluded clips.
+    if not any("video" in manifest for manifest in manifests.values()):
+        for path in inactive_movies:
+            if include_videos:
+                try:
+                    clean_path(path.name)
+                    videos.append((path, path.stat()))
+                except (OSError, LBXError) as exc:
+                    errors.append(f"{path}: {exc}")
+            else:
+                warnings.append(f"Ignored unsupported file: {path}")
     paths = {n["path"] for n in nodes}
     for alias in sorted(aliases.keys() & paths):
         warnings.append(f"Alias {alias!r} is shadowed by a real path")
@@ -484,8 +515,8 @@ def inventory(root, credentials, *, progress=None, include_videos=False):
         key: site_manifest.get(key, default)
         for key, default in (("name", "LBX"), ("author", ""), ("url", ""), ("max_size", 0))
     }
-    if settings := video_settings(site_manifest):
-        site["video"] = settings
+    if default_video["upload_mode"] != "disabled" or any("video" in node for node in nodes):
+        site["video"] = default_video
     if site_manifest.get("upload_mode") == "display":
         site["upload_mode"] = "display"
     for key in ("featured_tags", "cache_formats"):
