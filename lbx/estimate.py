@@ -53,14 +53,20 @@ def unique_sources(tree, progress, *, video=False):
     return sources
 
 
-def sample_bands(sources, sample_size):
-    """Yield the middle photo and population of each equal-count file-size band."""
-    ordered = sorted(sources, key=lambda item: (item[1].st_size, item[0]))
+def sample_groups(ordered, sample_size):
+    """Split an ordered population into at most sample_size nonempty bands."""
     count = min(len(ordered), sample_size)
     for index in range(count):
         start = index * len(ordered) // count
         end = (index + 1) * len(ordered) // count
-        yield ordered[(start + end) // 2], end - start
+        yield ordered[start:end]
+
+
+def sample_bands(sources, sample_size):
+    """Yield the middle photo and population of each equal-count file-size band."""
+    ordered = sorted(sources, key=lambda item: (item[1].st_size, item[0]))
+    for group in sample_groups(ordered, sample_size):
+        yield group[len(group) // 2], len(group)
 
 
 def cache_estimate(sources, bounds, sample_size, progress, *, display_size=None, formats=DEFAULT_CACHE_FORMATS):

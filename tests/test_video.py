@@ -1,9 +1,11 @@
 import json
+import shutil
 import subprocess
+from pathlib import Path
 
 import pytest
 
-from lbx import profiles
+from lbx import profiles, video
 from lbx.cli import main
 from lbx.library import inventory, scan
 from lbx.util import write_json
@@ -101,8 +103,128 @@ def test_probe_errors_are_collected(library, monkeypatch, capsys):
         return subprocess.CompletedProcess(cmd, 0, json.dumps(info), "")
 
     monkeypatch.setattr(subprocess, "run", probe)
-    assert main(["estimate", str(root), "--video", "--sample", "0"]) == 1
+    monkeypatch.setattr(video, "encode_clip", lambda *args: (2048, 1))
+    assert main(["estimate", str(root), "--video"]) == 1
     report = capsys.readouterr()
     assert "00:10" in report.out and "1 of 4" in report.out
+    assert "Partial" in report.out and "2,048 bytes" in report.out
     for text in ("broken.mp4", "bad header", "audio.avi", "unknown.mpg"):
         assert text in report.err
+
+
+def test_video_estimate_weights_rates_by_duration(library, monkeypatch, capsys):
+    root, _, _ = library
+    clips = []
+    for index, seconds in enumerate((2, 100, 60, 5)):
+        path = root / "trips/norway" / f"{index}.mp4"
+        path.write_bytes(bytes(index + 1))
+        clips.append(video.Video(path, path.stat(), seconds, 320 * (index + 1), 240, "h264", "none", 30))
+    monkeypatch.setattr(video, "video_inventory", lambda *args, **kw: (clips, []))
+    runs = []
+
+    def encode(clip, encoder, output):
+        runs.append((clip, encoder, output))
+        output.write_bytes(b"temporary")
+        return (1000 if clip == clips[1] else 2000), 2
+
+    monkeypatch.setattr(video, "encode_clip", encode)
+    assert main(["estimate", str(root), "--video", "--sample", "2"]) == 0
+    assert [clip for clip, _, _ in runs] == [clips[1], clips[2]]
+    assert all(enc == "libx264" and not path.exists() for _, enc, path in runs)
+    out = capsys.readouterr().out
+    # The two 10-second samples represent 102 and 65 seconds of source footage.
+    assert "23,200 bytes" in out and "sampled 2 of 4" in out
+    assert "5.00×" in out
+
+
+def test_compare_same_excerpts_and_handle_missing_hardware(library, monkeypatch, capsys):
+    root, _, _ = library
+    source = root / "trips/norway/walk.mp4"
+    source.write_bytes(b"original")
+    monkeypatch.setattr(video.sys, "platform", "darwin")
+    calls = []
+
+    def run(command, **options):
+        if command[0] == "ffprobe":
+            info = metadata("24" if Path(command[-1]) == source else "10")
+            info["streams"][1]["codec_name"] = "h264"
+            return json.dumps(info)
+        calls.append(command)
+        if "h264_videotoolbox" in command:
+            raise video.ClipError("hardware unavailable")
+        Path(command[-1]).write_bytes(b"movie")
+        return ""
+
+    monkeypatch.setattr(video, "run_tool", run)
+    args = ["benchmark", str(root), "--video", "--sample", "1"]
+    assert main(args) == 0
+    assert len(calls) == 2 and "libx264" in calls[0] and "h264_videotoolbox" in calls[1]
+    for cmd in calls:
+        assert cmd[cmd.index("-i") + 1] == str(source)
+        assert float(cmd[cmd.index("-ss") + 1]) == 7
+        assert float(cmd[cmd.index("-t") + 1]) == 10
+        assert not Path(cmd[-1]).exists()
+    assert source.read_bytes() == b"original"
+    report = capsys.readouterr()
+    assert "libx264" in report.out and "hardware unavailable" in report.err
+    assert main([*args, "--sample", "0"]) == 1
+    assert main(["estimate", str(root), "--video", "--sample", "-1"]) == 1
+    with pytest.raises(SystemExit):
+        main([*args, "--jobs", "2"])
+
+
+def test_failed_encode_does_not_leave_files_or_estimate(library, monkeypatch, capsys):
+    root, _, _ = library
+    source = root / "trips/norway/test.mov"
+    source.write_bytes(b"master")
+    outputs = []
+
+    def fail(cmd, **kwargs):
+        if cmd[0] == "ffprobe":
+            return json.dumps(metadata())
+        outputs.append(Path(cmd[-1]))
+        outputs[-1].write_bytes(b"partial")
+        raise video.ClipError("encoder error")
+
+    monkeypatch.setattr(video, "run_tool", fail)
+    assert main(["estimate", str(root), "--video"]) == 1
+    assert len(outputs) == 1 and not outputs[0].exists()
+    report = capsys.readouterr()
+    assert "test.mov" in report.err and "encoder error" in report.err
+    assert "Estimated playback" not in report.out
+
+
+@pytest.mark.skipif(not (shutil.which("ffmpeg") and shutil.which("ffprobe")), reason="FFmpeg tools unavailable")
+def test_real_playback_sample(tmp_path):
+    path = tmp_path / "short clip.avi"
+    output = tmp_path / "playback.mp4"
+    subprocess.run(
+        [
+            "ffmpeg",
+            "-v",
+            "error",
+            "-f",
+            "lavfi",
+            "-i",
+            "testsrc2=size=320x240:rate=60:duration=1",
+            "-f",
+            "lavfi",
+            "-i",
+            "sine=duration=1",
+            "-c:v",
+            "mpeg4",
+            "-c:a",
+            "pcm_s16le",
+            str(path),
+        ],
+        check=True,
+    )
+    clip = video.probe(path, path.stat())
+    assert clip.codec == "mpeg4" and clip.fps == 60
+    size, elapsed = video.encode_clip(clip, "libx264", output)
+    assert size == output.stat().st_size and elapsed > 0
+    result = video.probe(output, output.stat())
+    assert result.codec == "h264" and result.audio == "aac" and result.fps <= 30
+    assert result.resolution == "320×240"
+    data = output.read_bytes()
+    assert data.index(b"moov") < data.index(b"mdat")

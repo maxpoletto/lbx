@@ -513,33 +513,38 @@ the master. Use lbx library add to register an existing library.""",
 
     estimate = inspect(
         "estimate",
-        "Estimate photo storage or inspect videos locally",
+        "Estimate photo or video storage locally",
         description="Measure distinct originals and sample on-demand images locally. "
-        "No server, uploads or local cache updates.",
+        "With --video, inspect clips and estimate playback MP4s separately. No sync or cache updates.",
     )
     library_arguments(estimate)
-    estimate.add_argument("--video", action="store_true", help="Inspect videos only, using ffprobe")
+    estimate.add_argument("--video", action="store_true", help="Plan videos only using ffprobe and FFmpeg")
     estimate.add_argument("-v", "--verbose", action="store_true", help="List each distinct video with --video")
     estimate.add_argument(
         "--sample",
         type=int,
         default=16,
         metavar="N",
-        help="Measure the configured cache formats for N originals (default 16, 0 skips the cache estimate)",
+        help="Sample N originals (default 16). Use 0 to skip conversion and measure originals only.",
     )
     estimate.add_argument("--no-progress", action="store_true", help="Hide progress output on stderr")
 
     benchmark = inspect(
         "benchmark",
-        "Compare local JPEG conversion speeds",
+        "Benchmark local photo or video conversion",
         description="Time local reads, hashing and display conversion on the same sample at several worker counts. "
-        "Uses the root max_size (2400 if uncapped). No uploads, writes or server required.",
+        "Uses the root max_size (2400 if uncapped). With --video, time local MP4 encoders instead. "
+        "No uploads or changes to the library.",
     )
     library_arguments(benchmark)
     benchmark.add_argument(
-        "--sample", type=int, default=24, metavar="N", help="Number of photos to sample (default 24)"
+        "--sample", type=int, default=24, metavar="N", help="Number of originals to sample (default 24)"
     )
-    benchmark.add_argument(
+    trial = benchmark.add_mutually_exclusive_group()
+    trial.add_argument(
+        "--video", action="store_true", help="Time FFmpeg on short clips with libx264 and, on macOS, VideoToolbox"
+    )
+    trial.add_argument(
         "-j",
         "--jobs",
         type=job_count,
@@ -753,23 +758,29 @@ def main(argv=None):
             from .album import edit_album
 
             edit_album(args.directory, library_name=args.library_name)
-        elif args.command == "estimate":
+        elif args.command in ("estimate", "benchmark"):
             with ProgressDisplay(enabled=not args.no_progress, compact=True) as progress:
                 if args.video:
-                    from .video import video_inventory
+                    from .video import plan_videos
 
-                    video_inventory(args.root, args.profile, progress, verbose=args.verbose)
-                else:
+                    plan_videos(
+                        args.root,
+                        args.profile,
+                        args.sample,
+                        progress,
+                        benchmark=args.command == "benchmark",
+                        verbose=getattr(args, "verbose", False),
+                    )
+                elif args.command == "estimate":
                     from .estimate import estimate_library
 
                     if args.verbose:
                         raise LBXError("Use --verbose with --video to list individual clips")
                     estimate_library(args.root, args.profile, args.sample, progress)
-        elif args.command == "benchmark":
-            from .benchmark import benchmark_library
+                else:
+                    from .benchmark import benchmark_library
 
-            with ProgressDisplay(enabled=not args.no_progress, compact=True) as progress:
-                benchmark_library(args.root, args.profile, args.sample, args.jobs, progress)
+                    benchmark_library(args.root, args.profile, args.sample, args.jobs, progress)
         elif args.command == "sync":
             sync_library(args)
         elif args.command == "doctor":
