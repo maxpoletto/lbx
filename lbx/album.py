@@ -26,7 +26,7 @@ from .library import (
     validate_manifest,
 )
 from .util import LBXError, clean_path, read_json, write_json
-from .video_settings import VIDEO_DEFAULTS, video_settings
+from .video_settings import VIDEO_OFF, resolve_video, video_settings
 
 
 @dataclass
@@ -36,13 +36,25 @@ class Album:
     manifest: dict
     inherited_tags: set[str]
     inherited_sort: str
-    photos: list[str]
+    stills: list[str]
+    movies: list[str]
+    inherited_video: dict
+    collection: bool = False
     disabled_by: Path | None = None
     inherited_access: tuple[tuple[str, ...], ...] = ()
     default_enabled: bool = True
 
+    def artwork_choices(self, data):
+        if self.movies and video_settings(data, self.inherited_video):
+            return sorted(self.stills + self.movies)
+        return self.stills
 
-def load_album(directory):
+    @property
+    def photos(self):
+        return self.artwork_choices(self.manifest)
+
+
+def load_album(directory, *, allow_collection=False):
     directory = Path(os.path.abspath(directory))
     if not directory.is_dir():
         raise LBXError(f"{directory}: expected a library root or an existing album directory")
@@ -50,6 +62,7 @@ def load_album(directory):
     # Walk up from the album so the closest filter and sort settings win.
     filters, tags, sort = [], set(), None
     disabled_by, access = None, []
+    ancestors = []
     for folder in (directory, *directory.parents):
         path = folder / "manifest.json"
         if folder.is_symlink() or path.is_symlink():
@@ -61,11 +74,12 @@ def load_album(directory):
         except LBXError as exc:
             raise LBXError(f"{path}: {exc}") from exc
         if is_root and folder == directory:
-            return Album(folder, directory, data, set(), "taken", [])
+            return Album(folder, directory, data, set(), "taken", [], [], VIDEO_OFF)
         filters.extend(data.get("filter", []))
         if folder == directory:
             manifest = data
         else:
+            ancestors.append(data)
             tags.update(data.get("tags", []))
             sort = sort or data.get("sort_order")
             if not data.get("enabled", True):
@@ -78,27 +92,40 @@ def load_album(directory):
         raise LBXError(f"{directory}: no library root manifest found above this album")
 
     clean_path(directory.relative_to(folder).as_posix())
-    photos = []
-    extensions = EXTENSIONS | VIDEO_EXTENSIONS if video_settings(data) else EXTENSIONS
+    inherited_video = VIDEO_OFF
+    for ancestor in reversed(ancestors):
+        inherited_video = resolve_video(ancestor, inherited_video)
+    stills, movies = [], []
+    collection = False
     for entry in directory.iterdir():
         if entry.name.startswith("."):
             continue
         if entry.is_symlink():
             raise LBXError(f"{entry}: symlinks are not supported")
         if entry.is_dir():
-            raise LBXError(f"{directory}: choose a leaf album without subdirectories")
-        if entry.is_file() and entry.suffix.lower() in extensions and included_by_filters(entry.name, filters):
-            photos.append(clean_path(entry.name))
+            if not allow_collection:
+                raise LBXError(f"{directory}: choose a leaf album or use --video to edit collection video settings")
+            collection = True
+        elif entry.is_file() and included_by_filters(entry.name, filters):
+            if entry.suffix.lower() in EXTENSIONS:
+                stills.append(clean_path(entry.name))
+            elif entry.suffix.lower() in VIDEO_EXTENSIONS:
+                movies.append(clean_path(entry.name))
+    if collection:
+        validate_manifest(manifest, root=False, album=False)
     return Album(
         folder,
         directory,
         manifest,
         tags,
         sort or "taken",
-        sorted(photos),
-        disabled_by,
-        tuple(reversed(access)),
-        data.get("default_enabled", DEFAULT_ENABLED),
+        sorted(stills),
+        sorted(movies),
+        inherited_video,
+        collection=collection,
+        disabled_by=disabled_by,
+        inherited_access=tuple(reversed(access)),
+        default_enabled=data.get("default_enabled", DEFAULT_ENABLED),
     )
 
 
@@ -330,10 +357,13 @@ def edit_cache_formats(data):
         print("Choose jpeg, webp or both. Type - to reset to jpeg.")
 
 
-def edit_video(data):
+def edit_video(data, inherited=VIDEO_OFF):
     print("\nVideo uses FFmpeg on the master. Display uploads an MP4 and poster. Original also stores a backup.")
     settings = data.get("video", {}).copy()
-    current = settings.get("upload_mode", "display" if "video" in data else "disabled")
+    current = resolve_video(data, inherited)["upload_mode"]
+    print(
+        f"Type - at Video uploads to reset all video settings here. The inherited mode is {inherited['upload_mode']}."
+    )
     choices = ["disabled", "display", "original"]
     while True:
         mode = ask("Video uploads (disabled/display/original)", current, choices)
@@ -348,19 +378,19 @@ def edit_video(data):
             settings["upload_mode"] = mode
             break
         print("Choose disabled, display or original.")
-    data["video"] = settings
     if mode == "disabled":
+        data["video"] = settings
         return
     print("Clips follow album permissions. Review public albums before the first video sync.")
     for key, label in (("max_resolution", "Maximum resolution (e.g. 1080 for 1080p)"), ("max_fps", "Maximum fps")):
-        edit_number(settings, key, label, VIDEO_DEFAULTS[key], video=True)
-    edit_field(settings, "encoder", "Encoder", VIDEO_DEFAULTS["encoder"], ["libx264", "h264_videotoolbox"])
-    if settings.get("encoder") == "h264_videotoolbox":
+        edit_number(settings, key, label, inherited[key], video=True)
+    edit_field(settings, "encoder", "Encoder", inherited["encoder"], ["libx264", "h264_videotoolbox"])
+    if settings.get("encoder", inherited["encoder"]) == "h264_videotoolbox":
         print("VideoToolbox targets 5 Mbps on macOS.")
     else:
-        edit_number(
-            settings, "quality", "CRF (lower values give higher quality)", VIDEO_DEFAULTS["quality"], video=True
-        )
+        edit_number(settings, "quality", "CRF (lower values give higher quality)", inherited["quality"], video=True)
+    if settings or "video" in data:
+        data["video"] = settings
 
 
 def edit_library_defaults(data):
@@ -440,39 +470,65 @@ def preview_root(album, data):
     print("Warning: root publishing settings affect the entire library. Check lbx tree before sync.", file=sys.stderr)
 
 
-def edit_album(directory, *, library_name=None):
-    album = load_album(directory)
+def edit_artwork(album, data):
+    choices = album.artwork_choices(data)
+    if not (choices or data.get("highlight_photo") or data.get("title_photo")):
+        return
+    for key, label, fallback in (
+        ("highlight_photo", "Highlight photo (album card)", "first filename"),
+        ("title_photo", "Title photo (wide banner)", "none"),
+    ):
+        current = data.get(key)
+        hidden = current in album.movies and current not in choices
+        if hidden:
+            print(f"{label} uses {current}. Its poster is hidden while videos are off.")
+        edit_field(data, key, label, fallback, [*choices, current] if hidden else choices)
+
+
+def edit_metadata(album, data, library_name):
+    is_root = album.directory == album.root
+    if is_root:
+        edit_site_details(data)
+    else:
+        edit_field(data, "title", "Title", album.directory.name)
+    description = "readme.md" if (album.directory / "readme.md").is_file() else "none"
+    edit_field(data, "description", "Description", description)
+    if is_root:
+        print("\nTags and sort order apply throughout the library. Albums can override the sort order.")
+    known = library_tags(album.root)
+    edit_tags(data, album.inherited_tags, known)
+    edit_field(
+        data, "sort_order", "Sort order (taken, name, mtime, optional :rev)", album.inherited_sort, sorted(SORTS)
+    )
+    if is_root:
+        edit_featured_tags(data, known)
+        edit_library_defaults(data)
+    else:
+        if album.movies or "video" in data:
+            edit_video(data, album.inherited_video)
+        edit_artwork(album, data)
+    edit_publishing(album, data, library_name)
+
+
+def edit_album(directory, *, library_name=None, video_only=False):
+    album = load_album(directory, allow_collection=video_only)
     path = album.directory / "manifest.json"
     data = album.manifest.copy()
     is_root = album.directory == album.root
     if is_root:
         print(f"Library  {album.root}")
+    elif album.collection:
+        print(f"Collection  {album.directory.relative_to(album.root)}")
     else:
         print(f"Album  {album.directory.relative_to(album.root)} ({len(album.photos)} included items)")
     print("Enter keeps a setting. Type - to reset it. Ctrl-C cancels without saving.")
     print("Tab completes tags and choices. Type ? to list them.")
     try:
-        if is_root:
-            edit_site_details(data)
+        if video_only:
+            edit_video(data, album.inherited_video)
         else:
-            edit_field(data, "title", "Title", album.directory.name)
-        description = "readme.md" if (album.directory / "readme.md").is_file() else "none"
-        edit_field(data, "description", "Description", description)
-        if is_root:
-            print("\nTags and sort order apply throughout the library. Albums can override the sort order.")
-        known = library_tags(album.root)
-        edit_tags(data, album.inherited_tags, known)
-        edit_field(
-            data, "sort_order", "Sort order (taken, name, mtime, optional :rev)", album.inherited_sort, sorted(SORTS)
-        )
-        if is_root:
-            edit_featured_tags(data, known)
-            edit_library_defaults(data)
-        elif album.photos or data.get("highlight_photo") or data.get("title_photo"):
-            edit_field(data, "highlight_photo", "Highlight photo (album card)", "first filename", album.photos)
-            edit_field(data, "title_photo", "Title photo (wide banner)", "none", album.photos)
-        edit_publishing(album, data, library_name)
-        validate_manifest(data, root=is_root, album=not is_root)
+            edit_metadata(album, data, library_name)
+        validate_manifest(data, root=is_root, album=not is_root and not album.collection)
         if data == album.manifest:
             print("No changes.")
             return
@@ -489,7 +545,7 @@ def edit_album(directory, *, library_name=None):
     except (KeyboardInterrupt, EOFError):
         raise LBXError("Cancelled. No changes saved.") from None
 
-    if load_album(album.directory) != album:
+    if load_album(album.directory, allow_collection=video_only) != album:
         raise LBXError("Manifest or album contents changed during editing. No changes saved. Please try again.")
     write_json(path, data, mode=path.stat().st_mode & 0o777 if path.exists() else 0o644)
     print(f"Saved {path}")

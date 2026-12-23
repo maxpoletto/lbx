@@ -433,3 +433,63 @@ def test_root_video_defaults_and_album_poster(library, monkeypatch, capsys):
     assert "new.MOV" in load_album(album).photos
     assert run_editor(monkeypatch, root, *([""] * 11), "disabled", *([""] * 8), "y") == 0
     assert "new.MOV" not in load_album(album).photos
+
+
+def test_video_editor_scopes_choices_and_resets_to_inheritance(library, monkeypatch, capsys):
+    root, _, _ = library
+    master = root / "manifest.json"
+    folder = root / "trips/manifest.json"
+    album = root / "trips/norway/manifest.json"
+    write_json(master, dict(read_json(master), video={"max_resolution": 720, "quality": 18}))
+    before = master.read_bytes()
+    original = read_json(album)
+    (album.parent / "test.mov").touch()
+    assert "test.mov" in load_album(album.parent).photos
+
+    def edit(path, *answers):
+        monkeypatch.setattr(sys, "stdin", io.StringIO("\n".join(answers) + "\n"))
+        assert main(["--root", str(root), "album", "--video", path]) == 0
+
+    edit("trips", "disabled", "y")
+    assert read_json(folder)["video"] == {"upload_mode": "disabled"}
+    assert "test.mov" not in load_album(album.parent).photos
+    assert read_json(album) == original
+    edit("trips/norway", "display", "", "24", "", "", "y")
+    out = capsys.readouterr().out
+    assert "[720]" in out and "[18]" in out
+    assert read_json(album) == original | {"video": {"upload_mode": "display", "max_fps": 24}}
+    assert "test.mov" in load_album(album.parent).photos
+    edit("trips/norway", "-", "y")
+    assert read_json(album) == original
+    assert "test.mov" not in load_album(album.parent).photos
+    edit("trips", "-", "y")
+    assert "video" not in read_json(folder)
+    edit("trips/norway", "", "", "", "", "")
+    assert read_json(album) == original
+    assert "test.mov" in load_album(album.parent).photos
+    assert master.read_bytes() == before
+
+
+def test_album_editor_can_enable_a_video_and_select_its_poster_at_once(library, monkeypatch):
+    root, _, _ = library
+    directory = root / "clips"
+    directory.mkdir()
+    (directory / "test.mov").touch()
+    root_before = (root / "manifest.json").read_bytes()
+
+    def answer(label, current="", choices=()):
+        if label.startswith("Video uploads"):
+            assert current == "disabled"
+            return "display"
+        if label.startswith("Highlight photo"):
+            assert "test.mov" in choices
+            return "test.mov"
+        return "y" if label == "Save changes?" else ""
+
+    monkeypatch.setattr("lbx.album.ask", answer)
+    assert main(["album", str(directory)]) == 0
+    assert read_json(directory / "manifest.json") == {
+        "video": {"upload_mode": "display"},
+        "highlight_photo": "test.mov",
+    }
+    assert (root / "manifest.json").read_bytes() == root_before

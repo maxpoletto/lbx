@@ -534,7 +534,8 @@ the master. Use lbx library add to register an existing library.""",
         "visibility and assign key names created with lbx access. "
         "Press Tab to complete tags and choices. Review changes before saving.",
     )
-    album.add_argument("directory", type=Path, nargs="?", help="Library root or existing leaf album")
+    album.add_argument("directory", type=Path, nargs="?", help="Library root, leaf album or collection with --video")
+    album.add_argument("--video", action="store_true", help="Edit only video settings here and inherit them below")
 
     tree = inspect(
         "tree",
@@ -816,7 +817,7 @@ def main(argv=None):
         elif args.command == "album":
             from .album import edit_album
 
-            edit_album(args.directory, library_name=args.library_name)
+            edit_album(args.directory, library_name=args.library_name, video_only=args.video)
         elif args.command in ("estimate", "benchmark"):
             with ProgressDisplay(enabled=not args.no_progress, compact=True) as progress:
                 if args.video:
