@@ -10,7 +10,11 @@
          sizes="min(50vw, {{ grid.thumbnail_size }}px)" alt="{{ photo.title }}"
          width="{{ photo.metadata.width }}" height="{{ photo.metadata.height }}"
          loading="{{ 'eager' if not incremental and loop.index <= 3 else 'lazy' }}" decoding="async">
+    {% if photo.playback %}
+    <span class="video-badge"><span class="sr-only">Video </span>{{ icon('play') }} {{ photo.duration }}</span>
+    {% else %}
     <span class="photo-hover">{{ icon('image') }}</span>
+    {% endif %}
   </div>
   {% if label or grid.show_photo_numbers %}
   <div class="photo-caption">

@@ -1,6 +1,7 @@
 {% extends "base.html" %}
 {% block title %}{% if section %}{{ headings[section] }}{% elif view == 'search' %}Search{% else %}{{ node.title }}{% endif %}{% endblock %}
 {% block body %}
+{% set media_label = 'Photos and videos' if site.video else 'Photographs' %}
 {% from "links.html" import locale, link, tag_link with context %}
 
 <header class="topbar" id="top">
@@ -32,7 +33,7 @@
   </nav>
   <form class="search-form" action="{{ url_for('search') }}" role="search">
     {{ icon('search') }}
-    <input type="search" name="q" value="{{ query }}" placeholder="Search photographs" aria-label="Search photographs"
+    <input type="search" name="q" value="{{ query }}" placeholder="Search {{ media_label|lower }}" aria-label="Search {{ media_label|lower }}"
            id="search" autocomplete="off" role="combobox" aria-autocomplete="list"
            aria-expanded="false" aria-controls="suggestions">
     {% if locale %}<input type="hidden" name="lang" value="{{ language }}">{% endif %}
@@ -55,10 +56,11 @@
   </form>
   <dl>
     <dt><kbd>←</kbd> <kbd>→</kbd></dt><dd>Previous or next item at this level</dd>
-    <dt><kbd>Enter</kbd></dt><dd>Open an album or resume a photograph</dd>
+    <dt><kbd>Enter</kbd></dt><dd>Open an album or resume browsing</dd>
     <dt><kbd>Esc</kbd></dt><dd>Close or go up one level</dd>
     <dt><kbd>↑</kbd> <kbd>↓</kbd></dt><dd>Scroll the page</dd>
     <dt><kbd>Space</kbd></dt><dd>Toggle select mode</dd>
+    {% if site.video %}<dt><kbd>Space</kbd></dt><dd>Play or pause in the video viewer</dd>{% endif %}
     <dt><kbd>/</kbd></dt><dd>Search</dd>
     <dt><kbd>?</kbd></dt><dd>Show or hide these shortcuts</dd>
   </dl>
@@ -69,8 +71,8 @@
 <script type="application/json" id="search-data">{{ suggestions|tojson }}</script>
 
 {% macro density_button() %}
-<button class="icon-button density-toggle" id="density-toggle" title="Toggle smaller photographs"
-        aria-label="Toggle smaller photographs" aria-pressed="false">{{ icon('grid') }}</button>
+<button class="icon-button density-toggle" id="density-toggle" title="Toggle smaller thumbnails"
+        aria-label="Toggle smaller thumbnails" aria-pressed="false">{{ icon('grid') }}</button>
 {% endmacro %}
 
 {% macro shelf(kind, heading, items, count, preview=false) %}
@@ -144,7 +146,7 @@
   {% if tag %}
   <div class="section-heading tag-toolbar">
     <nav class="tag-views" aria-label="Tag results">
-      {% for mode, name, count in [('albums', 'Albums', album_count), ('photos', 'Photographs', total)] %}
+      {% for mode, name, count in [('albums', 'Albums', album_count), ('photos', media_label, total)] %}
       <a href="{{ url_for('search', tag=tag, view=mode, q=query or none, **locale) }}" data-view="{{ mode }}"
          {% if tag_view == mode %}aria-current="page"{% endif %}>{{ name }} <span>{{ '{:,}'.format(count) }}</span></a>
       {% endfor %}
@@ -176,7 +178,7 @@
   <section class="collection-section photo-section">
     {% if not tag %}
     <div class="section-heading photo-toolbar">
-      <h2>Photographs <span>{{ total }}</span></h2>
+      <h2>{{ media_label }} <span>{{ total }}</span></h2>
       <div class="view-controls">
         {% if view == 'album' %}
         <form method="get" class="sort-form">
@@ -203,11 +205,11 @@
     <div class="empty-state">
       {{ icon('image') }}
       {% if view == 'search' %}
-      <h3>No photographs found</h3>
+      <h3>No {{ media_label|lower }} found</h3>
       <p>Try a different search or tag.</p>
       {% else %}
-      <h3>No photographs yet</h3>
-      <p>Photographs appear here after the next sync.</p>
+      <h3>No {{ media_label|lower }} yet</h3>
+      <p>{{ media_label }} appear here after the next sync.</p>
       {% endif %}
     </div>
     {% endif %}
@@ -228,7 +230,7 @@
   {% endif %}
   <footer class="page-footer">
     <span>{{ site.name }}{% if site.author %} · {{ site.author }}{% endif %}</span>
-    <span>{{ '{:,}'.format(photo_count) }} photographs</span>
+    <span>{{ '{:,}'.format(photo_count) }} {{ 'items' if site.video else 'photographs' }}</span>
     <a href="#top" class="back-top">Back to top ↑</a>
   </footer>
 </main>
@@ -238,29 +240,30 @@
   'pages': pages, 'total': total, 'sort': sort, 'lang': language, 'revision': revision
 } %}
 <script type="application/json" id="photo-data">{{ photo_data|tojson }}</script>
-<dialog class="lightbox" id="lightbox" aria-label="Photograph viewer">
+<dialog class="lightbox" id="lightbox" aria-label="Media viewer">
   <div class="lightbox-top">
     <div class="lightbox-location">
       <span class="lightbox-brand">lbx</span>
       <span id="lightbox-counter"></span>
     </div>
     <div class="lightbox-actions">
-      <button class="icon-button" id="info-toggle" aria-label="Show photograph details" aria-pressed="false">
+      <button class="icon-button" id="info-toggle" aria-label="Show details" aria-pressed="false">
         {{ icon('info') }}
       </button>
-      <button class="icon-button" id="share-photo" aria-label="Copy photograph link">{{ icon('share') }}</button>
-      <a class="icon-button" id="download-photo" href="#" aria-label="Download photograph">{{ icon('download') }}</a>
+      <button class="icon-button" id="share-photo" aria-label="Copy link">{{ icon('share') }}</button>
+      <a class="icon-button" id="download-photo" href="#" aria-label="Download">{{ icon('download') }}</a>
       <span class="action-divider"></span>
-      <button class="icon-button" id="close-lightbox" aria-label="Close photograph">{{ icon('close') }}</button>
+      <button class="icon-button" id="close-lightbox" aria-label="Close viewer">{{ icon('close') }}</button>
     </div>
   </div>
   <div class="lightbox-stage">
-    <button class="lightbox-prev icon-button" id="previous-photo" aria-label="Previous photograph">{{ icon('chevron') }}</button>
+    <button class="lightbox-prev icon-button" id="previous-photo" aria-label="Previous item">{{ icon('chevron') }}</button>
     <figure>
       <img id="lightbox-image" alt="">
+      <video id="lightbox-video" controls playsinline preload="none" hidden></video>
       <figcaption id="lightbox-label"><h2 id="lightbox-title"></h2><p id="lightbox-caption"></p></figcaption>
     </figure>
-    <button class="lightbox-next icon-button" id="next-photo" aria-label="Next photograph">{{ icon('chevron') }}</button>
+    <button class="lightbox-next icon-button" id="next-photo" aria-label="Next item">{{ icon('chevron') }}</button>
     <aside class="photo-details" id="photo-details" hidden>
       <p class="eyebrow">DETAILS</p>
       <h3 id="details-name"></h3>
@@ -269,7 +272,7 @@
     </aside>
   </div>
   <div class="lightbox-bottom">
-    <span>Photo viewer</span>
+    <span id="viewer-kind">Photo viewer</span>
     <span>← → to explore <span class="keyboard-separator">/</span> esc to return</span>
   </div>
   <div class="toast" id="toast" role="status" hidden></div>
@@ -277,7 +280,11 @@
 {% if selected %}<noscript>{% for photo in photos if photo.filename == selected %}
   <div class="noscript-photo">
     <a href="{{ base_url }}">← Back to album</a>
+    {% if photo.playback %}
+    <video src="{{ photo.playback }}" poster="{{ photo.image }}?size=large" controls playsinline preload="none"></video>
+    {% else %}
     <img src="{{ photo.image }}?size=large" alt="{{ photo.title if photo.has_title else 'Photograph ' ~ photo.number }}">
+    {% endif %}
     {% if photo.has_title and photo.title != photo.caption %}<h2>{{ photo.title }}</h2>{% endif %}
     {% if photo.has_caption %}<p>{{ photo.caption }}</p>{% endif %}
   </div>

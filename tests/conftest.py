@@ -1,8 +1,12 @@
 import io
+import subprocess
+from pathlib import Path
+from threading import Thread
 from urllib.error import HTTPError
 
 import pytest
 from PIL import Image
+from werkzeug.serving import make_server
 
 from lbx.cli import initialize
 from lbx.library import scan
@@ -118,3 +122,15 @@ def deployed(library, tmp_path):
         repo.upload(source_hash, io.BytesIO(path.read_bytes()), path.stat().st_size)
     repo.commit(snapshot, 0)
     return app, repo, snapshot
+
+
+def run_browser_test(app, script_name):
+    script = Path(__file__).parents[1] / "tools" / script_name
+    with make_server("127.0.0.1", 0, app, threaded=True) as server:
+        thread = Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            subprocess.run(["node", script, f"http://127.0.0.1:{server.server_port}"], check=True, timeout=60)
+        finally:
+            server.shutdown()
+            thread.join()

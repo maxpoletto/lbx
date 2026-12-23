@@ -1,13 +1,11 @@
+from conftest import run_browser_test
+
 """Check incremental viewing against the same server routes as ordinary pages."""
 
 import json
 import os
-import subprocess
-from pathlib import Path
-from threading import Thread
 
 import pytest
-from werkzeug.serving import make_server
 
 
 @pytest.fixture
@@ -135,12 +133,4 @@ def test_batch_requests_recheck_access(deployed, library):
 
 @pytest.mark.skipif(not os.getenv("LBX_BROWSER_TESTS"), reason="Optional Playwright test")
 def test_continuous_scrolling_in_chromium(many_cards):
-    script = Path(__file__).parents[1] / "tools/browser-scroll.cjs"
-    with make_server("127.0.0.1", 0, many_cards, threaded=True) as server:
-        thread = Thread(target=server.serve_forever, daemon=True)
-        thread.start()
-        try:
-            subprocess.run(["node", script, f"http://127.0.0.1:{server.server_port}"], check=True, timeout=60)
-        finally:
-            server.shutdown()
-            thread.join()
+    run_browser_test(many_cards, "browser-scroll.cjs")

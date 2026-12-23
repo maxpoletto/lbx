@@ -212,6 +212,13 @@ kbd { font: 12px/18px monospace; color: #d0dad5; border: 1px solid #ffffff47; bo
 .photo-hover { position: absolute; inset: 0; display: grid; place-items: center; opacity: 0; transition: opacity .2s; color: white }
 .photo-hover .icon { width: 27px; height: 27px; filter: drop-shadow(0 1px 4px #0005) }
 .photo-tile:hover .photo-hover { opacity: 1 }
+.video-badge {
+  position: absolute; right: 7px; bottom: 7px; display: flex; align-items: center; gap: 4px;
+  padding: 3px 7px; border-radius: 4px; color: white; background: #101914d9;
+  font-size: 12px; font-weight: 550; font-variant-numeric: tabular-nums;
+}
+.video-badge .icon { width: 11px; height: 11px }
+.photo-tile:hover .video-badge { background: #101914 }
 .photo-caption { display: flex; align-items: baseline; gap: 8px; padding: 6px 4px 8px; font-size: 13px; color: var(--muted) }
 .photo-text { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
 .photo-index { margin-left: auto; flex: none; font-size: 11px; font-variant-numeric: tabular-nums }
@@ -343,6 +350,9 @@ kbd { font: 12px/18px monospace; color: #d0dad5; border: 1px solid #ffffff47; bo
 .action-divider { height: 17px; width: 1px; background: #455040; margin: 0 8px }
 .lightbox-stage { display: flex; align-items: center; justify-content: center; flex: 1; min-height: 0; padding: 10px 25px; gap: 15px }
 .lightbox-stage figure { flex: 1; height: 100%; min-width: 0; margin: 0; display: flex; align-items: center; justify-content: center; flex-direction: column }
+.lightbox-stage [hidden] { display: none }
+.noscript-photo video { max-width: 100%; max-height: 85vh }
+.lightbox-stage figure > video { width: 100%; height: 100%; object-fit: contain; min-height: 0 }
 .lightbox-stage figure > img {
   max-height: 100%;
   max-width: 100%;

@@ -1,9 +1,12 @@
 import hashlib
 import io
+import os
+import shutil
+import subprocess
 
 import pytest
 
-from conftest import OWNER_KEY
+from conftest import OWNER_KEY, run_browser_test
 from lbx.db import Conflict
 from lbx.library import scan
 from lbx.util import LBXError, read_json, write_json
@@ -263,3 +266,63 @@ def test_range_reaches_s3_without_full_read(published_movie):
     result = client.get(url, headers={"Range": "bytes=3-9"})
     assert result.data == MP4[3:10] and body.closed
     assert calls == [{"Bucket": "bucket", "Key": f"archive/sources/{SHA[:2]}/{SHA}", "Range": "bytes=3-9"}]
+
+
+def test_video_tiles_viewer_and_search(published_movie, library):
+    from conftest import source_id
+
+    app, repo = published_movie
+    root, _, owner = library
+    client = app.test_client()
+    manifest = root / "trips/norway/manifest.json"
+    write_json(
+        manifest,
+        {
+            "title_photo": "sea.mov",
+            "highlight_photo": "sea.mov",
+            "media": {"sea.mov": {"caption": "Sunset", "tags": ["voyage"]}},
+        },
+    )
+    snap, _, _ = scan(root, owner)
+    repo.commit(snap, 2)
+    poster = "/_/m/" + source_id(repo, "sea.mov")
+    assert poster + "?size=small" in client.get("/trips").text
+    page = client.get("/trips/norway/sea.mov").text
+    assert 'class="album-banner" src="' + poster + '?size=large"' in page
+    assert 'id="lightbox-video"' in page and "00:12" in page and "Sunset" in page
+    assert SHA not in page and "also.mov" not in page
+    assert client.get(poster).mimetype == "image/jpeg"
+    for url in ("/trips/norway?", "/_/search?q=Sunset&", "/_/search?tag=voyage&view=photos&"):
+        batch = client.get(url + "tiles=1").json
+        clip = batch["photos"][0]
+        assert clip["filename"] == "sea.mov"
+        assert clip["metadata"]["taken"] == "2013-02-04T10:01:00"
+        assert clip["playback"] == "/_/video/trips/norway/sea.mov"
+        assert clip["download"] == clip["playback"] + "?download=1"
+        assert 'class="video-badge"' in batch["html"]
+
+
+@pytest.mark.skipif(not (shutil.which("ffmpeg") and shutil.which("ffprobe")), reason="FFmpeg unavailable")
+def test_real_mixed_sync_and_playback(library, deployed, monkeypatch):
+    from conftest import connect_to_test_server
+    from lbx.cli import main
+
+    root, _, _ = library
+    app, _repo, _ = deployed
+    configure(root)
+    movie = root / "trips/norway/sea.mov"
+    subprocess.run(
+        ["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "testsrc2=size=320x180:duration=4", "-c:v", "mpeg4", str(movie)],
+        check=True,
+    )
+    calls = connect_to_test_server(monkeypatch, app)
+    assert main(["sync", str(root)]) == 0
+    assert main(["doctor", str(root), "--verify-images"]) == 0
+    calls.clear()
+    assert main(["sync", str(root)]) == 0 and calls == ["sync/negotiate"]
+    client = app.test_client()
+    url = "/_/video/trips/norway/sea.mov"
+    assert client.get(url, headers={"Range": "bytes=4-7"}).data == b"ftyp"
+    assert client.get("/_/raw/trips/norway/sea.mov").mimetype == "image/jpeg"
+    if os.getenv("LBX_BROWSER_TESTS"):
+        run_browser_test(app, "browser-video.cjs")

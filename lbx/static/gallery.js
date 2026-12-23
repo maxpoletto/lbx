@@ -371,7 +371,7 @@ function enableScrolling(container, data, galleryURL, label, insert, dialog) {
   function load(direction) {
     const edge = direction < 0 ? before : after;
     if (edge.stale) {
-      if (dialog?.open) toast("Gallery changed. Reload to see the latest photographs.");
+      if (dialog?.open) toast("Gallery changed. Reload to see the latest items.");
       return;
     }
     if (edge.button.hidden || edge.pending) return edge.pending;
@@ -456,13 +456,14 @@ if (dataElement && typeof HTMLDialogElement !== "undefined") {
   let movement = 0;
   let touchStart;
   const image = $("lightbox-image");
+  const video = $("lightbox-video");
   const label = $("lightbox-label");
 
   // Keep the gallery query before show() replaces the URL with a photo link.
   const galleryURL = new URL(data.base, location.origin);
   galleryURL.search = location.search;
   if (data.selected) galleryURL.searchParams.delete("page");
-  loadMore = enableScrolling(grid, data, galleryURL, "photographs", (batch, position) => {
+  loadMore = enableScrolling(grid, data, galleryURL, "items", (batch, position) => {
     grid.insertAdjacentHTML(position, batch.html);
     for (const photo of batch.photos) photos[photo.number - 1] = photo;
   }, dialog);
@@ -491,15 +492,39 @@ if (dataElement && typeof HTMLDialogElement !== "undefined") {
     $("details-list").append(term, definition);
   }
 
+  function stopVideo() {
+    if (!video.hasAttribute("src")) return;
+    video.pause();
+    video.removeAttribute("src");
+    video.removeAttribute("poster");
+    video.load();
+    video.hidden = true;
+  }
+
+  video.addEventListener("error", () => {
+    if (video.hasAttribute("src")) toast("This video couldn’t play. Try downloading the MP4.");
+  });
+  window.addEventListener("pagehide", () => video.pause());
+
   function show(next, updateURL = true) {
     index = next;
     const photo = photos[index];
     if (positionKey) remember(positionKey, {revision: data.revision, filename: photo.filename});
-    image.classList.add("loading");
-    image.src = photo.image + "?size=large";
-    image.alt = photo.has_title ? photo.title : "Photograph " + photo.number;
-    image.onload = () => image.classList.remove("loading");
-    image.onerror = () => { image.classList.remove("loading"); toast("The photograph couldn’t load. Try opening it again."); };
+    stopVideo();
+    image.hidden = Boolean(photo.playback);
+    $("viewer-kind").textContent = photo.playback ? "Video viewer" : "Photo viewer";
+    if (photo.playback) {
+      video.hidden = false;
+      video.setAttribute("aria-label", photo.has_title ? photo.title : "Video " + photo.number);
+      video.poster = photo.image + "?size=large";
+      video.src = photo.playback;
+    } else {
+      image.classList.add("loading");
+      image.alt = photo.has_title ? photo.title : "Photograph " + photo.number;
+      image.onload = () => image.classList.remove("loading");
+      image.onerror = () => { image.classList.remove("loading"); toast("The photograph couldn’t load. Try opening it again."); };
+      image.src = photo.image + "?size=large";
+    }
     $("lightbox-title").textContent = photo.has_title && photo.title !== photo.caption ? photo.title : "";
     $("lightbox-caption").textContent = photo.has_caption ? photo.caption : "";
     label.hidden = !photo.has_title && !photo.has_caption;
@@ -511,7 +536,8 @@ if (dataElement && typeof HTMLDialogElement !== "undefined") {
     $("details-name").textContent = photo.filename;
     $("details-list").replaceChildren();
     const meta = photo.metadata;
-    if (photo.has_title) detail("Photograph", photo.title);
+    if (photo.has_title) detail(photo.playback ? "Video" : "Photograph", photo.title);
+    detail("Duration", photo.duration);
     detail("Date taken", meta.taken?.replace("T", " · "));
     detail("Camera", meta.camera);
     detail("Lens", meta.lens);
@@ -534,6 +560,7 @@ if (dataElement && typeof HTMLDialogElement !== "undefined") {
       dialog.showModal();
       document.body.style.overflow = "hidden";
     }
+    if (photo.playback) dialog.focus({preventScroll: true});
     if (updateURL) {
       const target = new URL(photo.url, location.origin);
       if (data.lang !== "en") target.searchParams.set("lang", data.lang);
@@ -565,6 +592,7 @@ if (dataElement && typeof HTMLDialogElement !== "undefined") {
   $("next-photo").addEventListener("click", () => move(1));
   $("previous-photo").addEventListener("click", () => move(-1));
   dialog.addEventListener("close", () => {
+    stopVideo();
     movement++;
     document.body.style.overflow = "";
     history.replaceState(null, "", galleryURL);
@@ -577,13 +605,20 @@ if (dataElement && typeof HTMLDialogElement !== "undefined") {
     }
   });
   dialog.addEventListener("keydown", (event) => {
-    if (!plainKey(event)) return;
+    // Give the native controls their own seek and volume keys when focused.
+    if (!plainKey(event) || event.target === video) return;
+    if (event.key === " " && !video.hidden && !event.target.closest("button, a")) {
+      event.preventDefault();
+      if (event.repeat) return;
+      if (video.paused) video.play().catch(() => {});
+      else video.pause();
+    }
     if (event.key === "ArrowRight") { event.preventDefault(); move(1); }
     if (event.key === "ArrowLeft") { event.preventDefault(); move(-1); }
   });
   dialog.addEventListener("touchstart", (event) => { touchStart = event.changedTouches[0]; }, {passive: true});
   dialog.addEventListener("touchend", (event) => {
-    if (!touchStart || event.target.closest(".photo-details, button, a")) return;
+    if (!touchStart || event.target.closest(".photo-details, button, a, video")) return;
     const end = event.changedTouches[0];
     if (Math.abs(end.clientX - touchStart.clientX) > 65 && Math.abs(end.clientY - touchStart.clientY) < 70) {
       move(end.clientX < touchStart.clientX ? 1 : -1);
@@ -598,11 +633,11 @@ if (dataElement && typeof HTMLDialogElement !== "undefined") {
     try {
       if (navigator.clipboard && window.isSecureContext) {
         await navigator.clipboard.writeText(new URL(photos[index].url, location.origin).href);
-        toast("Link copied. Private photographs still need a sharing key.");
+        toast("Link copied. Private items still need a sharing key.");
       } else {
-        toast("Copy this page’s address to share this photograph.");
+        toast("Copy this page’s address to share this item.");
       }
-    } catch { toast("Copy this page’s address to share this photograph."); }
+    } catch { toast("Copy this page’s address to share this item."); }
   });
   window.addEventListener("popstate", () => { if (dialog.open) dialog.close(); });
   const initial = data.photos.find(photo => photo.filename === data.selected);

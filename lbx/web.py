@@ -31,6 +31,7 @@ from .images import (
 )
 from .library import GRID_DEFAULTS, LANGUAGE, SORTS
 from .playback import playback_response
+from .progress import duration
 from .storage import storage_from_environment
 from .tree import published_report
 from .urls import content_url
@@ -38,7 +39,8 @@ from .util import LBXError, canonical, text_value
 from .video_upload import CHUNK_BYTES, accept_chunk, uploaded_bytes
 
 PAGE_SIZE = 48
-PHOTO_COLUMNS = "m.album, m.filename, m.title, m.caption, m.tags, s.public_id, s.metadata"
+MEDIA_COLUMNS = "m.album, m.filename, m.title, m.caption, m.tags, s.public_id, s.metadata, v.seconds, v.taken"
+MEDIA_FROM = " FROM media m JOIN sources s ON s.hash=m.source_hash LEFT JOIN videos v ON v.media_id=m.id"
 CARD_PAGE_SIZE = 24
 HOME_PREVIEW = 12  # Two rows at the widest layout.
 SECTIONS = {"collections": "Collections", "tags": "Tags", "albums": "Recent albums"}
@@ -351,7 +353,14 @@ def create_app(data_dir=None, api_key=None, storage=None):
         entry = item.pop("album") + "/" + item["filename"]
         item["url"] = content_url(entry)
         item["image"] = "/_/m/" + item.pop("public_id")
-        item["download"] = item["image"] + "?" + urlencode({"size": "original", "download": 1, "entry": entry})
+        seconds, taken = item.pop("seconds"), item.pop("taken")
+        if seconds is not None:
+            item["metadata"]["taken"] = taken
+            item["duration"] = duration(max(1, round(seconds)))
+            item["playback"] = "/_/video" + item["url"]
+            item["download"] = item["playback"] + "?download=1"
+        else:
+            item["download"] = item["image"] + "?" + urlencode({"size": "original", "download": 1, "entry": entry})
         return item
 
     def photo_page(rows, page):
@@ -464,10 +473,7 @@ def create_app(data_dir=None, api_key=None, storage=None):
             params.append(tag)
         if not words and not tag:
             predicates.append("0")
-        query = (
-            " FROM media m JOIN sources s ON s.hash=m.source_hash JOIN nodes n ON n.path=m.album WHERE "
-            + " AND ".join(predicates)
-        )
+        query = MEDIA_FROM + " JOIN nodes n ON n.path=m.album WHERE " + " AND ".join(predicates)
         return query, params
 
     def album_sql(filters):
@@ -646,7 +652,7 @@ def create_app(data_dir=None, api_key=None, storage=None):
                 pages = (album_count + CARD_PAGE_SIZE - 1) // CARD_PAGE_SIZE
             else:
                 rows = db.execute(
-                    f"SELECT {PHOTO_COLUMNS}" + query + " ORDER BY m.album,m.filename LIMIT ? OFFSET ?",
+                    f"SELECT {MEDIA_COLUMNS}" + query + " ORDER BY m.album,m.filename LIMIT ? OFFSET ?",
                     (*params, PAGE_SIZE, (page - 1) * PAGE_SIZE),
                 ).fetchall()
                 photos = photo_page(rows, page)
@@ -728,7 +734,7 @@ def create_app(data_dir=None, api_key=None, storage=None):
             field = {
                 "name": "m.filename COLLATE NOCASE",
                 "mtime": "m.mtime",
-                "taken": "coalesce(json_extract(s.metadata,'$.taken'),strftime('%Y-%m-%dT%H:%M:%S',m.mtime,'unixepoch'))",
+                "taken": "coalesce(v.taken,json_extract(s.metadata,'$.taken'),strftime('%Y-%m-%dT%H:%M:%S',m.mtime,'unixepoch'))",
             }[sort.split(":")[0]]
             order = f"{field} {direction},m.filename {direction}"
             photos, albums, folders, total = [], [], [], 0
@@ -737,13 +743,12 @@ def create_app(data_dir=None, api_key=None, storage=None):
                 if selected:
                     position = db.execute(
                         f"""SELECT position FROM (SELECT m.filename,row_number() OVER(ORDER BY {order}) AS position
-                        FROM media m JOIN sources s ON s.hash=m.source_hash WHERE m.album=?) WHERE filename=?""",
+                        {MEDIA_FROM} WHERE m.album=?) WHERE filename=?""",
                         (node["path"], selected),
                     ).fetchone()[0]
                     page = (position - 1) // PAGE_SIZE + 1
                 rows = db.execute(
-                    f"SELECT {PHOTO_COLUMNS} FROM media m JOIN sources s ON s.hash=m.source_hash "
-                    f"WHERE m.album=? ORDER BY {order} LIMIT ? OFFSET ?",
+                    f"SELECT {MEDIA_COLUMNS}{MEDIA_FROM} WHERE m.album=? ORDER BY {order} LIMIT ? OFFSET ?",
                     (node["path"], PAGE_SIZE, (page - 1) * PAGE_SIZE),
                 ).fetchall()
                 photos = photo_page(rows, page)

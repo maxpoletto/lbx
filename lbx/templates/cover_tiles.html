@@ -11,7 +11,7 @@
     <span class="cover-title">{{ item.title }}</span>
     <span class="cover-count">{{ icon('image', 'tiny') }}
       {% if item.matches is defined and item.matches < item.count %}{{ '{:,}'.format(item.matches) }} of {% endif %}
-      {{ '{:,}'.format(item.count) }}<span class="sr-only"> photographs</span>
+      {{ '{:,}'.format(item.count) }}<span class="sr-only"> items</span>
     </span>
   </div>
 </a>
