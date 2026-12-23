@@ -126,6 +126,7 @@ def test_edit_root_guides_library_and_inherited_settings(library, monkeypatch, c
             "1600",
             "invalid",
             "both",
+            "",
             "small",
             "0",
             "240",
@@ -219,6 +220,7 @@ def test_edit_root_before_init_preserves_translations_and_resets_overrides(tmp_p
             "",
             "0",
             "-",
+            "",
             "-",
             "",
             "-",
@@ -243,9 +245,9 @@ def test_root_defaults_and_cancel_leave_bytes_untouched(library, monkeypatch, ca
     root, _, _ = library
     path = root / "manifest.json"
     before = path.read_bytes()
-    assert run_editor(monkeypatch, root, *([""] * 19)) == 0
+    assert run_editor(monkeypatch, root, *([""] * 20)) == 0
     assert "No changes." in capsys.readouterr().out
-    assert run_editor(monkeypatch, root, "New name", *([""] * 18), "n") == 0
+    assert run_editor(monkeypatch, root, "New name", *([""] * 19), "n") == 0
     assert "Cancelled" in capsys.readouterr().out
     assert path.read_bytes() == before
 
@@ -418,3 +420,16 @@ def test_cancel_during_tag_entry_and_invalid_manifest(library, monkeypatch, caps
     assert run_editor(monkeypatch, directory) == 1
     assert "tags must be a list" in capsys.readouterr().err
     assert path.read_text() == '{"tags":"Rome"}'
+
+
+def test_root_video_defaults_and_album_poster(library, monkeypatch, capsys):
+    root, _, _ = library
+    path = root / "manifest.json"
+    assert run_editor(monkeypatch, root, *([""] * 11), "display", "0", "720", "24", "", "19", *([""] * 8), "y") == 0
+    assert "video.max_resolution" in capsys.readouterr().out
+    assert read_json(path)["video"] == {"upload_mode": "display", "max_resolution": 720, "max_fps": 24, "quality": 19}
+    album = root / "trips/norway"
+    (album / "new.MOV").touch()
+    assert "new.MOV" in load_album(album).photos
+    assert run_editor(monkeypatch, root, *([""] * 11), "disabled", *([""] * 8), "y") == 0
+    assert "new.MOV" not in load_album(album).photos

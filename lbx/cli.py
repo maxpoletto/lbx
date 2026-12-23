@@ -3,6 +3,7 @@ import json
 import os
 import secrets
 import sys
+from collections import Counter
 from pathlib import Path
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode
@@ -228,6 +229,18 @@ def report_album_changes(plan, snapshot, progress, *, detailed):
             print(message, "Use --dry-run to review paths before syncing.", file=sys.stderr)
 
 
+def report_video_access(snapshot, *, verbose):
+    by_album = Counter(item["album"] for item in snapshot["media"] if "video" in item)
+    states = {node["path"]: visibility(node).lower() for node in snapshot["nodes"]}
+    totals = Counter()
+    for path, count in by_album.items():
+        totals[states[path]] += count
+    print("Video access after sync: " + " · ".join(f"{totals[key]} {key}" for key in ("public", "private", "disabled")))
+    if verbose:
+        for path, count in sorted(by_album.items()):
+            print(f"  {count:>4}  {states[path]:<8}  {path}")
+
+
 def _sync_library(args, progress):
     credentials = args.profile
     snapshot, files, warnings = scan(
@@ -274,9 +287,12 @@ def _sync_library(args, progress):
         if "videos" in plan:
             counts += f" · {plan['videos']} video" + ("" if plan["videos"] == 1 else "s")
         print(f"{counts} · {len(uploads) + len(plan.get('video_uploads', []))} source uploads")
+        if plan.get("videos"):
+            report_video_access(snapshot, verbose=args.verbose)
         if jobs:
             mode = snapshot["site"]["video"]["upload_mode"]
-            print(f"Video uploads: {len(jobs)} distinct clips ({mode}). Use estimate --video for storage estimates.")
+            noun = "clip" if len(jobs) == 1 else "clips"
+            print(f"Video uploads: {len(jobs)} distinct {noun} ({mode}). Use estimate --video for storage estimates.")
         unit = "media files" if "videos" in plan or plan.get("removed_videos") else "photographs"
         print(
             f"+{plan['add']} new · {plan['update']} changed files · -{plan['remove']} {unit} / -{plan['remove_nodes']} directories"
@@ -611,7 +627,13 @@ With LBX_API_KEY set
         )
         command.add_argument("-v", "--verbose", action="store_true", help="Also log successful sync requests")
 
-    sync = publish("sync", "Validate, upload missing photos and publish atomically")
+    sync = publish(
+        "sync",
+        "Validate, upload missing media and publish atomically",
+        description="Upload changed photos and any videos enabled in the root manifest. "
+        "FFmpeg runs on the master. Retry sync to resume interrupted video uploads. "
+        "Use --dry-run -v to review video access by album before publishing.",
+    )
     library_arguments(sync)
     remote_arguments(sync)
     sync.add_argument(
@@ -625,7 +647,7 @@ With LBX_API_KEY set
     sync.add_argument(
         "--dry-run",
         action="store_true",
-        help="Preview album enablement, file changes and upload bytes without publishing",
+        help="Preview album enablement, file changes and photo upload bytes without publishing",
     )
     sync.add_argument("--prune", action="store_true", help="Apply deletions detected in the master tree")
     sync.add_argument("--rehash", action="store_true", help="Hash every file rather than trusting the local stat cache")

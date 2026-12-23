@@ -130,7 +130,8 @@ def test_incremental_video_sync(deployed, library, movie, local_encoder, monkeyp
     calls = connect_to_test_server(monkeypatch, app)
     args = ["sync", str(root)]
     assert main([*args, "--dry-run"]) == 0
-    assert "2 videos" in capsys.readouterr().out
+    out = capsys.readouterr().out
+    assert "2 videos" in out and "1 public" in out and "1 private" in out
     assert not local_encoder and calls == ["sync/negotiate"]
     assert main(args) == 0
     assert sorted(local_encoder) == ["playback", "poster"]

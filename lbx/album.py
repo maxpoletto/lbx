@@ -24,9 +24,9 @@ from .library import (
     included_by_filters,
     inventory,
     validate_manifest,
-    video_settings,
 )
 from .util import LBXError, clean_path, read_json, write_json
+from .video_settings import VIDEO_DEFAULTS, video_settings
 
 
 @dataclass
@@ -222,7 +222,7 @@ def edit_featured_tags(data, known):
         return
 
 
-def edit_number(data, key, label, default):
+def edit_number(data, key, label, default, *, video=False):
     while True:
         answer = ask(label, str(data.get(key, default)))
         if not answer:
@@ -232,11 +232,15 @@ def edit_number(data, key, label, default):
             return
         try:
             value = int(answer)
-            validate_manifest({**data, key: value}, root=True, album=False)
+            updated = {**data, key: value}
+            if video:
+                video_settings({"video": updated})
+            else:
+                validate_manifest(updated, root=True, album=False)
         except LBXError as exc:
             print(exc)
         except ValueError:
-            print("Enter a whole number of pixels.")
+            print("Enter a whole number.")
         else:
             data[key] = value
             return
@@ -326,6 +330,39 @@ def edit_cache_formats(data):
         print("Choose jpeg, webp or both. Type - to reset to jpeg.")
 
 
+def edit_video(data):
+    print("\nVideo uses FFmpeg on the master. Display uploads an MP4 and poster. Original also stores a backup.")
+    settings = data.get("video", {}).copy()
+    current = settings.get("upload_mode", "display" if "video" in data else "disabled")
+    choices = ["disabled", "display", "original"]
+    while True:
+        mode = ask("Video uploads (disabled/display/original)", current, choices)
+        if mode == "-":
+            data.pop("video", None)
+            return
+        if not mode:
+            if current == "disabled":
+                return
+            break
+        if mode in choices:
+            settings["upload_mode"] = mode
+            break
+        print("Choose disabled, display or original.")
+    data["video"] = settings
+    if mode == "disabled":
+        return
+    print("Clips follow album permissions. Review public albums before the first video sync.")
+    for key, label in (("max_resolution", "Maximum resolution (e.g. 1080 for 1080p)"), ("max_fps", "Maximum fps")):
+        edit_number(settings, key, label, VIDEO_DEFAULTS[key], video=True)
+    edit_field(settings, "encoder", "Encoder", VIDEO_DEFAULTS["encoder"], ["libx264", "h264_videotoolbox"])
+    if settings.get("encoder") == "h264_videotoolbox":
+        print("VideoToolbox targets 5 Mbps on macOS.")
+    else:
+        edit_number(
+            settings, "quality", "CRF (lower values give higher quality)", VIDEO_DEFAULTS["quality"], video=True
+        )
+
+
 def edit_library_defaults(data):
     print("\nImage delivery and album layout")
     print("Original uploads keep full files. Display uploads send resized JPEGs and cannot back up your originals.")
@@ -340,6 +377,8 @@ def edit_library_defaults(data):
     else:
         edit_number(data, "max_size", f"Longest edge including downloads (0–{MAX_SIZE_LIMIT} px, 0 removes the cap)", 0)
     edit_cache_formats(data)
+    edit_video(data)
+    print("\nAlbum layout")
     edit_number(data, "thumbnail_size", "Maximum thumbnail width in pixels (64–1600)", GRID_DEFAULTS["thumbnail_size"])
     edit_field(
         data,
@@ -409,7 +448,7 @@ def edit_album(directory, *, library_name=None):
     if is_root:
         print(f"Library  {album.root}")
     else:
-        print(f"Album  {album.directory.relative_to(album.root)} ({len(album.photos)} included photos)")
+        print(f"Album  {album.directory.relative_to(album.root)} ({len(album.photos)} included items)")
     print("Enter keeps a setting. Type - to reset it. Ctrl-C cancels without saving.")
     print("Tab completes tags and choices. Type ? to list them.")
     try:

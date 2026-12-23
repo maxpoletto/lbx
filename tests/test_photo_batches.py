@@ -1,11 +1,11 @@
-from conftest import run_browser_test
-
 """Check incremental viewing against the same server routes as ordinary pages."""
 
 import json
 import os
 
 import pytest
+
+from conftest import run_browser_test
 
 
 @pytest.fixture
