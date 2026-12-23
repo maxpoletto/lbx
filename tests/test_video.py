@@ -290,3 +290,36 @@ def test_reject_invalid_video_settings(settings):
 
     with pytest.raises(LBXError, match="video"):
         validate_site({"name": "gallery", "video": settings})
+
+
+def test_video_scan_caches_probes_and_keeps_photo_estimates_separate(library, monkeypatch):
+    from lbx.util import LBXError, read_json
+
+    root, _, credentials = library
+    master = root / "manifest.json"
+    write_json(master, dict(read_json(master), video={}))
+    clip = root / "trips/norway/view.MOV"
+    clip.write_bytes(b"clip")
+    manifest = clip.parent / "manifest.json"
+    write_json(manifest, {"highlight_photo": clip.name, "media": {clip.name: {"caption": "Water", "poster_time": 1}}})
+    probes = []
+
+    def probe(path, stat):
+        probes.append(path)
+        return video.parse_probe(json.dumps(metadata()), path, stat)
+
+    monkeypatch.setattr(video, "probe", probe)
+    tree = inventory(root, credentials)
+    assert len(list(tree.photos())) == 2 and len(tree.videos) == 1
+    snapshot, files, warnings = scan(root, credentials)
+    assert not warnings and len(files) == 3 and probes == [clip]
+    item = next(item for item in snapshot["media"] if "video" in item)
+    assert item["caption"] == "Water" and item["tags"] == ["travel"]
+    assert item["video"]["seconds"] == 12.5 and item["video"]["poster_time"] == 1
+    assert scan(root, credentials)[0] == snapshot and probes == [clip]
+    write_json(manifest, {"media": {clip.name: {"poster_time": 14}}})
+    with pytest.raises(LBXError, match="poster_time"):
+        scan(root, credentials)
+    (root / "loose.mp4").touch()
+    with pytest.raises(LBXError, match="leaf album"):
+        inventory(root, credentials)

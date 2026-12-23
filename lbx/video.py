@@ -125,6 +125,37 @@ def probe(path, stat):
     return parse_probe(output, path, stat)
 
 
+def scan_clip(path, stat, fields, entry):
+    """Cache only source properties. Different entries may choose different posters."""
+    cached = entry.get("video")
+    if not (
+        isinstance(cached, dict)
+        and set(cached) == {"seconds", "width", "height", "codec", "audio", "fps", "taken"}
+        and type(cached["seconds"]) is float
+        and 0 < cached["seconds"] < math.inf
+        and all(type(cached[k]) is int and cached[k] > 0 for k in ("width", "height"))
+        and all(isinstance(cached[k], str) for k in ("codec", "audio"))
+        and (cached["fps"] is None or type(cached["fps"]) is float and math.isfinite(cached["fps"]))
+        and (cached["taken"] is None or isinstance(cached["taken"], str))
+    ):
+        clip = probe(path, stat)
+        entry["video"] = {
+            "seconds": clip.seconds,
+            "width": clip.width,
+            "height": clip.height,
+            "audio": clip.audio,
+            "codec": clip.codec,
+            "fps": clip.fps,
+            "taken": clip.taken,
+        }
+    details = entry["video"]
+    seconds = details["seconds"]
+    frame = fields.get("poster_time", seconds / 10)
+    if frame >= seconds:
+        raise ClipError(f"poster_time must be earlier than the end of the clip ({seconds:g} seconds)")
+    return dict(details, poster_time=float(frame))
+
+
 def counts(values, limit=None):
     groups = Counter(values)
     parts = [f"{name} ({count:,})" for name, count in groups.most_common(limit)]

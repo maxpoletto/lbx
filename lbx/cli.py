@@ -13,7 +13,15 @@ from .conversion import DEFAULT_JOBS, convert_batch
 from .credentials import owner_command
 from .db import Repository
 from .images import DEFAULT_MAX_SIZE, MAX_UPLOAD_BYTES, cache_formats
-from .library import DEFAULT_ENABLED, LibraryValidationError, inventory, scan, scan_inventory, validate_manifest
+from .library import (
+    DEFAULT_ENABLED,
+    EXTENSIONS,
+    LibraryValidationError,
+    inventory,
+    scan,
+    scan_inventory,
+    validate_manifest,
+)
 from .progress import ProgressDisplay, ProgressEvent, byte_size
 from .storage import storage_from_environment
 from .tree import album_counts, print_inventory, print_published, published_report, visibility
@@ -237,6 +245,8 @@ def _sync_library(args, progress):
     client = client_for(args, credentials)
     progress.message("Checking server inventory...")
     plan = client.request("POST", "sync/negotiate", snapshot)
+    if "video" in snapshot["site"] and "video_uploads" not in plan:
+        raise LBXError("The server does not support video uploads. Upgrade it before syncing.")
     display = snapshot["site"].get("upload_mode") == "display"
     bound = snapshot["site"]["max_size"] if display else None
     if display and plan.get("upload_mode") != "display":
@@ -298,6 +308,8 @@ def doctor_library(args):
 
             errors, images = [], []
             for photo in files.values():
+                if photo.suffix.lower() not in EXTENSIONS:
+                    continue
                 try:
                     images.append((photo, photo.stat().st_size))
                 except OSError as exc:
@@ -334,8 +346,9 @@ def doctor_library(args):
         for warning in warnings:
             print(f"Warning: {warning}")
         print_inventory(tree, credentials, summary=True)
+        unit = "media files" if tree.videos else "photographs"
         print(
-            f"Library valid: {len(snapshot['nodes'])} directories, {len(snapshot['media'])} photographs, {len(files)} unique sources."
+            f"Library valid: {len(snapshot['nodes'])} directories, {len(snapshot['media'])} {unit}, {len(files)} unique sources."
         )
 
 

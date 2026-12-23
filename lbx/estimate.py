@@ -108,7 +108,7 @@ def estimate_library(root, credentials, sample_size, progress):
         raise LBXError("--sample must be zero or a positive number")
     tree = inventory(root, credentials, progress=progress)
     sources = unique_sources(tree, progress)
-    photos = sum(len(items) for _, items, _ in tree.albums)
+    photos = sum(1 for _ in tree.photos())
     originals = sum(stat.st_size for _, stat in sources)
     display_size = tree.site["max_size"] if tree.site.get("upload_mode") == "display" else None
     formats = cache_formats(tree.site)
@@ -118,6 +118,8 @@ def estimate_library(root, credentials, sample_size, progress):
     progress.clear()
     for warning in tree.warnings:
         print(f"Warning: {warning}", file=sys.stderr)
+    if tree.videos:
+        print("Photos only. Use estimate --video for separate video storage estimates.")
     print(f"Fresh server · {photos:,} photographs · {len(sources):,} unique originals")
     label = "Local originals" if display_size else "Originals to store"
     print(f"{label}: {byte_size(originals)} ({originals:,} bytes)")

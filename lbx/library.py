@@ -2,6 +2,7 @@
 
 import fnmatch
 import hashlib
+import math
 import os
 import re
 from dataclasses import dataclass
@@ -44,6 +45,7 @@ ROOT_FIELDS = {
     "upload_mode",
     "featured_tags",
     "cache_formats",
+    "video",
 }
 PHOTO_FIELDS = ("highlight_photo", "title_photo")
 ALBUM_FIELDS = {"aliases", "media", *PHOTO_FIELDS}
@@ -210,7 +212,15 @@ def validate_manifest(manifest, *, root, album):
     for filename, fields in media.items():
         if "/" in clean_path(filename) or not isinstance(fields, dict):
             raise LBXError("Media metadata must be keyed by a filename")
-        if set(fields) - {"title", "caption", "tags"}:
+        if "poster_time" in fields:
+            seconds = fields["poster_time"]
+            if (
+                Path(filename).suffix.lower() not in VIDEO_EXTENSIONS
+                or type(seconds) not in (int, float)
+                or not 0 <= seconds < math.inf
+            ):
+                raise LBXError(f"{filename}.poster_time must be a nonnegative number of seconds for a video")
+        if set(fields) - {"title", "caption", "tags", "poster_time"}:
             raise LBXError(f"Unknown media fields for {filename}")
         for key in ("title", "caption"):
             if key in fields:
@@ -230,9 +240,14 @@ class Inventory:
     manifests: dict[str, dict]
     videos: list[tuple[Path, os.stat_result]]
 
+    def media(self):
+        for _, files, _ in self.albums:
+            yield from files
+
     def photos(self):
-        for _, photos, _ in self.albums:
-            yield from photos
+        for path, stat in self.media():
+            if path.suffix.lower() in EXTENSIONS:
+                yield path, stat
 
     @property
     def cache_path(self):
@@ -249,7 +264,7 @@ class Inventory:
         if not isinstance(cache, dict):
             return {}
         valid = {}
-        for photo, stat in self.photos():
+        for photo, stat in self.media():
             entry = cache.get(photo.relative_to(self.root).as_posix())
             if not isinstance(entry, dict) or entry.get("stamp") != stamp(stat):
                 continue
@@ -280,7 +295,7 @@ def effective_access(manifest, parent, site, *, album):
 
 
 def inventory(root, credentials, *, progress=None, include_videos=False):
-    """Collect photo stats. Keep optional video candidates separate from the sync inventory."""
+    """Collect enabled media. Planning can also inspect videos before opting in."""
     root = Path(root).resolve()
     if not valid_identity(credentials):
         raise LBXError("Invalid private library profile")
@@ -402,9 +417,14 @@ def inventory(root, credentials, *, progress=None, include_videos=False):
                 )
             else:
                 aliases[alias] = relative
+        publish_videos = video_settings(site_manifest) is not None
         included, selected = set(), []
         for path in files:
-            if path not in photos and not (include_videos and album and path.suffix.lower() in VIDEO_EXTENSIONS):
+            movie = path.suffix.lower() in VIDEO_EXTENSIONS
+            if movie and publish_videos and not album:
+                errors.append(f"{path}: videos belong only in leaf album directories below the root")
+                continue
+            if path not in photos and not ((publish_videos or include_videos) and movie and album):
                 warnings.append(f"Ignored unsupported file: {path}")
                 continue
             try:
@@ -419,10 +439,10 @@ def inventory(root, credentials, *, progress=None, include_videos=False):
             except OSError as exc:
                 errors.append(f"{path}: cannot stat media: {exc}")
                 continue
-            if path in photos:
+            if path in photos or publish_videos:
                 included.add(path.name)
                 selected.append((path, stat))
-            else:
+            if movie:
                 videos.append((path, stat))
             found_files += 1
             found_bytes += stat.st_size
@@ -464,6 +484,8 @@ def inventory(root, credentials, *, progress=None, include_videos=False):
         key: site_manifest.get(key, default)
         for key, default in (("name", "LBX"), ("author", ""), ("url", ""), ("max_size", 0))
     }
+    if settings := video_settings(site_manifest):
+        site["video"] = settings
     if site_manifest.get("upload_mode") == "display":
         site["upload_mode"] = "display"
     for key in ("featured_tags", "cache_formats"):
@@ -501,12 +523,17 @@ def scan_inventory(tree, credentials, *, rehash=False, cache=True, progress=None
     # Hashing can be expensive for a large archive. Complete the full metadata
     # and hierarchy preflight first, then inspect source bytes only if it passed.
     cached_paths = {} if rehash else tree.cached_photos()
+    video_paths = {path for path, _ in tree.videos}
     missing_captions = []
     hash_total = hash_bytes = 0
     for _, photos, fields_by_name in albums:
         for photo, stat in photos:
             if previous := cached_paths.get(photo):
-                if "embedded_caption" not in previous and "caption" not in fields_by_name.get(photo.name, {}):
+                if (
+                    photo not in video_paths
+                    and "embedded_caption" not in previous
+                    and "caption" not in fields_by_name.get(photo.name, {})
+                ):
                     missing_captions.append(photo)
             else:
                 hash_total += 1
@@ -546,9 +573,15 @@ def scan_inventory(tree, credentials, *, rehash=False, cache=True, progress=None
                     report(
                         ProgressEvent("Hashing", hashed_files, hash_total, hashed_bytes, hash_bytes, detail=photo.name)
                     )
-                    entry = hash_source(photo, expected_stamp, read_caption="caption" not in fields)
+                    entry = hash_source(
+                        photo, expected_stamp, read_caption=photo not in video_paths and "caption" not in fields
+                    )
                     hashed_files += 1
                     hashed_bytes += stat.st_size
+                if photo in video_paths:
+                    from .video import scan_clip
+
+                    details = scan_clip(photo, stat, fields, entry)
             except (OSError, LBXError) as exc:
                 errors.append(f"{photo}: cannot read media: {exc}")
                 continue
@@ -565,6 +598,8 @@ def scan_inventory(tree, credentials, *, rehash=False, cache=True, progress=None
                     "tags": sorted(set(node["tags"]) | set(fields.get("tags", []))),
                 }
             )
+            if photo in video_paths:
+                media[-1]["video"] = details
             files[source_hash] = photo
     if errors:
         raise LibraryValidationError(errors, warnings)

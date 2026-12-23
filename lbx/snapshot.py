@@ -1,9 +1,11 @@
 """Check a client's projected library before planning or publishing it."""
 
 import math
+from pathlib import Path
 
-from .library import PHOTO_FIELDS, SORTS, localized, string_list, validate_grid, validate_site
+from .library import PHOTO_FIELDS, SORTS, VIDEO_EXTENSIONS, localized, string_list, validate_grid, validate_site
 from .util import LBXError, clean_path, is_digest, valid_identity
+from .video_settings import video_settings
 
 
 def finite_number(value):
@@ -78,7 +80,19 @@ def validate_nodes(nodes, labels):
     return paths
 
 
-def validate_media(media, paths):
+def validate_clip(details, filename, settings):
+    if not settings or Path(filename).suffix.lower() not in VIDEO_EXTENSIONS:
+        raise LBXError("Video requires an enabled video configuration and a supported filename")
+    if not isinstance(details, dict):
+        raise LBXError("Invalid video metadata")
+    seconds, poster_time = details["seconds"], details["poster_time"]
+    if not finite_number(seconds) or not finite_number(poster_time) or not 0 <= poster_time < seconds:
+        raise LBXError("Invalid video duration or poster_time")
+    if details.get("taken") is not None and not isinstance(details["taken"], str):
+        raise LBXError("Invalid video date")
+
+
+def validate_media(media, paths, settings):
     seen = set()
     for item in media:
         album, filename = item["album"], item["filename"]
@@ -86,6 +100,8 @@ def validate_media(media, paths):
             raise LBXError("Invalid media path")
         if not is_digest(item["source_hash"]):
             raise LBXError("Invalid source hash")
+        if "video" in item:
+            validate_clip(item["video"], filename, settings)
         if not finite_number(item["mtime"]):
             raise LBXError("Invalid modification time")
         if (album, filename) in seen:
@@ -113,6 +129,6 @@ def validate_snapshot(snapshot):
         validate_site(snapshot["site"])
         labels = validate_keys(snapshot["access"])
         paths = validate_nodes(snapshot["nodes"], labels)
-        validate_media(snapshot["media"], paths)
+        validate_media(snapshot["media"], paths, video_settings(snapshot["site"]))
     except (KeyError, TypeError, AttributeError) as exc:
         raise LBXError("Malformed snapshot") from exc

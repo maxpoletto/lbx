@@ -20,9 +20,11 @@ from .library import (
     EXTENSIONS,
     GRID_DEFAULTS,
     SORTS,
+    VIDEO_EXTENSIONS,
     included_by_filters,
     inventory,
     validate_manifest,
+    video_settings,
 )
 from .util import LBXError, clean_path, read_json, write_json
 
@@ -77,6 +79,7 @@ def load_album(directory):
 
     clean_path(directory.relative_to(folder).as_posix())
     photos = []
+    extensions = EXTENSIONS | VIDEO_EXTENSIONS if video_settings(data) else EXTENSIONS
     for entry in directory.iterdir():
         if entry.name.startswith("."):
             continue
@@ -84,7 +87,7 @@ def load_album(directory):
             raise LBXError(f"{entry}: symlinks are not supported")
         if entry.is_dir():
             raise LBXError(f"{directory}: choose a leaf album without subdirectories")
-        if entry.is_file() and entry.suffix.lower() in EXTENSIONS and included_by_filters(entry.name, filters):
+        if entry.is_file() and entry.suffix.lower() in extensions and included_by_filters(entry.name, filters):
             photos.append(clean_path(entry.name))
     return Album(
         folder,
