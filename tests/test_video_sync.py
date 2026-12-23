@@ -172,3 +172,94 @@ def test_interrupted_video_sync_reuses_mp4_and_resumes_at_offset(deployed, libra
     assert local_encoder.count("playback") == 1
     assert not list((root / ".lbx").rglob("*.mp4"))
     assert not list((repo.data_dir / "uploads").glob("*.part"))
+
+
+@pytest.fixture
+def published_movie(deployed, library, movie, local_encoder, monkeypatch):
+    from conftest import connect_to_test_server
+    from lbx.cli import main
+
+    app, repo, _ = deployed
+    root, _, _ = library
+    other = root / "private/family/also.mov"
+    other.write_bytes(movie.read_bytes())
+    configure(root, upload_mode="original")
+    connect_to_test_server(monkeypatch, app)
+    assert main(["sync", str(root)]) == 0
+    return app, repo
+
+
+def test_playback_seek_and_private_access(published_movie, library):
+    app, repo = published_movie
+    root, _, owner = library
+    client = app.test_client()
+    url = "/_/video/trips/norway/sea.mov"
+    private = "/_/video/private/family/also.mov"
+    assert client.get(private).status_code == 404
+    assert client.head(private, headers={"Range": "bytes=0-1"}).status_code == 404
+    assert client.get("/_/video/trips/norway/fjord.jpg").status_code == 404
+    assert client.get("/_/video/" + SHA).status_code == 404
+    head = client.head(url)
+    assert not head.data and head.content_length == len(MP4)
+    assert head.mimetype == "video/mp4" and head.headers["Accept-Ranges"] == "bytes"
+    assert "no-store" in head.headers["Cache-Control"]
+    assert client.get(url).data == MP4
+    download = client.get(url + "?download=1")
+    assert (
+        "attachment" in download.headers["Content-Disposition"] and "sea.mp4" in download.headers["Content-Disposition"]
+    )
+    assert download.data == MP4
+    for spec, start, end in [
+        ("0-1", 0, 2),
+        ("5-", 5, len(MP4)),
+        ("-4", len(MP4) - 4, len(MP4)),
+        ("-1000", 0, len(MP4)),
+    ]:
+        response = client.get(url, headers={"Range": "bytes=" + spec})
+        assert response.status_code == 206
+        assert response.headers["Content-Range"] == f"bytes {start}-{end - 1}/{len(MP4)}"
+        assert response.content_length == end - start and response.data == MP4[start:end]
+    for spec in ["99999-", "0-1,3-4", "bad", "-0"]:
+        response = client.get(url, headers={"Range": "bytes=" + spec})
+        assert response.status_code == 416 and response.headers["Content-Range"] == f"bytes */{len(MP4)}"
+    assert client.get(url, headers={"Range": "bytes=1-3", "If-Range": '"wrong"'}).data == MP4
+    assert client.get(url, headers={"Range": "bytes=1-3", "If-Range": head.headers["ETag"]}).data == MP4[1:4]
+    for key in owner["access"].values():
+        client.get(private + "?key=" + key["token"])
+    assert client.get(private).data == MP4
+    snap, _, _ = scan(root, owner)
+    snap["access"][0]["expires_at"] = 0
+    repo.commit(snap, 2)
+    assert client.get(private, headers={"Range": "bytes=0-1"}).status_code == 404
+
+
+def test_range_reaches_s3_without_full_read(published_movie):
+    pytest.importorskip("boto3")
+    from lbx.storage import S3Storage
+
+    app, repo = published_movie
+    storage = S3Storage.__new__(S3Storage)
+    storage.bucket, storage.prefix = "bucket", "archive"
+    calls = []
+
+    class Body(io.BytesIO):
+        def read(self, size=-1):
+            assert 0 < size <= 256 * 1024
+            return super().read(size)
+
+    class Client:
+        def get_object(self, **kwargs):
+            calls.append(kwargs)
+            return {"Body": body, "ContentRange": f"bytes 3-9/{len(MP4)}"}
+
+    body = Body(MP4[3:10])
+    storage.client = Client()
+    repo.storage = storage
+    client = app.test_client()
+    url = "/_/video/trips/norway/sea.mov"
+    assert client.head(url).status_code == 200
+    assert client.get("/_/video/private/family/also.mov").status_code == 404
+    assert not calls
+    result = client.get(url, headers={"Range": "bytes=3-9"})
+    assert result.data == MP4[3:10] and body.closed
+    assert calls == [{"Bucket": "bucket", "Key": f"archive/sources/{SHA[:2]}/{SHA}", "Range": "bytes=3-9"}]

@@ -30,6 +30,7 @@ from .images import (
     variant,
 )
 from .library import GRID_DEFAULTS, LANGUAGE, SORTS
+from .playback import playback_response
 from .storage import storage_from_environment
 from .tree import published_report
 from .urls import content_url
@@ -267,6 +268,21 @@ def create_app(data_dir=None, api_key=None, storage=None):
             abort(400)
         session.clear()
         return redirect("/", code=303)
+
+    @app.get("/_/video/<path:entry>")
+    def play_video(entry):
+        album, _, filename = entry.rpartition("/")
+        with repository.connect() as db:
+            source = db.execute(
+                f"""SELECT s.hash,s.public_id,s.byte_size,m.filename FROM media m
+                    JOIN nodes n ON n.path=m.album JOIN videos v ON v.media_id=m.id
+                    JOIN sources s ON s.hash=v.playback_hash
+                    WHERE m.album=? AND m.filename=? AND {allowed_sql()}""",
+                (album, filename, canonical(g.labels)),
+            ).fetchone()
+        if not source:
+            abort(404)
+        return playback_response(repository.storage, source)
 
     @app.get("/_/raw/<path:entry>")
     @app.get("/_/m/<token>")

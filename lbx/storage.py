@@ -39,6 +39,11 @@ class FilesystemStorage(Storage):
     def open(self, key):
         return self._path(key).open("rb")
 
+    def open_range(self, key, start, stop):
+        stream = self.open(key)
+        stream.seek(start)
+        return stream
+
     def put(self, key, stream):
         with atomic_writer(self._path(key)) as out:
             shutil.copyfileobj(stream, out, length=1024 * 1024)
@@ -100,15 +105,25 @@ class S3Storage(Storage):
                 return False
             raise
 
-    def open(self, key):
+    def _object(self, key, **options):
         from botocore.exceptions import ClientError
 
         try:
-            response = self.client.get_object(Bucket=self.bucket, Key=self._key(key))
+            return self.client.get_object(Bucket=self.bucket, Key=self._key(key), **options)
         except ClientError as exc:
             if exc.response["Error"]["Code"] in self.MISSING_CODES:
                 raise FileNotFoundError(key) from exc
             raise
+
+    def open_range(self, key, start, stop):
+        response = self._object(key, Range=f"bytes={start}-{stop - 1}")
+        if not response.get("ContentRange", "").startswith(f"bytes {start}-{stop - 1}/"):
+            response["Body"].close()
+            raise LBXError("Storage returned an unexpected video range")
+        return response["Body"]
+
+    def open(self, key):
+        response = self._object(key)
         with response["Body"] as body:
             return io.BytesIO(body.read())
 
