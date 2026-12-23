@@ -107,7 +107,10 @@ def report_changes(tree, changes, keys):
     for affected, description in ((hidden, "Warning: disabling"), (visible, "Enabling")):
         if affected:
             count = sum(len(files) for album, files, _ in tree.albums if album["path"] in affected)
-            print(f"{description} {album_counts(len(affected), count)} after sync", file=sys.stderr)
+            print(
+                f"{description} {album_counts(len(affected), count, mixed=bool(tree.videos))} after sync",
+                file=sys.stderr,
+            )
             for path, permission in affected.items():
                 if path not in changes:
                     print(f"    {path}  {permission}", file=sys.stderr)

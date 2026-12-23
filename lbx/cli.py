@@ -27,6 +27,7 @@ from .storage import storage_from_environment
 from .tree import album_counts, print_inventory, print_published, published_report, visibility
 from .urls import LOOPBACK_HOSTS, parse_server_url, server_origin
 from .util import LBXError, canonical, new_identity, read_json
+from .video_sync import sync_videos, video_jobs
 
 DEFAULT_PORT = 8001
 
@@ -216,7 +217,8 @@ def report_album_changes(plan, snapshot, progress, *, detailed):
         changed = set(paths)
         photos = sum(item["album"] in changed for item in snapshot["media"])
         prefix = "Warning: this" if action == "hide" else "This"
-        message = f"{prefix} sync would {action} {album_counts(len(paths), photos)}."
+        counts = album_counts(len(paths), photos, mixed="video" in snapshot["site"])
+        message = f"{prefix} sync would {action} {counts}."
         if detailed:
             print(message, file=sys.stderr)
             states = {node["path"]: visibility(node) for node in snapshot["nodes"]}
@@ -263,24 +265,33 @@ def _sync_library(args, progress):
         print(f"Server  {client.server} · revision {plan['revision']}", flush=True)
     report_album_changes(plan, snapshot, progress, detailed=detailed)
     removals = plan["remove"] or plan["remove_nodes"]
+    jobs = video_jobs(snapshot, plan.get("video_uploads", ()))
     uploads = [(h, files[h]) for h in plan["missing"]]
     total_bytes = upload_size(uploads, bound, args.dry_run, progress, args.jobs)
     if detailed or removals:
         progress.clear()
-        print(f"{plan['albums']} albums · {plan['photos']} photographs · {len(plan['missing'])} source uploads")
+        counts = f"{plan['albums']} albums · {plan['photos']} photograph" + ("" if plan["photos"] == 1 else "s")
+        if "videos" in plan:
+            counts += f" · {plan['videos']} video" + ("" if plan["videos"] == 1 else "s")
+        print(f"{counts} · {len(uploads) + len(plan.get('video_uploads', []))} source uploads")
+        if jobs:
+            mode = snapshot["site"]["video"]["upload_mode"]
+            print(f"Video uploads: {len(jobs)} distinct clips ({mode}). Use estimate --video for storage estimates.")
+        unit = "media files" if "videos" in plan or plan.get("removed_videos") else "photographs"
         print(
-            f"+{plan['add']} new · {plan['update']} changed files · -{plan['remove']} photographs / -{plan['remove_nodes']} directories"
+            f"+{plan['add']} new · {plan['update']} changed files · -{plan['remove']} {unit} / -{plan['remove_nodes']} directories"
         )
         if display:
-            print(f"Display uploads: JPEG, longest edge up to {bound} px. Full originals stay local.")
+            label = "Photo" if "videos" in plan else "Full"
+            print(f"Display uploads: JPEG, longest edge up to {bound} px. {label} originals stay local.")
             if uploads:
                 print(f"Conversion workers: {min(args.jobs, len(uploads))}")
         if total_bytes is not None:
-            kind = "Display JPEGs" if display else "Originals"
+            kind = "Display JPEGs" if display else ("Photo originals" if jobs else "Originals")
             print(f"{kind} to upload: {byte_size(total_bytes)} ({total_bytes:,} bytes)")
-        if total_bytes is not None and "retained_source_bytes" in plan:
+        if not jobs and total_bytes is not None and "retained_source_bytes" in plan:
             projected = plan["retained_source_bytes"] + total_bytes
-            kind = "sources" if display or plan.get("mode_changed") else "originals"
+            kind = "sources" if display or plan.get("mode_changed") or "videos" in plan else "originals"
             print(f"Server {kind} after sync: {byte_size(projected)} ({projected:,} bytes)")
     if args.dry_run:
         return "Dry run: the server was not changed."
@@ -291,6 +302,8 @@ def _sync_library(args, progress):
     if uploads:
         preview_site = snapshot["site"] if plan.get("prewarm") else None
         send_uploads(client, uploads, bound, total_bytes, progress, args, preview_site=preview_site)
+    if jobs:
+        sync_videos(client, args.root, snapshot["site"]["video"], files, jobs, progress, args.verbose)
     progress.message("Publishing metadata...")
     result = client.request(
         "POST", "sync/commit", {"snapshot": snapshot, "revision": plan["revision"], "prune": args.prune}
@@ -360,7 +373,9 @@ def serve(args):
     class QuietSyncHandler(WSGIRequestHandler):
         def log_request(self, code="-", size="-"):
             # A first sync can issue tens of thousands of successful PUTs.
-            if str(code).startswith("2") and self.path.startswith(("/_/api/v1/sync/", "/_/api/v1/sources/")):
+            if str(code).startswith("2") and self.path.startswith(
+                ("/_/api/v1/sync/", "/_/api/v1/sources/", "/_/api/v1/videos/")
+            ):
                 return
             super().log_request(code, size)
 

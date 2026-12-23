@@ -178,6 +178,7 @@ def create_app(data_dir=None, api_key=None, storage=None):
         with repository.connect() as db:
             albums = db.execute("SELECT count(*) FROM nodes WHERE kind='album'").fetchone()[0]
             photos = db.execute("SELECT count(*) FROM media").fetchone()[0]
+            videos = db.execute("SELECT count(*) FROM videos").fetchone()[0]
             sources = db.execute("SELECT count(*),coalesce(sum(byte_size),0) FROM sources").fetchone()
         return jsonify(
             site_id=json.loads(state["identity"])["site_id"] if state["identity"] else None,
@@ -187,7 +188,8 @@ def create_app(data_dir=None, api_key=None, storage=None):
             upload_mode=site.get("upload_mode", "original"),
             cache_formats=cache_formats(site),
             max_size=site.get("max_size", 0),
-            photos=photos,
+            photos=photos - videos,
+            videos=videos,
             sources=sources[0],
             source_bytes=sources[1],
         )

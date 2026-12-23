@@ -33,13 +33,15 @@ def permissions(node, keys):
     return status + " · " + " AND ".join(groups)
 
 
-def album_counts(albums, photos):
+def album_counts(albums, photos, *, mixed=False):
     album_unit = "album" if albums == 1 else "albums"
     photo_unit = "photo" if photos == 1 else "photos"
+    if mixed:
+        photo_unit = "item" if photos == 1 else "items"
     return f"{albums:,} {album_unit} ({photos:,} {photo_unit})"
 
 
-def print_summary(nodes, photos):
+def print_summary(nodes, photos, *, mixed=False):
     """Count each album and its included files once, using inherited settings."""
     groups = defaultdict(Counter)
     totals = Counter()
@@ -55,7 +57,7 @@ def print_summary(nodes, photos):
 
     columns = ("Public", "Private", "Disabled")
     width = max(wcswidth(name) for name in ["Collection", *groups])
-    print("Visibility by collection (albums / photos)")
+    print("Visibility by collection (albums / items)" if mixed else "Visibility by collection (albums / photos)")
     print("Collection".ljust(width), *(status.rjust(14) for status in columns), sep="  ")
     for name, counts in [*sorted(groups.items()), ("Total", totals)]:
         cells = [f"{counts[status, 'albums']:,} / {counts[status, 'photos']:,}" for status in columns]
@@ -84,9 +86,9 @@ def directory_rows(by_path):
     yield from rows("")
 
 
-def print_tree(nodes, counts, keys, *, summary):
+def print_tree(nodes, counts, keys, *, summary, mixed=False):
     if summary:
-        print_summary(nodes, counts)
+        print_summary(nodes, counts, mixed=mixed)
         return
 
     by_path = {node["path"]: node for node in nodes}
@@ -94,7 +96,7 @@ def print_tree(nodes, counts, keys, *, summary):
     for path in sorted(by_path, reverse=True):
         if path:
             counts[by_path[path]["parent"]] += counts[path]
-    table = [("Directory", "Photos", "Access")]
+    table = [("Directory", "Items" if mixed else "Photos", "Access")]
     for path, directory in directory_rows(by_path):
         table.append((directory, f"{counts[path]:,}", permissions(by_path[path], keys)))
     width = max(wcswidth(row[0]) for row in table)
@@ -106,7 +108,7 @@ def print_tree(nodes, counts, keys, *, summary):
 
 def print_inventory(tree, credentials, *, summary):
     counts = Counter({album["path"]: len(files) for album, files, _ in tree.albums})
-    print_tree(tree.nodes, counts, credentials.get("access", {}), summary=summary)
+    print_tree(tree.nodes, counts, credentials.get("access", {}), summary=summary, mixed=bool(tree.videos))
 
 
 def published_report(data):
@@ -128,10 +130,13 @@ def published_report(data):
             "synced_at": state["synced_at"],
             "nodes": nodes,
             "counts": counts,
+            "mixed": "video" in json.loads(state["site"]),
             "keys": keys,
         }
 
 
 def print_published(report, *, summary):
     print(f"Server revision {report['revision']}")
-    print_tree(report["nodes"], Counter(report["counts"]), report["keys"], summary=summary)
+    print_tree(
+        report["nodes"], Counter(report["counts"]), report["keys"], summary=summary, mixed=report.get("mixed", False)
+    )

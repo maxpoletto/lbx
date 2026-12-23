@@ -231,6 +231,7 @@ class Repository:
             "add": len(local.keys() - remote.keys()),
             "update": sum(remote[k] != local[k] for k in local.keys() & remote.keys()),
             "remove": len(remote.keys() - local.keys()),
+            "removed_videos": sum(remote[k][1] is not None for k in remote.keys() - local.keys()),
             "remove_nodes": len(remote_nodes.keys() - local_nodes),
             "disabled_albums": sorted(switched[False]),
             "enabled_albums": sorted(switched[True]),

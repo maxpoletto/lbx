@@ -92,3 +92,83 @@ def test_snapshot_requires_distinct_complete_assets(deployed, library, movie):
     item["source_hash"] = SHA
     with pytest.raises(LBXError, match="video"):
         repo.commit(snap, 2)
+
+
+@pytest.fixture
+def local_encoder(movie, monkeypatch):
+    calls = []
+
+    def fake_convert(clip, settings, output, *, on_time):
+        on_time(clip.seconds / 2)
+        output.write_bytes(MP4)
+        calls.append("playback")
+
+    def fake_poster(clip, settings, output, seconds):
+        from PIL import Image
+
+        Image.new("RGB", (480, 320), (int(seconds), 0, 0)).save(output)
+        calls.append("poster")
+
+    monkeypatch.setattr("lbx.video.convert", fake_convert)
+    monkeypatch.setattr("lbx.video.poster", fake_poster)
+    return calls
+
+
+def test_incremental_video_sync(deployed, library, movie, local_encoder, monkeypatch, capsys):
+    from conftest import connect_to_test_server
+    from lbx.cli import main
+    from lbx.images import source_key
+
+    app, repo, _ = deployed
+    root, _, _ = library
+    other = root / "private/family/also.mov"
+    other.write_bytes(movie.read_bytes())
+    master = hashlib.sha256(movie.read_bytes()).hexdigest()
+    calls = connect_to_test_server(monkeypatch, app)
+    args = ["sync", str(root)]
+    assert main([*args, "--dry-run"]) == 0
+    assert "2 videos" in capsys.readouterr().out
+    assert not local_encoder and calls == ["sync/negotiate"]
+    assert main(args) == 0
+    assert sorted(local_encoder) == ["playback", "poster"]
+    assert repo.storage.exists(source_key(SHA)) and not repo.storage.exists(source_key(master))
+    calls.clear()
+    assert main(args) == 0 and calls == ["sync/negotiate"]
+    assert repo.state()["revision"] == 2
+    configure(root, upload_mode="original")
+    assert main(args) == 0
+    assert repo.storage.exists(source_key(master)) and len(local_encoder) == 2
+    write_json(movie.parent / "manifest.json", {"media": {movie.name: {"poster_time": 4}}})
+    assert main(args) == 0 and local_encoder[-1] == "poster" and len(local_encoder) == 3
+    configure(root, quality=25)
+    assert main(args) == 0 and len(local_encoder) == 4 and local_encoder[-1] == "playback"
+    configure(root, upload_mode="disabled")
+    assert main(args) == 1
+    assert main([*args, "--prune"]) == 0
+    with repo.connect() as db:
+        assert not db.execute("SELECT * FROM videos").fetchall()
+
+
+def test_interrupted_video_sync_reuses_mp4_and_resumes_at_offset(deployed, library, local_encoder, monkeypatch, capsys):
+    from conftest import connect_to_test_server
+    from lbx.cli import main
+
+    app, repo, _ = deployed
+    root, _, _ = library
+    args = ["sync", str(root)]
+    monkeypatch.setattr("lbx.video_upload.CHUNK_BYTES", 16)
+
+    def interrupt(payload):
+        if payload == MP4[:16]:
+            raise OSError("lost connection")
+
+    connect_to_test_server(monkeypatch, app, after_upload=interrupt)
+    assert main(args) == 1
+    assert "lost connection" in capsys.readouterr().err
+    assert repo.state()["revision"] == 1
+    calls = connect_to_test_server(monkeypatch, app)
+    assert main(args) == 0
+    assert any("offset=16" in call for call in calls) and not any("offset=0" in call for call in calls)
+    assert local_encoder.count("playback") == 1
+    assert not list((root / ".lbx").rglob("*.mp4"))
+    assert not list((repo.data_dir / "uploads").glob("*.part"))
