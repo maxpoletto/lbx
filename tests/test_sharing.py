@@ -55,7 +55,7 @@ def test_access_and_album_share_one_private_profile(library, monkeypatch, capsys
     assert f"lbx sync {root}" in capsys.readouterr().out
     album = root / "new"
     album.mkdir()
-    assert guided(monkeypatch, ["album", album], "", "", "", "", "", "private", "other", "", "y") == 0
+    assert guided(monkeypatch, ["album", album], "", "", "", "", "inherit", "", "private", "other", "", "y") == 0
     assert read_json(album / "manifest.json")["access"] == ["other"]
     assert f"lbx sync {root}" in capsys.readouterr().out
 
