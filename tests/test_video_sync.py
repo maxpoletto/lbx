@@ -133,6 +133,9 @@ def test_incremental_video_sync(deployed, library, movie, local_encoder, monkeyp
     out = capsys.readouterr().out
     assert "2 videos" in out and "1 public" in out and "1 private" in out
     assert not local_encoder and calls == ["sync/negotiate"]
+    assert main([*args, "--prune"]) == 0
+    assert not local_encoder and calls == ["sync/negotiate"] * 2
+    assert "Preview only" in capsys.readouterr().out
     assert main(args) == 0
     assert sorted(local_encoder) == ["playback", "poster"]
     assert repo.storage.exists(source_key(SHA)) and not repo.storage.exists(source_key(master))

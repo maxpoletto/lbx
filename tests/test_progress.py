@@ -367,7 +367,7 @@ def test_sync_redirected_output_and_verbose_details(library, deployed, monkeypat
     photo(new, "orange")
     assert main(["sync", str(root), "-v"]) == 0
     output = capsys.readouterr()
-    assert "source uploads" in output.out
+    assert "1 source upload" in output.out
     assert "notes.txt" in output.err and "more.txt" in output.err
     assert str(new) in output.err and "Publishing metadata" in output.err
     assert "\r" not in output.err
@@ -375,10 +375,10 @@ def test_sync_redirected_output_and_verbose_details(library, deployed, monkeypat
     new.unlink()
     assert main(["sync", str(root), "--dry-run"]) == 0
     output = capsys.readouterr()
-    assert "-1 photographs" in output.out and "notes.txt" in output.err
+    assert "-1 photograph /" in output.out and "notes.txt" in output.err
     assert main(["sync", str(root)]) == 1
     output = capsys.readouterr()
-    assert "-1 photographs" in output.out and "--prune" in output.err
+    assert "-1 photograph /" in output.out and "--prune" in output.err
 
 
 def test_display_upload_rate_and_eta_share_one_line():

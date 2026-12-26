@@ -21,6 +21,10 @@ class ProgressEvent:
     finished: bool = False
 
 
+def quantity(number, noun, plural=None):
+    return f"{number:,} {noun if number == 1 else plural or noun + 's'}"
+
+
 def byte_size(value):
     for unit in ("B", "KiB", "MiB", "GiB", "TiB"):
         if value < 1024 or unit == "TiB":

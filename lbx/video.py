@@ -16,7 +16,7 @@ from pathlib import Path
 from .estimate import sample_groups, source_groups
 from .images import MAX_UPLOAD_BYTES
 from .library import inventory, stamp
-from .progress import ProgressEvent, byte_size, duration
+from .progress import ProgressEvent, byte_size, duration, quantity
 from .util import LBXError, canonical
 from .video_settings import VIDEO_DEFAULTS, album_videos, playback_options
 
@@ -162,10 +162,6 @@ def counts(values, limit=None):
     if limit and len(groups) > limit:
         parts.append(f"{len(groups) - limit} more sizes")
     return ", ".join(parts)
-
-
-def quantity(number, noun):
-    return f"{number:,} {noun}" + ("" if number == 1 else "s")
 
 
 def video_inventory(root, credentials, progress, *, verbose=False):

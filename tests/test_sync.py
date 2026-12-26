@@ -356,7 +356,8 @@ def test_prune_previews_entire_sync_and_lists_removals_by_scope(library, deploye
     before = cache.read_bytes() if cache.exists() else None
     assert main(args) == 0
     output = capsys.readouterr().out
-    assert "Collection  private" in output and "Album  private/family" in output
+    assert "1 album ·" in output and "1 source upload" in output
+    assert "Collection  private" in output and "Album  private/family  (1 file)" in output
     assert "trips/norway/fjord.jpg" in output and "secret.jpg" not in output
     assert "Trash" in output and "--prune --apply" in output
     assert calls == ["sync/negotiate"] and repo.state()["revision"] == 1

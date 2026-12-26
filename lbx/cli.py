@@ -23,7 +23,7 @@ from .library import (
     scan_inventory,
     validate_manifest,
 )
-from .progress import ProgressDisplay, ProgressEvent, byte_size
+from .progress import ProgressDisplay, ProgressEvent, byte_size, quantity
 from .storage import storage_from_environment
 from .tree import album_counts, print_inventory, print_published, published_report, visibility
 from .urls import LOOPBACK_HOSTS, parse_server_url, server_origin
@@ -238,7 +238,7 @@ def report_trash(trash):
     for path in trash["collections"]:
         print(f"  Collection  {path}/")
     for path, count in sorted(trash["albums"].items()):
-        print(f"  Album  {path}  ({count:,} files)")
+        print(f"  Album  {path}  ({quantity(count, 'file')})")
     for path in trash["files"]:
         print(f"  File  {path}")
     print(f"Trash · ~{byte_size(trash['bytes'])} of uploads losing their last live reference.")
@@ -305,23 +305,21 @@ def _sync_library(args, progress):
     total_bytes = upload_size(uploads, bound, args.dry_run, progress, args.jobs)
     if detailed or removals:
         progress.clear()
-        counts = f"{plan['albums']} albums · {plan['photos']} photograph" + ("" if plan["photos"] == 1 else "s")
+        counts = [quantity(plan["albums"], "album"), quantity(plan["photos"], "photograph")]
         if "videos" in plan:
-            counts += f" · {plan['videos']} video" + ("" if plan["videos"] == 1 else "s")
-        print(f"{counts} · {len(uploads) + len(plan.get('video_uploads', []))} source uploads")
+            counts.append(quantity(plan["videos"], "video"))
+        counts.append(quantity(len(uploads) + len(plan.get("video_uploads", [])), "source upload"))
+        print(" · ".join(counts))
         if plan.get("videos"):
             report_video_access(snapshot, verbose=args.verbose)
         if jobs:
             backups = sum(kind == "original" for outputs in jobs.values() for kind, *_ in outputs)
-            noun = "clip" if len(jobs) == 1 else "clips"
-            print(
-                f"Video uploads: {len(jobs)} distinct {noun} · {backups} original backup"
-                + ("" if backups == 1 else "s")
-            )
+            print(f"Video uploads: {quantity(len(jobs), 'distinct clip')} · {quantity(backups, 'original backup')}")
             print("Use estimate --video for storage estimates.")
-        unit = "media files" if "videos" in plan or plan.get("removed_videos") else "photographs"
+        unit = "media file" if "videos" in plan or plan.get("removed_videos") else "photograph"
         print(
-            f"+{plan['add']} new · {plan['update']} changed files · -{plan['remove']} {unit} / -{plan['remove_nodes']} directories"
+            f"+{plan['add']:,} new · {quantity(plan['update'], 'changed file')} · "
+            f"-{quantity(plan['remove'], unit)} / -{quantity(plan['remove_nodes'], 'directory', 'directories')}"
         )
         if display:
             label = "Photo" if "videos" in plan else "Full"
@@ -338,8 +336,10 @@ def _sync_library(args, progress):
         if plan.get("trash") and detailed:
             report_trash(plan["trash"])
     if args.dry_run:
-        if args.prune or removals:
+        if removals:
             return "Preview only. Use sync --prune --apply to publish the full sync including removals."
+        if args.prune:
+            return "Preview only. No removals. Use sync to publish."
         return "Dry run: the server was not changed."
     if removals and not args.apply:
         raise LBXError("Content would be removed. Preview with sync --prune and confirm with sync --prune --apply")
