@@ -126,7 +126,6 @@ def test_edit_root_guides_library_and_inherited_settings(library, monkeypatch, c
             "1600",
             "invalid",
             "both",
-            "",
             "small",
             "0",
             "240",
@@ -139,6 +138,7 @@ def test_edit_root_guides_library_and_inherited_settings(library, monkeypatch, c
             "skip:*.png",
             "exclude:*.png",
             "include:*",
+            "",
             "",
             "",
             "private",
@@ -220,10 +220,10 @@ def test_edit_root_before_init_preserves_translations_and_resets_overrides(tmp_p
             "",
             "0",
             "-",
-            "",
             "-",
             "",
             "-",
+            "",
             "",
             "",
             "",
@@ -272,6 +272,7 @@ def test_create_album_from_suggestions_and_new_tags(library, monkeypatch, capsys
             "",
             "invalid",
             "name:rev",
+            "",
             "skip.jpg",
             "lake view.JPG",
             "lake view.JPG",
@@ -314,7 +315,7 @@ def test_update_preserves_translations_private_access_and_media(library, monkeyp
     write_json(path, before, private=True)
     assert (
         run_editor(
-            monkeypatch, directory, "", "Norvegia 2026", "-", "-summer", "winter", "", "-", "", "-", "", "", "", "y"
+            monkeypatch, directory, "", "Norvegia 2026", "-", "-summer", "winter", "", "-", "", "", "-", "", "", "", "y"
         )
         == 0
     )
@@ -330,9 +331,9 @@ def test_keep_defaults_without_creating_or_expanding_manifest(library, monkeypat
     directory = root / "trips/new"
     photo(directory / "photo.jpg")
     (directory / "readme.md").write_text("Album notes")
-    assert run_editor(monkeypatch, directory, "", "", "", "", "", "", "", "") == 0
+    assert run_editor(monkeypatch, directory, *([""] * 9)) == 0
     assert not (directory / "manifest.json").exists()
-    assert run_editor(monkeypatch, directory, "", "", "new tag", "", "", "", "", "", "", "y") == 0
+    assert run_editor(monkeypatch, directory, "", "", "new tag", "", "", "", "", "", "", "", "y") == 0
     assert read_json(directory / "manifest.json") == {"tags": ["new tag"]}
 
 
@@ -344,7 +345,9 @@ def test_enable_album_and_assign_private_labels_in_one_edit(library, monkeypatch
     write_json(path, {"hidden": True, "aliases": ["old"]})
     before = owner.read_bytes()
     assert (
-        run_editor(monkeypatch, directory, "", "", "", "", "", "", "yes", "private", "?", "missing", "inner", "", "y")
+        run_editor(
+            monkeypatch, directory, "", "", "", "", "", "", "", "yes", "private", "?", "missing", "inner", "", "y"
+        )
         == 0
     )
     output = capsys.readouterr().out
@@ -355,9 +358,9 @@ def test_enable_album_and_assign_private_labels_in_one_edit(library, monkeypatch
     snapshot, _, _ = scan(root, credentials)
     node = next(n for n in snapshot["nodes"] if n["path"] == "2002/mountains")
     assert node["enabled"] and node["acl"] == [["inner"]]
-    assert run_editor(monkeypatch, directory, "", "", "", "", "", "", "n", "", "", "y") == 0
+    assert run_editor(monkeypatch, directory, "", "", "", "", "", "", "", "n", "", "", "y") == 0
     assert read_json(path)["hidden"] is True
-    assert run_editor(monkeypatch, directory, "", "", "", "", "", "", "-", "", "", "y") == 0
+    assert run_editor(monkeypatch, directory, "", "", "", "", "", "", "", "-", "", "", "y") == 0
     assert "hidden" not in read_json(path)
 
 
@@ -365,16 +368,16 @@ def test_album_reports_effective_inherited_settings(library, monkeypatch, capsys
     root, _, _ = library
     directory = root / "private/new"
     directory.mkdir()
-    assert run_editor(monkeypatch, directory, "", "", "", "", "yes", "public", "y") == 0
+    assert run_editor(monkeypatch, directory, "", "", "", "", "", "yes", "public", "y") == 0
     output = capsys.readouterr().out
     assert "outer" in output and "will be private" in output
     write_json(directory.parent / "manifest.json", {"hidden": True})
-    assert run_editor(monkeypatch, directory, "", "", "", "", "", "") == 0
+    assert run_editor(monkeypatch, directory, *([""] * 7)) == 0
     output = capsys.readouterr().out
     assert "cannot override" in output and "will be hidden" in output
 
 
-@pytest.mark.parametrize("answers,code", [(["New", ""], 1), (["New", "", "", "", "", "", "", "", "", "n"], 0)])
+@pytest.mark.parametrize("answers,code", [(["New", ""], 1), (["New", "", "", "", "", "", "", "", "", "", "n"], 0)])
 def test_cancel_or_eof_preserves_existing_bytes(library, monkeypatch, answers, code):
     root, _, _ = library
     directory = root / "private/family"
@@ -425,13 +428,13 @@ def test_cancel_during_tag_entry_and_invalid_manifest(library, monkeypatch, caps
 def test_root_video_defaults_and_album_poster(library, monkeypatch, capsys):
     root, _, _ = library
     path = root / "manifest.json"
-    assert run_editor(monkeypatch, root, *([""] * 11), "display", "0", "720", "24", "", "19", *([""] * 8), "y") == 0
+    assert run_editor(monkeypatch, root, *([""] * 17), "both", "display", "0", "720", "24", "", "19", "", "", "y") == 0
     assert "video.max_resolution" in capsys.readouterr().out
     assert read_json(path)["video"] == {"upload_mode": "display", "max_resolution": 720, "max_fps": 24, "quality": 19}
     album = root / "trips/norway"
     (album / "new.MOV").touch()
     assert "new.MOV" in load_album(album).photos
-    assert run_editor(monkeypatch, root, *([""] * 11), "disabled", *([""] * 8), "y") == 0
+    assert run_editor(monkeypatch, root, *([""] * 17), "photos", "", "", "y") == 0
     assert "new.MOV" not in load_album(album).photos
 
 
@@ -440,7 +443,7 @@ def test_video_editor_scopes_choices_and_resets_to_inheritance(library, monkeypa
     master = root / "manifest.json"
     folder = root / "trips/manifest.json"
     album = root / "trips/norway/manifest.json"
-    write_json(master, dict(read_json(master), video={"max_resolution": 720, "quality": 18}))
+    write_json(master, dict(read_json(master), sync=["photos", "videos"], video={"max_resolution": 720, "quality": 18}))
     before = master.read_bytes()
     original = read_json(album)
     (album.parent / "test.mov").touch()
@@ -448,24 +451,25 @@ def test_video_editor_scopes_choices_and_resets_to_inheritance(library, monkeypa
 
     def edit(path, *answers):
         monkeypatch.setattr(sys, "stdin", io.StringIO("\n".join(answers) + "\n"))
-        assert main(["--root", str(root), "album", "--video", path]) == 0
+        assert main(["--root", str(root), "album", path]) == 0
 
-    edit("trips", "disabled", "y")
-    assert read_json(folder)["video"] == {"upload_mode": "disabled"}
+    edit("trips", "", "", "", "", "photos", "", "", "y")
+    assert read_json(folder)["sync"] == ["photos"]
     assert "test.mov" not in load_album(album.parent).photos
     assert read_json(album) == original
-    edit("trips/norway", "display", "", "24", "", "", "y")
+    edit("trips/norway", *([""] * 5), "both", "display", "", "24", "", "", *([""] * 4), "y")
     out = capsys.readouterr().out
     assert "[720]" in out and "[18]" in out
-    assert read_json(album) == original | {"video": {"upload_mode": "display", "max_fps": 24}}
+    assert read_json(album) == original | {
+        "sync": ["photos", "videos"],
+        "video": {"upload_mode": "display", "max_fps": 24},
+    }
     assert "test.mov" in load_album(album.parent).photos
-    edit("trips/norway", "-", "y")
-    assert read_json(album) == original
+    edit("trips/norway", *([""] * 5), "-", *([""] * 4), "y")
+    assert "sync" not in read_json(album)
     assert "test.mov" not in load_album(album.parent).photos
-    edit("trips", "-", "y")
-    assert "video" not in read_json(folder)
-    edit("trips/norway", "", "", "", "", "")
-    assert read_json(album) == original
+    edit("trips", *([""] * 4), "-", *([""] * 7), "y")
+    assert "sync" not in read_json(folder)
     assert "test.mov" in load_album(album.parent).photos
     assert master.read_bytes() == before
 
@@ -478,8 +482,10 @@ def test_album_editor_can_enable_a_video_and_select_its_poster_at_once(library, 
     root_before = (root / "manifest.json").read_bytes()
 
     def answer(label, current="", choices=()):
+        if label.startswith("Synchronize"):
+            return "both"
         if label.startswith("Video uploads"):
-            assert current == "disabled"
+            assert current == "display"
             return "display"
         if label.startswith("Highlight photo"):
             assert "test.mov" in choices
@@ -489,6 +495,7 @@ def test_album_editor_can_enable_a_video_and_select_its_poster_at_once(library, 
     monkeypatch.setattr("lbx.album.ask", answer)
     assert main(["album", str(directory)]) == 0
     assert read_json(directory / "manifest.json") == {
+        "sync": ["photos", "videos"],
         "video": {"upload_mode": "display"},
         "highlight_photo": "test.mov",
     }

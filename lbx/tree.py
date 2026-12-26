@@ -10,6 +10,8 @@ from .db import published_catalog
 
 
 def visibility(node):
+    if node.get("excluded"):
+        return "Excluded"
     if not node["enabled"]:
         return "Hidden"
     return "Private" if node["acl"] else "Public"
@@ -46,7 +48,7 @@ def print_summary(nodes, photos, *, mixed=False):
     groups = defaultdict(Counter)
     totals = Counter()
     for album in nodes:
-        if album["kind"] != "album":
+        if album["kind"] != "album" or album.get("excluded"):
             continue
         top, _, rest = album["path"].partition("/")
         collection = top + "/" if rest else "(root)"
@@ -55,6 +57,9 @@ def print_summary(nodes, photos, *, mixed=False):
             counts[status, "albums"] += 1
             counts[status, "photos"] += photos[album["path"]]
 
+    for node in nodes:
+        if node.get("excluded"):
+            print(f"Excluded from sync  {node['path']}")
     columns = ("Public", "Private", "Hidden")
     width = max(wcswidth(name) for name in ["Collection", *groups])
     print("Visibility by collection (albums / items)" if mixed else "Visibility by collection (albums / photos)")

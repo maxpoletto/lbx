@@ -184,10 +184,10 @@ def video_inventory(root, credentials, progress, *, verbose=False):
         f"Local inventory · {quantity(len(tree.videos), 'video')} · {quantity(len(albums), 'album')} · "
         f"{quantity(len(sources), 'unique original')}"
     )
-    if any("video" in manifest for manifest in tree.manifests.values()):
+    if any("sync" in manifest for manifest in tree.manifests.values()):
         print("Scope: albums with video uploads enabled, including private and hidden albums.")
     else:
-        print("Scope: all albums. No manifest has video settings yet.")
+        print("Scope: all albums. No manifest selects media types yet.")
     if not sources:
         return [], []
     size = sum(stat.st_size for _, stat in sources)

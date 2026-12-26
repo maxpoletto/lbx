@@ -300,7 +300,7 @@ def test_video_scan_caches_probes_and_keeps_photo_estimates_separate(library, mo
 
     root, _, credentials = library
     master = root / "manifest.json"
-    write_json(master, dict(read_json(master), video={}))
+    write_json(master, dict(read_json(master), sync=["photos", "videos"]))
     clip = root / "trips/norway/view.MOV"
     clip.write_bytes(b"clip")
     manifest = clip.parent / "manifest.json"
@@ -367,13 +367,16 @@ def test_video_inheritance_and_validation(library):
     album = root / "trips/norway/manifest.json"
     clip = album.parent / "lake.mov"
     clip.touch()
-    write_json(root / "manifest.json", dict(read_json(root / "manifest.json"), video={"quality": 18}))
-    write_json(collection, {"video": {"upload_mode": "disabled", "max_resolution": 720}})
+    write_json(
+        root / "manifest.json",
+        dict(read_json(root / "manifest.json"), sync=["photos", "videos"], video={"quality": 18}),
+    )
+    write_json(collection, {"sync": ["photos"], "video": {"max_resolution": 720}})
     write_json(album, {"title_photo": clip.name, "media": {clip.name: {"caption": "Lake"}}})
     tree = inventory(root, credentials)
     assert not tree.videos and not tree.warnings
     assert next(n for n in tree.nodes if n["path"] == "trips/norway")["title_photo"] is None
-    write_json(album, dict(read_json(album), video={}))
+    write_json(album, dict(read_json(album), sync=["photos", "videos"]))
     tree = inventory(root, credentials)
     node = next(n for n in tree.nodes if n["path"] == "trips/norway")
     assert node["title_photo"] == clip.name
@@ -394,7 +397,7 @@ def test_video_planning_follows_the_active_albums_and_counts_playback_variants(l
         path.write_bytes(b"one clip")
     (root / "trips/other").mkdir()
     (root / "trips/other/excluded.mov").write_bytes(b"not enabled")
-    write_json(paths[0].parent / "manifest.json", {"video": {"max_resolution": 360}})
+    write_json(paths[0].parent / "manifest.json", {"sync": ["videos"], "video": {"max_resolution": 360}})
     probes, trials = [], []
 
     def probe(path, stat):
@@ -412,7 +415,7 @@ def test_video_planning_follows_the_active_albums_and_counts_playback_variants(l
     assert probes == [paths[0]] and trials == [("libx264", 360, 22)]
     assert "1 video · 1 album" in capsys.readouterr().out
 
-    write_json(root / "private/manifest.json", {"video": {"quality": 19, "max_resolution": 720}})
+    write_json(root / "private/manifest.json", {"sync": ["videos"], "video": {"quality": 19, "max_resolution": 720}})
     write_json(paths[1].parent / "manifest.json", {"video": {"upload_mode": "original"}})
     trials.clear()
     probes.clear()
@@ -423,8 +426,8 @@ def test_video_planning_follows_the_active_albums_and_counts_playback_variants(l
     assert sorted(trials) == [("libx264", 360, 22), ("libx264", 720, 19)]
     assert "2,000 bytes" in report and "2,008 bytes" in report
 
-    write_json(paths[0].parent / "manifest.json", {"video": {"upload_mode": "disabled"}})
-    write_json(root / "private/manifest.json", {"video": {"upload_mode": "disabled"}})
+    write_json(paths[0].parent / "manifest.json", {"sync": ["photos"]})
+    write_json(root / "private/manifest.json", {"sync": ["photos"]})
     write_json(paths[1].parent / "manifest.json", {})
     assert main(args) == 0
     assert "0 videos" in capsys.readouterr().out and len(probes) == 1

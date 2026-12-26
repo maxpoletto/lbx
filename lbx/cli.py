@@ -529,17 +529,17 @@ the master. Use lbx library add to register an existing library.""",
         "album",
         "Edit the library, a collection or an album",
         description="Choose the library root for site settings, video uploads and album defaults, "
-        "a collection for inherited options, or a leaf album for metadata and artwork. "
+        "a collection for inherited options, or a leaf album for metadata and artwork. Select photos, videos, both or none to sync. "
         "At any level, show or hide content, choose public or private "
         "visibility and assign key names created with lbx access. "
-        "Use --video to edit video settings alone at any level. "
+        "Use --video to edit encoding and backup settings alone. "
         "Press Tab to complete tags and choices. Review changes before saving.",
     )
     album.add_argument("directory", type=Path, nargs="?", help="Library root, collection or album")
     album.add_argument(
         "--video",
         action="store_true",
-        help="Edit video settings here. Descendants inherit each option until they override it.",
+        help="Edit video encoding and backup settings without changing which files sync.",
     )
 
     tree = inspect(
@@ -570,9 +570,7 @@ the master. Use lbx library add to register an existing library.""",
     )
     doctor.add_argument("--no-progress", action="store_true", help="Hide progress output on stderr")
 
-    video_scope = (
-        "Video trials cover all albums until a manifest sets video options, then only those with video uploads enabled."
-    )
+    video_scope = "Video trials cover all albums until a manifest sets sync, then only albums that sync videos."
     estimate = inspect(
         "estimate",
         "Estimate photo or video storage locally",
@@ -648,7 +646,7 @@ With LBX_API_KEY set
     sync = publish(
         "sync",
         "Validate, upload missing media and publish atomically",
-        description="Upload changed photos and videos enabled by the applicable manifests. "
+        description="Upload changed photos and videos selected by the applicable manifests. "
         "FFmpeg runs on the master. Retry sync to resume interrupted video uploads. "
         "Use --dry-run -v to review video access by album before publishing.",
     )

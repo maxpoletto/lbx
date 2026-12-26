@@ -101,7 +101,7 @@ def report_changes(tree, changes, keys):
         after = projected[path] = effective_access(manifest, parent, site, album=album)
         if path in changes:
             print(f"  {path or '.'}  {permissions(node, keys)} → {permissions(after, keys)}", file=sys.stderr)
-        if album and node["enabled"] != after["enabled"]:
+        if album and not node.get("excluded") and node["enabled"] != after["enabled"]:
             affected = visible if after["enabled"] else hidden
             affected[path] = permissions(after if after["enabled"] else node, keys)
     for affected, description in ((hidden, "Warning: hiding"), (visible, "Showing")):
@@ -140,6 +140,8 @@ class AccessEdit:
 
     def change(self, path, selected):
         data = self.tree.manifests[path]
+        if self.access.nodes[path].get("excluded"):
+            raise LBXError("Excluded from sync. Use lbx album to change the selection")
         if self.action in SWITCHES:
             hidden = SWITCHES[self.action]
             node = self.access.nodes[path]

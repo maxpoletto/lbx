@@ -14,7 +14,7 @@ from .credentials import token_hash
 from .images import CACHE_FORMATS, DEFAULT_MAX_SIZE, MAX_SIZE_LIMIT
 from .progress import ProgressEvent
 from .util import LBXError, clean_path, digest, is_digest, read_json, valid_identity, valid_site_id, write_json
-from .video_settings import VIDEO_OFF, resolve_video, video_settings
+from .video_settings import VIDEO_DEFAULTS, video_settings
 
 LANGUAGE = re.compile(r"[A-Za-z]{2,8}(?:-[A-Za-z0-9]{2,8})*")
 EXTENSIONS = {".jpg", ".jpeg", ".png", ".webp", ".tif", ".tiff"}
@@ -33,6 +33,8 @@ GRID_DEFAULTS = {
     "show_captions": True,
     "show_photo_numbers": True,
 }
+DEFAULT_SYNC = frozenset({"photos"})
+MEDIA_TYPES = frozenset({"photos", "videos"})
 DEFAULT_HIDDEN = True
 ROOT_FIELDS = {
     "site_id",
@@ -54,6 +56,7 @@ FIELDS = {
     "title",
     "description",
     "hidden",
+    "sync",
     "visibility",
     "access",
     "tags",
@@ -165,6 +168,18 @@ def validate_image_settings(site):
             raise LBXError('cache_formats must list "jpeg", "webp" or both, without duplicates')
 
 
+def sync_selection(manifest, parent=DEFAULT_SYNC):
+    """A nonempty override replaces the parent selection. An empty one stops traversal."""
+    if "sync" not in manifest:
+        return parent
+    choices = manifest["sync"]
+    string_list(choices, "sync")
+    selection = frozenset(choices)
+    if selection - MEDIA_TYPES or len(selection) != len(choices):
+        raise LBXError('sync accepts "photos" and "videos" at most once each')
+    return selection if parent else parent
+
+
 def validate_manifest(manifest, *, root, album):
     if not isinstance(manifest, dict):
         raise LBXError("Manifest must be a JSON object")
@@ -190,6 +205,7 @@ def validate_manifest(manifest, *, root, album):
             raise LBXError(f"{key} must be a filename or null")
     if "hidden" in manifest and type(manifest["hidden"]) is not bool:
         raise LBXError("hidden must be true or false")
+    sync_selection(manifest)
     validate_grid(manifest)
     if manifest.get("visibility", "public") not in ("public", "private"):
         raise LBXError("visibility must be public or private")
@@ -305,7 +321,7 @@ def inventory(root, credentials, *, progress=None, include_videos=False):
     nodes, warnings = [], []
     errors, hints, albums, videos = [], [], [], []
     site_manifest = {}
-    default_video = VIDEO_OFF
+    default_video = VIDEO_DEFAULTS
     inactive_movies = []
     manifests = {}
     found_files = found_bytes = found_directories = 0
@@ -344,23 +360,6 @@ def inventory(root, credentials, *, progress=None, include_videos=False):
         entries = [p for p in entries if p not in links]
         directories = [p for p in entries if p.is_dir()]
         files = [p for p in entries if p.is_file() and p.name not in ("manifest.json", "readme.md")]
-        photos = {p for p in files if p.suffix.lower() in EXTENSIONS}
-        if directories and photos:
-            errors.append(
-                f"{directory}: contains both photos ({len(photos)}) and subdirectories "
-                f"({len(directories)}); photos belong only in leaf album directories."
-            )
-        elif not relative and photos:
-            errors.append(
-                f"{directory}: the library root contains photos ({len(photos)}); "
-                "photos belong only in leaf album directories below the root."
-            )
-        if photos and (directories or not relative):
-            hints.append(
-                "LBX folders hold subdirectories; albums hold photos. Move loose photos into "
-                "an album subdirectory, or move nested albums out alongside the photo album. "
-                "Both arrangements preserve the clean hierarchy."
-            )
         album = bool(relative) and not directories
         manifest_path = directory / "manifest.json"
         manifest = {}
@@ -380,9 +379,27 @@ def inventory(root, credentials, *, progress=None, include_videos=False):
         manifests[relative] = manifest
         if not relative:
             site_manifest = manifest
-            default_video = resolve_video(manifest)
+            default_video = video_settings(manifest)
             if manifest.get("site_id") != identity["site_id"]:
                 errors.append(f"{manifest_path}: site_id does not match the private profile")
+        selection = sync_selection(manifest, parent["selection"] if parent else DEFAULT_SYNC)
+        photos = {p for p in files if p.suffix.lower() in EXTENSIONS and "photos" in selection}
+        if directories and photos:
+            errors.append(
+                f"{directory}: contains both photos ({len(photos)}) and subdirectories "
+                f"({len(directories)}); photos belong only in leaf album directories."
+            )
+        elif not relative and photos:
+            errors.append(
+                f"{directory}: the library root contains photos ({len(photos)}); "
+                "photos belong only in leaf album directories below the root."
+            )
+        if photos and (directories or not relative):
+            hints.append(
+                "LBX folders hold subdirectories; albums hold photos. Move loose photos into "
+                "an album subdirectory, or move nested albums out alongside the photo album. "
+                "Both arrangements preserve the clean hierarchy."
+            )
         unknown_labels = set(manifest.get("access", [])) - keys.keys()
         if unknown_labels:
             errors.append(f"{manifest_path}: unknown access keys: {', '.join(sorted(unknown_labels))}")
@@ -390,7 +407,7 @@ def inventory(root, credentials, *, progress=None, include_videos=False):
         tags = sorted(set(manifest.get("tags", [])) | set(parent["tags"] if parent else []))
         description = manifest.get("description", "")
         readme = directory / "readme.md"
-        if readme not in links and readme.is_file() and not description:
+        if selection and readme not in links and readme.is_file() and not description:
             try:
                 if readme.stat().st_size > 1024 * 1024:
                     raise LBXError(f"{readme} exceeds 1 MiB")
@@ -412,17 +429,17 @@ def inventory(root, credentials, *, progress=None, include_videos=False):
             **{key: manifest.get(key) for key in PHOTO_FIELDS},
             "manifest_hash": digest(manifest),
         }
-        video = resolve_video(manifest, parent["video"]) if parent else default_video
-        publish_videos = video["upload_mode"] != "disabled"
-        # Send fully resolved album overrides. Inactive encoding preferences
-        # still pass down to children, but have no effect on the server.
-        if album and video != default_video:
-            if publish_videos:
-                node["video"] = video
-            elif default_video["upload_mode"] != "disabled":
-                node["video"] = {"upload_mode": "disabled"}
+        video = video_settings(manifest, parent["video"]) if parent else default_video
         nodes.append(node)
-        inherited = dict(node, filters=filters, video=video)
+        if not selection:
+            if relative:
+                node.update(excluded=True, enabled=False, aliases=[])
+            return
+        if album and selection != DEFAULT_SYNC:
+            node["sync"] = sorted(selection)
+            if video != default_video:
+                node["video"] = video
+        inherited = dict(node, filters=filters, video=video, selection=selection)
         for alias in node["aliases"]:
             if alias in aliases:
                 errors.append(
@@ -434,10 +451,14 @@ def inventory(root, credentials, *, progress=None, include_videos=False):
         included, selected, inactive = set(), [], set()
         for path in files:
             movie = path.suffix.lower() in VIDEO_EXTENSIONS
-            if movie and publish_videos and not album:
+            if movie and "videos" in selection and not album:
                 errors.append(f"{path}: videos belong only in leaf album directories below the root")
                 continue
-            if movie and album and not publish_videos:
+            if path.suffix.lower() in EXTENSIONS and "photos" not in selection:
+                if included_by_filters(path.name, filters):
+                    inactive.add(path.name)
+                continue
+            if movie and album and "videos" not in selection:
                 if included_by_filters(path.name, filters):
                     inactive.add(path.name)
                     inactive_movies.append(path)
@@ -485,7 +506,7 @@ def inventory(root, credentials, *, progress=None, include_videos=False):
     walk(root)
     # Without an opt-in anywhere, --video is an exploratory inventory.
     # Once configured, both planning and sync skip excluded clips.
-    if not any("video" in manifest for manifest in manifests.values()):
+    if not any("sync" in manifest for manifest in manifests.values()):
         for path in inactive_movies:
             if include_videos:
                 try:
@@ -515,7 +536,7 @@ def inventory(root, credentials, *, progress=None, include_videos=False):
         key: site_manifest.get(key, default)
         for key, default in (("name", "LBX"), ("author", ""), ("url", ""), ("max_size", 0))
     }
-    if default_video["upload_mode"] != "disabled" or any("video" in node for node in nodes):
+    if any("videos" in node.get("sync", ()) for node in nodes):
         site["video"] = default_video
     if site_manifest.get("upload_mode") == "display":
         site["upload_mode"] = "display"
@@ -648,7 +669,7 @@ def scan_inventory(tree, credentials, *, rehash=False, cache=True, progress=None
     snapshot = {
         "identity": tree.identity,
         "site": tree.site,
-        "nodes": tree.nodes,
+        "nodes": [node for node in tree.nodes if not node.get("excluded")],
         "media": media,
         "access": [
             {"label": label, "token_hash": token_hash(value["token"]), "expires_at": value.get("expires_at")}

@@ -3,7 +3,16 @@
 import math
 from pathlib import Path
 
-from .library import PHOTO_FIELDS, SORTS, VIDEO_EXTENSIONS, localized, string_list, validate_grid, validate_site
+from .library import (
+    PHOTO_FIELDS,
+    SORTS,
+    VIDEO_EXTENSIONS,
+    localized,
+    string_list,
+    sync_selection,
+    validate_grid,
+    validate_site,
+)
 from .util import LBXError, clean_path, is_digest, valid_identity
 from .video_settings import album_videos
 
@@ -61,8 +70,11 @@ def validate_nodes(nodes, labels):
             raise LBXError("Invalid node type or sort order")
         if not is_digest(node["manifest_hash"]):
             raise LBXError("Invalid manifest hash")
-        if "video" in node and node["kind"] != "album":
-            raise LBXError("Only albums can override video settings in a snapshot")
+        selection = sync_selection(node)
+        if not selection or ("sync" in node and node["kind"] != "album"):
+            raise LBXError("Invalid sync selection in snapshot")
+        if "video" in node and "videos" not in selection:
+            raise LBXError("Video settings require an album that syncs videos")
         validate_grid(node.get("grid", {}))
         localized(node["title"], "title")
         localized(node["description"], "description")
@@ -104,6 +116,8 @@ def validate_media(media, paths, settings):
             raise LBXError("Invalid source hash")
         if "video" in item:
             validate_clip(item["video"], filename, settings.get(album))
+        elif "photos" not in paths[album].get("sync", ["photos"]):
+            raise LBXError("Photo excluded by album sync selection")
         if not finite_number(item["mtime"]):
             raise LBXError("Invalid modification time")
         if (album, filename) in seen:
@@ -132,7 +146,7 @@ def validate_snapshot(snapshot):
         validate_site(snapshot["site"])
         labels = validate_keys(snapshot["access"])
         paths = validate_nodes(snapshot["nodes"], labels)
-        if "video" not in snapshot["site"] and any("video" in node for node in snapshot["nodes"]):
+        if "video" not in snapshot["site"] and any("videos" in node.get("sync", ()) for node in snapshot["nodes"]):
             raise LBXError("Album video overrides require a site video default")
         settings = album_videos(snapshot["site"], snapshot["nodes"])
         validate_media(snapshot["media"], paths, settings)

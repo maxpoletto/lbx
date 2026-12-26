@@ -217,6 +217,8 @@ def select_destination(tree, path):
             parent, _, filename = path.rpartition("/")
             if any(photo.name == filename for photo, _ in albums.get(parent, ())):
                 node = nodes[parent]
+        if node and node.get("excluded"):
+            raise LBXError("This destination is excluded from sync.")
         if node and node["enabled"]:
             return path, node
         error = "This destination is hidden." if node else "No such folder, album or included file."

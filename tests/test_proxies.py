@@ -171,7 +171,9 @@ def check_https(proxy, library, tmp_path, monkeypatch):
             with_video = shutil.which("ffmpeg") and shutil.which("ffprobe")
             if with_video:
                 manifest = root / "manifest.json"
-                write_json(manifest, dict(read_json(manifest), video={"upload_mode": "original"}))
+                write_json(
+                    manifest, dict(read_json(manifest), sync=["photos", "videos"], video={"upload_mode": "original"})
+                )
                 movie = root / "private/family/wave.mp4"
                 subprocess.run(
                     [

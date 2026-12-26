@@ -17,17 +17,20 @@ from .grants import report_changes, set_local_group
 from .images import CACHE_FORMATS, DEFAULT_MAX_SIZE, MAX_SIZE_LIMIT, cache_formats
 from .library import (
     DEFAULT_HIDDEN,
+    DEFAULT_SYNC,
     EXTENSIONS,
     GRID_DEFAULTS,
+    MEDIA_TYPES,
     SORTS,
     VIDEO_EXTENSIONS,
     included_by_filters,
     inventory,
     local_hidden,
+    sync_selection,
     validate_manifest,
 )
 from .util import LBXError, clean_path, read_json, write_json
-from .video_settings import VIDEO_OFF, resolve_video, video_settings
+from .video_settings import VIDEO_DEFAULTS, video_settings
 
 
 @dataclass
@@ -40,15 +43,15 @@ class Album:
     stills: list[str]
     movies: list[str]
     inherited_video: dict
+    inherited_sync: frozenset[str] = DEFAULT_SYNC
     collection: bool = False
     hidden_by: Path | None = None
     inherited_access: tuple[tuple[str, ...], ...] = ()
     default_hidden: bool = False
 
     def artwork_choices(self, data):
-        if self.movies and video_settings(data, self.inherited_video):
-            return sorted(self.stills + self.movies)
-        return self.stills
+        selected = sync_selection(data, self.inherited_sync)
+        return sorted((self.stills if "photos" in selected else []) + (self.movies if "videos" in selected else []))
 
     @property
     def photos(self):
@@ -75,7 +78,7 @@ def load_album(directory, *, allow_collection=False):
         except LBXError as exc:
             raise LBXError(f"{path}: {exc}") from exc
         if is_root and folder == directory:
-            return Album(folder, directory, data, set(), "taken", [], [], VIDEO_OFF)
+            return Album(folder, directory, data, set(), "taken", [], [], VIDEO_DEFAULTS)
         filters.extend(data.get("filter", []))
         if folder == directory:
             manifest = data
@@ -93,9 +96,11 @@ def load_album(directory, *, allow_collection=False):
         raise LBXError(f"{directory}: no library root manifest found above this album")
 
     clean_path(directory.relative_to(folder).as_posix())
-    inherited_video = VIDEO_OFF
+    inherited_video = VIDEO_DEFAULTS
+    inherited_sync = DEFAULT_SYNC
     for ancestor in reversed(ancestors):
-        inherited_video = resolve_video(ancestor, inherited_video)
+        inherited_video = video_settings(ancestor, inherited_video)
+        inherited_sync = sync_selection(ancestor, inherited_sync)
     stills, movies = [], []
     collection = False
     for entry in directory.iterdir():
@@ -123,6 +128,7 @@ def load_album(directory, *, allow_collection=False):
         sorted(stills),
         sorted(movies),
         inherited_video,
+        inherited_sync=inherited_sync,
         collection=collection,
         hidden_by=hidden_by,
         inherited_access=tuple(reversed(access)),
@@ -362,31 +368,38 @@ def edit_cache_formats(data):
         print("Choose jpeg, webp or both. Type - to reset to jpeg.")
 
 
-def edit_video(data, inherited=VIDEO_OFF):
+SYNC_CHOICES = {"none": frozenset(), "photos": DEFAULT_SYNC, "videos": frozenset({"videos"}), "both": MEDIA_TYPES}
+
+
+def edit_sync(album, data):
+    def label(selection):
+        return next(name for name, value in SYNC_CHOICES.items() if value == selection)
+
+    inherited = album.inherited_sync
+    if not inherited:
+        print("A parent excludes this directory from sync. Edit the parent to include it.")
+        return
+    current = label(sync_selection(data, inherited)) if "sync" in data else f"inherit ({label(inherited)})"
+    print("Choosing none excludes this directory and everything below it from the server.")
+    while True:
+        answer = ask("Synchronize (inherit/photos/videos/both/none)", current, ["inherit", *SYNC_CHOICES]).lower()
+        if not answer:
+            return
+        if answer in ("-", "inherit"):
+            data.pop("sync", None)
+            return
+        if answer in SYNC_CHOICES:
+            data["sync"] = sorted(SYNC_CHOICES[answer])
+            return
+        print("Choose inherit, photos, videos, both or none.")
+
+
+def edit_video(data, inherited=VIDEO_DEFAULTS):
     print("\nVideo uses FFmpeg on the master. Display uploads an MP4 and poster. Original also stores a backup.")
     settings = data.get("video", {}).copy()
-    current = resolve_video(data, inherited)["upload_mode"]
-    print(
-        f"Type - at Video uploads to reset all video settings here. The inherited mode is {inherited['upload_mode']}."
+    edit_field(
+        settings, "upload_mode", "Video uploads (display/original)", inherited["upload_mode"], ["display", "original"]
     )
-    choices = ["disabled", "display", "original"]
-    while True:
-        mode = ask("Video uploads (disabled/display/original)", current, choices)
-        if mode == "-":
-            data.pop("video", None)
-            return
-        if not mode:
-            if current == "disabled":
-                return
-            break
-        if mode in choices:
-            settings["upload_mode"] = mode
-            break
-        print("Choose disabled, display or original.")
-    if mode == "disabled":
-        data["video"] = settings
-        return
-    print("Clips follow album permissions. Review public albums before the first video sync.")
     for key, label in (("max_resolution", "Maximum resolution (e.g. 1080 for 1080p)"), ("max_fps", "Maximum fps")):
         edit_number(settings, key, label, inherited[key], video=True)
     edit_field(settings, "encoder", "Encoder", inherited["encoder"], ["libx264", "h264_videotoolbox"])
@@ -394,8 +407,10 @@ def edit_video(data, inherited=VIDEO_OFF):
         print("VideoToolbox targets 5 Mbps on macOS.")
     else:
         edit_number(settings, "quality", "CRF (lower values give higher quality)", inherited["quality"], video=True)
-    if settings or "video" in data:
+    if settings:
         data["video"] = settings
+    else:
+        data.pop("video", None)
 
 
 def edit_library_defaults(data):
@@ -412,7 +427,6 @@ def edit_library_defaults(data):
     else:
         edit_number(data, "max_size", f"Longest edge including downloads (0–{MAX_SIZE_LIMIT} px, 0 removes the cap)", 0)
     edit_cache_formats(data)
-    edit_video(data)
     print("\nAlbum layout")
     edit_number(data, "thumbnail_size", "Maximum thumbnail width in pixels (64–1600)", GRID_DEFAULTS["thumbnail_size"])
     edit_field(
@@ -453,7 +467,9 @@ def edit_publishing(album, data, library_name):
         print("Any one of these keys unlocks this level. Enter one per line, then a blank line.")
         print("Use key names from lbx access. Keep secret tokens out of the manifest.")
         edit_list(data, "access", "Key name", choices)
-    if album.hidden_by or data.get("hidden", album.default_hidden):
+    if not sync_selection(data, album.inherited_sync):
+        print("Excluded from sync. Visibility settings are saved for later.")
+    elif album.hidden_by or data.get("hidden", album.default_hidden):
         print("After sync this will be hidden.")
     elif album.inherited_access or data.get("visibility") == "private":
         print("After sync this will be private. Each private level requires a matching key.")
@@ -485,9 +501,9 @@ def edit_artwork(album, data):
         ("title_photo", "Title photo (wide banner)", "none"),
     ):
         current = data.get(key)
-        hidden = current in album.movies and current not in choices
+        hidden = (current in album.movies or current in album.stills) and current not in choices
         if hidden:
-            print(f"{label} uses {current}. Its poster is hidden while videos are off.")
+            print(f"{label} uses {current}. Its artwork is hidden while the file is excluded.")
         edit_field(data, key, label, fallback, [*choices, current] if hidden else choices)
 
 
@@ -509,11 +525,12 @@ def edit_metadata(album, data, library_name):
     if is_root:
         edit_featured_tags(data, known)
         edit_library_defaults(data)
-    else:
-        if album.movies or "video" in data:
-            edit_video(data, album.inherited_video)
-        if not album.collection:
-            edit_artwork(album, data)
+    edit_sync(album, data)
+    selected = sync_selection(data, album.inherited_sync)
+    if "videos" in selected:
+        edit_video(data, album.inherited_video)
+    if not is_root and not album.collection and selected:
+        edit_artwork(album, data)
     edit_publishing(album, data, library_name)
 
 
@@ -532,6 +549,8 @@ def edit_album(directory, *, library_name=None, video_only=False):
     print("Tab completes tags and choices. Type ? to list them.")
     try:
         if video_only:
+            if "videos" not in sync_selection(data, album.inherited_sync):
+                print("Videos are excluded. Run the full album editor to select them for sync.")
             edit_video(data, album.inherited_video)
         else:
             edit_metadata(album, data, library_name)
@@ -544,6 +563,8 @@ def edit_album(directory, *, library_name=None, video_only=False):
             if data.get(key) != album.manifest.get(key):
                 value = json.dumps(data[key], ensure_ascii=False) if key in data else "(reset)"
                 print(f"  {key}  {value}")
+        if data.get("sync") != album.manifest.get("sync"):
+            print("Review removals with sync --prune before publishing. Child manifests stay unchanged.")
         if is_root or album.collection:
             preview_visibility(album, data)
         if ask("Save changes?", "y/N").lower() not in ("y", "yes"):

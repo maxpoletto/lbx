@@ -48,9 +48,9 @@ def test_chunk_resume_and_validation(deployed):
     assert client.get("/_/api/v1/videos/not-a-hash", headers=AUTH).status_code == 400
 
 
-def configure(root, **settings):
+def configure(root, *, videos=True, **settings):
     manifest = root / "manifest.json"
-    write_json(manifest, dict(read_json(manifest), video=settings))
+    write_json(manifest, dict(read_json(manifest), sync=["photos", "videos"] if videos else ["photos"], video=settings))
 
 
 @pytest.fixture
@@ -146,7 +146,7 @@ def test_incremental_video_sync(deployed, library, movie, local_encoder, monkeyp
     assert main(args) == 0 and local_encoder[-1] == "poster" and len(local_encoder) == 3
     configure(root, quality=25)
     assert main(args) == 0 and len(local_encoder) == 4 and local_encoder[-1] == "playback"
-    configure(root, upload_mode="disabled")
+    configure(root, videos=False)
     assert main(args) == 1
     assert main([*args, "--prune"]) == 0
     with repo.connect() as db:
@@ -337,9 +337,9 @@ def test_local_video_opt_in_and_collection_exclusion(deployed, library, movie, l
     root, _, owner = library
     master = root / "manifest.json"
     settings = read_json(master)
-    del settings["video"]
+    del settings["video"], settings["sync"]
     write_json(master, settings)
-    configure(movie.parent)
+    configure(movie.parent, upload_mode="display")
     other = root / "private/family/other.mp4"
     other.write_bytes(b"excluded")
     connect_to_test_server(monkeypatch, app)
@@ -355,7 +355,7 @@ def test_local_video_opt_in_and_collection_exclusion(deployed, library, movie, l
     assert len(local_encoder) == 2
 
     configure(root, upload_mode="original", quality=18)
-    configure(root / "trips", upload_mode="disabled", max_resolution=720)
+    configure(root / "trips", videos=False, max_resolution=720)
     excluded = root / "trips/sweden"
     excluded.mkdir()
     (excluded / "skip.mp4").touch()
@@ -368,7 +368,7 @@ def test_local_video_opt_in_and_collection_exclusion(deployed, library, movie, l
         assert rows == {"sea.mov": None, "other.mp4": hashlib.sha256(other.read_bytes()).hexdigest()}
 
     sea = next(m for m in snap["media"] if m["filename"] == "sea.mov")
-    configure(movie.parent, upload_mode="disabled")
+    configure(movie.parent, videos=False)
     snap, _, _ = scan(root, owner)
     snap["media"].append(sea)
     with pytest.raises(LBXError, match="enabled video"):

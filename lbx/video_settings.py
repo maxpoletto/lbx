@@ -9,21 +9,18 @@ VIDEO_DEFAULTS = {
     "encoder": "libx264",
     "quality": 22,
 }
-VIDEO_OFF = VIDEO_DEFAULTS | {"upload_mode": "disabled"}
 
 
-def resolve_video(manifest, parent=VIDEO_OFF):
-    """An explicit object opts in, even below a disabled ancestor."""
+def video_settings(manifest, parent=VIDEO_DEFAULTS):
+    """Encoding and backup settings inherit independently of sync selection."""
     if "video" not in manifest:
         return parent
     settings = manifest["video"]
     if not isinstance(settings, dict) or settings.keys() - VIDEO_DEFAULTS.keys():
         raise LBXError("Expected a video settings object with fields " + ", ".join(VIDEO_DEFAULTS))
-    if parent["upload_mode"] == "disabled":
-        parent = parent | {"upload_mode": "display"}
     settings = parent | settings
-    if settings["upload_mode"] not in ("disabled", "original", "display"):
-        raise LBXError("video.upload_mode must be disabled, display or original")
+    if settings["upload_mode"] not in ("original", "display"):
+        raise LBXError("video.upload_mode must be display or original")
     if settings["encoder"] not in ("libx264", "h264_videotoolbox"):
         raise LBXError("video.encoder must be libx264 or h264_videotoolbox")
     for field, low, high in (("max_resolution", 144, 2160), ("max_fps", 1, 60), ("quality", 1, 51)):
@@ -32,19 +29,13 @@ def resolve_video(manifest, parent=VIDEO_OFF):
     return settings
 
 
-def video_settings(manifest, parent=VIDEO_OFF):
-    """Return settings for an active album, or None if videos are off."""
-    settings = resolve_video(manifest, parent)
-    return None if settings["upload_mode"] == "disabled" else settings
-
-
 def album_videos(site, nodes):
     """Resolve the snapshot's default and album overrides on both ends of sync."""
-    default = resolve_video(site)
+    default = video_settings(site)
     return {
-        node["path"]: settings
+        node["path"]: video_settings(node, default)
         for node in nodes
-        if node["kind"] == "album" and (settings := video_settings(node, default))
+        if node["kind"] == "album" and "videos" in node.get("sync", ())
     }
 
 
