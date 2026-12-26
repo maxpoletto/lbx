@@ -202,12 +202,17 @@ source objects and backups of the private profile are essential.
 For filesystem storage, pause owner syncs and run
 `docker compose exec lbx lbx audit --data /data` to preview obsolete files.
 Use `--purge` for cache cleanup. A separate `--include-sources` option also
-selects registered uploads with no remaining album references. Verify your
+selects registered uploads with no live or trash references. Verify your
 master and backup copies before combining it with `--purge`. A purge holds
 the SQLite write lock, so schedule it outside uploads and backups. The
 command never contacts S3.
 
 ## Backups and recovery
+
+Restart the updated server before syncing. It creates the SQLite trash
+table on startup. Pruning and replacing media preserve the old filenames
+and object references there. Keep the database with its corresponding
+objects, including any S3 sources. Trash never expires automatically.
 
 Back up the entire master, including `manifest.json` and the hidden
 `.lbx/config.json`. The profile includes owner and viewer keys. Protect

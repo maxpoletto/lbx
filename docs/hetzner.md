@@ -46,7 +46,7 @@ mkdir -m 700 "$trial"
 ./dev lbx init "$trial/master" --server http://127.0.0.1:8011
 mkdir "$trial/master/sample"
 cp lbx/demo_assets/10.jpg "$trial/master/sample/"
-./dev lbx --root "$trial/master" access enable sample --apply
+./dev lbx --root "$trial/master" access show sample --apply
 ```
 
 In a text editor, create `~/lbx-s3-test/credentials` with the following
@@ -169,7 +169,7 @@ Run these commands on the Mac. Check the master’s server URL first.
 
 Check visibility and upload size before running `./dev lbx my-photos sync`.
 Use `"upload_mode": "original"` in the root manifest to store originals.
-In display mode the bucket gets resized JPEGs. Disabled albums also upload.
+In display mode the bucket gets resized JPEGs. Hidden albums also upload.
 After sync, check `my-photos/sources/` in the bucket. Large variants appear
 under `my-photos/variants/` on demand, except when a display upload can be
 reused. Keep separate backups of your originals.
@@ -186,4 +186,6 @@ can exceed the 180-second client timeout on large libraries.
 
 Back up [SQLite and the source objects](deployment.md#backups-and-recovery)
 together. Variants can be rebuilt. `lbx audit` and `--purge` only support
-filesystem storage. `sync --prune` leaves old objects in the bucket.
+filesystem storage. Preview removals with `sync --prune`. Confirming with
+`sync --prune --apply` keeps the objects in the bucket and records their
+names and hashes in the server's SQLite trash.

@@ -81,14 +81,17 @@ underscores, and punctuation.
 Albums add no tags or description by default; tags and other inherited settings
 from parent manifests still apply.
 
-Only the root `manifest.json` is required. **Albums start disabled.**
-Run `./dev lbx --root ./photos access enable trips/norway --apply` to
-enable that album. Omit the path and `--apply` to pick albums from a tree.
-To enable all albums without a local override, set
-`"default_enabled": true` in the root manifest. Omitting that field means
-`false`, including for existing libraries. Check `lbx tree --summary` locally
-and `lbx sync --dry-run` against your server before syncing. Disabled photos
-still upload and stay hidden from viewers.
+Only the root `manifest.json` is required. **Albums start hidden.**
+Run `./dev lbx --root ./photos access show trips/norway --apply`
+to show that album. Omit the path and `--apply` for the tree picker.
+Set `"default_hidden": false` in the root manifest to show albums without
+a local override. Private access rules still apply.
+
+`"hidden": true` hides a directory and its descendants from visitors.
+Hidden albums still upload. To skip uploads, choose which files to
+[sync](#choose-what-to-sync) in the album editor. Review the result
+locally with `lbx tree --summary` and against the server with
+`lbx sync --dry-run`.
 
 ### Name a library
 
@@ -149,7 +152,7 @@ keys. It moves a readable cache and retains any local name and path. The
 move leaves manifests, photo URLs, invitations and the server unchanged.
 If interrupted, repeat the command. Conflicting files stop the move.
 
-### Edit library settings or an album
+### Edit the library, a collection or an album
 
 Point the interactive editor at the library root to review its settings.
 
@@ -160,33 +163,32 @@ Point the interactive editor at the library root to review its settings.
 The root prompts cover the library name, home page heading, author, website
 URL, description, tags, sorting, [featured tags](#gallery-navigation), image
 limits, [video settings](#publish-videos) and [album layout](#album-layout).
-You can also change filename filters, set the album enablement default,
-enable or disable the whole library, and set
-its visibility. For a private library, enter existing sharing key **names**.
-LBX checks them against the private profile during `doctor` or `sync`.
+You can also change filename filters, choose which media to sync, set
+the default for hiding new albums and make the entire library private.
 Only the root manifest changes. Albums keep their local overrides.
 
-To create or update a leaf album's `manifest.json`, use its directory instead.
+Use the same editor for a collection or an album.
 
 ```sh
+./dev lbx album ./photos/trips
 ./dev lbx album ./photos/trips/norway
 ```
 
-The album prompts cover title, description, tags, sort order, highlight and
-title photos, and publishing. Albums with clips or a local `video` setting
-also get video prompts. Use `album --video DIRECTORY` to edit just the video
-settings of the root, a collection or an album.
+Both offer title, description, tags, sort order, media selection and
+access. Albums also offer highlight and title photos. Selecting videos
+adds encoding and backup prompts. Use `album --video DIRECTORY` to edit
+just those settings without changing which files sync.
 
-You can re-enable an album and set it to private in the same edit.
-Review who can see it after sync before saving.
-Disabling a parent hides every descendant. Choosing public for an album
-keeps any private requirements on its parents.
+You can show an album and set it to private in the same edit. Review
+who can see it after sync before saving. Hiding a parent hides every
+descendant. Choosing public for an album keeps any private requirements
+on its parents.
 
 For private access, enter one key name per line. Any one of these keys
 unlocks that level. Press **Tab** for active keys from the private profile.
 See [Private sharing](#private-sharing).
 
-In either mode, **Enter** keeps the current setting. Type `-` to reset it.
+In the editor, **Enter** keeps the current setting. Type `-` to reset it.
 For existing translations, it prompts once per language.
 
 - At the tag prompt, type a new tag or press **Tab** to browse tags used
@@ -243,7 +245,7 @@ or `media` is valid. A manifest caption always wins, including a translation
 or an explicit `"caption": ""` to suppress embedded text. Only the resulting
 caption appears in the lightbox and contributes to caption search.
 
-A directory holds subdirectories or media files, never both. An optional
+A directory holds subdirectories or selected media files, never both. An optional
 local `readme.md` supplies the description
 when the manifest omits it or sets it to empty text, including when there is no
 album manifest.
@@ -304,7 +306,7 @@ card. With JavaScript off, use **Previous** and **Next** to change pages.
 The Collections and Tags menus are available throughout the gallery.
 
 Visitors see a collection only when they can open at least one album
-somewhere inside it. For example, if every album under `2002/` is disabled,
+somewhere inside it. For example, if every album under `2002/` is hidden,
 the year disappears from the gallery. If the albums are private, opening
 a valid sharing link can bring the year back into view.
 
@@ -391,7 +393,7 @@ formats still apply. LBX serves a display image and checks access to that
 exact album and filename. Replacing the file at the same path updates the
 embed on sync. Moving or renaming it requires updating the link.
 
-For a public website, use a public, enabled album. Private images need a
+For a public website, use a public, visible album. Private images need a
 visitor's authorized session cookie. Keep sharing keys out of embed URLs.
 
 ### Choose what to upload
@@ -418,10 +420,9 @@ a separate backup of your originals.**
 
 Display mode requires a positive `max_size`. Raising the limit lets the next
 sync create larger copies from your local files. Changing the mode or size
-can require a whole new set of uploads. Previously stored sources and cached
-images remain on the server even after `--prune`. Use [the disk audit](#audit-server-storage)
-to review them, or start with a fresh server data directory and, for S3,
-an empty prefix.
+can require a whole new set of uploads. The server keeps replaced sources in
+[trash](#review-removals). Use [the disk audit](#audit-server-storage)
+to review local storage and clean up obsolete cached images.
 Restart the server with the updated code before your first display sync.
 
 LBX converts missing display JPEGs in parallel on the master machine. The
@@ -500,8 +501,8 @@ missing JPEG locally to measure it, so it can take longer than `estimate`.
 ### Plan video storage
 
 Use `--video` for a separate, local report before or after enabling video
-sync. If no manifest contains `video`, the report covers all leaf albums.
-Once any manifest sets `video`, the report covers only clips selected for
+sync. If no manifest contains `sync`, the report covers all leaf albums.
+Once any manifest sets `sync`, the report covers only clips selected for
 sync. This lets you measure a single test album. These commands leave the
 master, its cache and the server untouched.
 
@@ -530,7 +531,7 @@ the estimate and also tries Apple's VideoToolbox encoder on macOS.
 ```
 
 - **Video originals** gives the exact total size after deduplication.
-  The scanner includes disabled and private albums and applies inherited
+  The scanner includes hidden and private albums and applies inherited
   filename filters. It checks MP4, MOV, AVI, MPG, MPEG, M4V, MTS, M2TS, MKV
   and WebM files in leaf albums.
 - **Estimated playback MP4s** projects storage for the web copies. A clip
@@ -548,45 +549,53 @@ the temporary MP4 after measuring it. A larger sample helps with varied
 footage. If probing fails, the report identifies the files and marks the
 results as partial. See [how video estimates work](docs/design.md#video-planning).
 
+### Choose what to sync
+
+Run `./dev lbx album ./photos/trips` and choose a value at **Synchronize**.
+The same choices work at the root, in a collection or in an album.
+
+| Editor choice | Manifest field | Effect |
+| --- | --- | --- |
+| **inherit** | Omit `sync` | Use the nearest parent's choice. The root defaults to photos. |
+| **photos** | `"sync": ["photos"]` | Include only photographs. |
+| **videos** | `"sync": ["videos"]` | Include only videos. |
+| **both** | `"sync": ["photos", "videos"]` | Include both kinds of media. |
+| **none** | `"sync": []` | Exclude this directory and its entire subtree. |
+
+A nonempty list replaces the inherited list. For example, select **both**
+at the root, **photos** in `trips` and **both** in `trips/norway` to make
+Norway the only trip with videos. **None** stops traversal. LBX skips all
+child manifests and media under that directory, even if a child selects
+**both**. The local tree marks the excluded directory and omits its contents.
+
+Excluding published media requires [reviewing removals](#review-removals).
+Local files, access rules and child manifests stay intact. To temporarily
+hide an album while continuing to upload it, use `access hide`.
+
 ### Publish videos
 
-Videos are off by default. Install FFmpeg on the master as described
-[above](#plan-video-storage). Restart the updated server before syncing.
-The server needs no video tools.
+Install FFmpeg on the master as described [above](#plan-video-storage).
+Restart the updated server before syncing. It needs no video tools.
 
-**To try one album** in a library with videos off, leave the root manifest
-alone. Choose **display** in the album's video editor, or add `"video": {}`
-to the album's `manifest.json`. If the album has no manifest, create one
-containing `{"video": {}}`. Preview the selected clips and their visibility
-before publishing. Sync still processes changes elsewhere in the library.
+**To try one album**, leave the root manifest alone. Choose **both** in
+that album's editor or add `"sync": ["photos", "videos"]` to its
+`manifest.json`. Preview which clips will be public or private.
+Sync still processes changes elsewhere in the library.
 
 ```sh
-./dev lbx album --video ./photos/trips/norway
+./dev lbx album ./photos/trips/norway
 ./dev lbx estimate ./photos --video --sample 0
 ./dev lbx sync ./photos --dry-run -v
 ```
 
-**To enable videos more broadly**, run the same editor on a collection
-or the root. Each option inherits from the closest manifest that sets it.
-For example, these entries in three different manifests enable videos
-throughout the library, exclude one collection and make one exception.
-
-| Manifest | Entry | Effect |
-| --- | --- | --- |
-| `photos/manifest.json` | `"video": {"max_resolution": 720}` | Publish clips at up to 720p. |
-| `photos/trips/manifest.json` | `"video": {"upload_mode": "disabled"}` | Skip clips in this collection. Photos are unchanged. |
-| `photos/trips/norway/manifest.json` | `"video": {}` | Publish clips in this album at up to 720p. |
-
-Omitting `video` inherits the parent settings. An explicit object opts
-in unless it specifies `"upload_mode": "disabled"`. Below a disabled
-parent, opting back in uses **display** unless you request **original**.
-Other settings, such as resolution, continue to inherit. Type `-` at the
-**Video uploads** prompt to remove the entire local override.
-
-These are the defaults when enabling videos for the first time.
+Each field inside `video` inherits independently. Changing these options
+alone leaves media selection unchanged. Type `-` to reset an individual
+field to its inherited value. This example selects both kinds of media
+and spells out the default video settings.
 
 ```json
 {
+  "sync": ["photos", "videos"],
   "video": {
     "upload_mode": "display",
     "max_resolution": 1080,
@@ -611,7 +620,7 @@ These are the defaults when enabling videos for the first time.
 
 **Review access before publishing.** Videos inherit the same access as
 photos in their album, including albums already public on the server.
-Disabled albums upload too. Use the verbose preview to check each album.
+Hidden albums upload too. Use the verbose preview to check each album.
 
 ```sh
 ./dev lbx sync ./photos --dry-run -v
@@ -646,11 +655,10 @@ original file was an AVI or MOV. Use `/_/video/trips/norway/lake.MOV`
 for the playback MP4 and `/_/raw/trips/norway/lake.MOV` for the poster.
 Both URLs require access to the album.
 
-To stop syncing clips in a subtree, choose **disabled** there. Check for
-descendant manifests that opt back in. LBX keeps video captions and artwork
-selections in the manifests and uses the default album artwork while the
-selected clips are off. Review `sync --dry-run -v` before applying removals
-with `--prune`. Old uploads remain in server storage.
+To stop syncing clips in a collection, choose **photos** there and
+check for albums that explicitly select videos. LBX keeps captions
+and artwork choices in the manifests and falls back to default artwork
+when the selected file is excluded.
 
 ### Validate and sync
 
@@ -662,9 +670,9 @@ For an optional offline check of the entire archive, run
 
 Validation visits the whole tree and reports discovered errors and warnings together, including
 mixed directories found inside other mixed directories. A directory containing
-both photos and subdirectories is an error: move its loose photos into an album
-subdirectory, or move the nested albums out alongside their parent album.
-Errors block the entire sync; warnings such as unsupported files do not. A
+both selected media and subdirectories blocks sync. Move loose files into
+an album subdirectory or move the nested albums alongside their parent.
+Warnings such as unsupported files allow sync to proceed. A
 failed validation makes no server requests and leaves the published gallery
 unchanged. Metadata and hierarchy checks finish before photo hashing begins.
 Use `--verify-images` to also decode images and report corrupt sources together.
@@ -715,9 +723,9 @@ HTTP works for development.
 Sync scans the **whole library**, uses a local stat/hash cache, uploads only
 missing content, and publishes metadata in one SQLite transaction. Editing an
 image is detected even if its manifest stays unchanged. `--rehash` bypasses the
-cache. Removing or moving content requires an explicit `--prune`; review it
-with `--dry-run` first. Interrupted uploads can be retried, and a failed commit
-leaves the previous gallery visible.
+cache. A normal sync stops before uploading if anything would disappear.
+Interrupted uploads can be retried. A failed commit leaves the previous
+gallery visible.
 
 `doctor` and `sync` both start with a recursive inventory and file-size check.
 The terminal shows live file/byte totals while discovering the tree, then a
@@ -733,7 +741,7 @@ By default, `sync` reuses one terminal line and shows the current filename.
 Redirecting stderr hides the live display. Use `sync -v` (`--verbose`) for
 phase summaries, individual warnings, the change counts and each upload path.
 Dry runs and verbose syncs show the server URL and revision, plus existing
-albums that would become enabled or disabled. A change to album visibility
+albums that would become visible or hidden. A change to album visibility
 can require **zero uploads**. Run `sync` to publish it even if the file
 counts are unchanged. Deletion counts and blocking errors are always shown.
 `doctor` lists all warnings and keeps phase summaries when redirected.
@@ -743,7 +751,7 @@ counts are unchanged. Deletion counts and blocking errors are always shown.
 | `estimate` | Plan photo storage or use `--video` to inspect clips and estimate playback sizes. | None. |
 | `benchmark` | Time local display JPEG conversion at several worker counts or use `--video` for MP4 trials. | None. |
 | `tree` | Print the hierarchy and access rules or use `--summary` for totals by collection. Neither reads photo contents. | Read a published revision via `lbx --server URL tree` or `tree --data DIR`. |
-| `doctor` | Validate the tree, rehash included files and probe enabled videos. `--verify-images` also decodes each unique photo. Refreshes the local hash cache. | None. |
+| `doctor` | Validate the tree, rehash included files and probe selected videos. `--verify-images` also decodes each unique photo. Refreshes the local hash cache. | None. |
 | `sync` | Validate the tree, hash changed files and prepare missing display JPEGs, video posters and MP4s. `--rehash` forces all hashes. | Negotiate missing sources, validate and store uploads, and publish metadata. |
 
 To check why a collection is missing from the gallery, run
@@ -755,16 +763,16 @@ names. Albums directly under the library root share the `(root)` row.
 
 ```text
 Visibility by collection (albums / photos)
-Collection          Public         Private        Disabled
+Collection          Public         Private          Hidden
 2002/                0 / 0           0 / 0          3 / 75
 2003/               2 / 40          1 / 10           0 / 0
 Total               2 / 40          1 / 10          3 / 75
-Sync includes disabled albums. The gallery hides them from everyone.
+Sync includes hidden albums. Visitors cannot see them.
 ```
 
 Both reports include inherited settings.
 Public albums are open to everyone. Private albums require matching sharing
-keys. A disabled album or ancestor takes precedence over both. Sync still
+keys. A hidden album or ancestor takes precedence over both. Sync still
 includes those files, but the gallery hides them even from key holders.
 
 You can go straight to `sync`. A full `doctor` run reads every included file
@@ -778,20 +786,45 @@ no upload. LBX caches the result even when a photo has no embedded caption.
 
 `sync --dry-run` scans, hashes and negotiates with the server. It reports the
 bytes to upload and the projected total for stored sources, including
-previous uploads retained after `--prune`. These figures exclude SQLite and
+uploads retained in trash. These figures exclude SQLite and
 the image cache. When videos need uploading, the byte count covers photos
 only and LBX omits the combined total. Use `estimate --video` for a separate
 projection. Dry runs skip video conversion, uploads, publication and local
 cache updates.
 
-If a sync will disable previously enabled albums, LBX warns with album
+If a sync will hide previously visible albums, LBX warns with album
 and photo counts. `sync --dry-run` lists their paths before publication,
 including changes made by editing a manifest by hand. A regular sync
 continues after the warning. Use `--verbose` to list paths during sync.
 
-Sync uses the same HTTP upload protocol for local and remote servers; there is
-currently no local batch-copy/import mode. Uploads are sequential. The server
-checks each file's hash, fully decodes it to detect corruption, extracts image
+### Review removals
+
+Removing, renaming or excluding a directory or file can remove paths
+from the published gallery. Preview the whole sync, then confirm it.
+
+```sh
+./dev lbx sync ./photos --prune
+./dev lbx sync ./photos --prune --apply
+```
+
+**`--prune` alone is a dry run.** Review the server URL and revision,
+removed collections and albums, individual files leaving other albums
+and estimated bytes moving to trash. Shared uploads still in use count
+as zero bytes. The second command rescans the master and publishes all
+changes, including additions. Run both against the same master and server.
+
+Removing media frees no upload space. The server saves the old path,
+filename, metadata and stored object hashes in SQLite trash. Replacing
+an upload at the same path also saves the previous version, even on a
+normal sync. This works for local and S3 storage. Trash has no expiry,
+viewer access or restore command. Restore files on the master and sync
+again to republish them. Back up SQLite alongside your objects.
+
+### Uploads and display limits
+
+Local and remote servers use the same HTTP protocol. Uploads are sequential.
+For photos the server checks each file's hash, fully decodes it to detect
+corruption, extracts image
 metadata, and stores the **uploaded bytes unchanged**. Display mode resizes
 photos locally in parallel while the previous upload completes.
 
@@ -828,15 +861,15 @@ changes. Run the `--data` form on the host with the SQLite database.
 ```text
 Directory         Photos  Access
 ./                   127  Public
-├── 2025/             12  Disabled
-│   └── Winter        12  Disabled
+├── 2025/             12  Hidden
+│   └── Winter        12  Hidden
 └── 2026/            115  Private · (family OR friends)
     ├── Alps          45  Private · (family OR friends) AND hiking
     └── Coast         70  Private · (family OR friends)
 ```
 
 A trailing slash marks a folder. Its count includes every photo in its
-subtree after filename filters, including repeat copies and disabled albums.
+subtree after filename filters, including repeat copies and hidden albums.
 Access includes all inherited restrictions. Expired and revoked keys are
 marked next to their names. The report contains private names but no tokens
 or invitation links.
@@ -851,10 +884,10 @@ choices. Scripted commands work without a terminal.
 
 ```sh
 lbx my-photos access list
-lbx my-photos access show family
-lbx my-photos access show 2026/Alps
-lbx my-photos access show --key family --key hiking
-lbx --server photos.example.org access show family --json
+lbx my-photos access inspect family
+lbx my-photos access inspect 2026/Alps
+lbx my-photos access inspect --key family --key hiking
+lbx --server photos.example.org access inspect family --json
 ```
 
 A key report shows where the key is assigned, the private albums a new
@@ -862,7 +895,7 @@ visitor can open with it and the number of public albums. An album report
 explains inherited rules and lists keys that work alone. In the tree above,
 `family` opens Coast. Alps needs `hiking` as well. Use `--album` or `--key`
 to disambiguate identical names. Add `--json` to either report or `list`.
-For scripts, `show family --paths` prints just the unlocked private albums.
+For scripts, `access inspect family --paths` prints just the unlocked private albums.
 
 ### Create a key and print an invitation
 
@@ -873,7 +906,7 @@ lbx my-photos sync
 lbx my-photos access share trips/norway --key family
 ```
 
-Omit `--expires` for no expiry. In the album editor enable the album, set
+Omit `--expires` for no expiry. In the album editor show the album, set
 visibility to private and add the **key name** `family`. Its **token** stays in the
 private profile. Only the name goes in manifests.
 
@@ -890,32 +923,32 @@ listings require permission on every request.
 
 ### Change several albums together
 
-To make two albums available to family, grant the key and enable both
+To make two albums available to family, grant the key and show both
 albums. Review each batch by omitting `--apply`.
 
 ```sh
 lbx my-photos access grant family 2026/hausstock 2026/rigi
 lbx my-photos access grant family 2026/hausstock 2026/rigi --apply
-lbx my-photos access enable 2026/hausstock 2026/rigi --apply
+lbx my-photos access show 2026/hausstock 2026/rigi --apply
 lbx my-photos sync
 ```
 
 To hide a whole collection temporarily, use its directory path.
 
 ```sh
-lbx my-photos access disable 2026
-lbx my-photos access disable 2026 --apply
+lbx my-photos access hide 2026
+lbx my-photos access hide 2026 --apply
 lbx my-photos sync
 ```
 
 The preview names the albums that will disappear and counts their photos.
 LBX edits only `2026/manifest.json`. All keys and descendant settings stay
-intact. Run `lbx my-photos access enable 2026 --apply` and sync to restore
-the collection. Albums disabled individually stay hidden. If a disabled
-collection blocks an album, include both paths in the same `enable` batch.
+intact. Run `lbx my-photos access show 2026 --apply` and sync to restore
+the collection. Individually hidden albums stay hidden. If a hidden
+collection blocks an album, include both paths in the same `show` batch.
 
-Run `lbx my-photos access enable` for the tree picker. The same picker
-works with `disable`, `grant outdoors` and `remove outdoors`.
+Run `lbx my-photos access show` for the tree picker. The same picker
+works with `hide`, `grant outdoors` and `remove outdoors`.
 Type `2026` and press **Space** on the year to select its eligible albums.
 An album's current access appears next to its name. Checkboxes show pending
 changes. A dash marks a partially selected folder. A dot means no matching
@@ -932,8 +965,8 @@ albums can change on that row. `[F]` marks an edit to the folder itself.
 
 Ctrl-U then Ctrl-N clears the whole selection. **Space** on a year edits
 the selected albums individually. **Ctrl-F** edits the year’s own rule,
-which also applies to future albums. To enable individual albums below
-a disabled folder, select the folder itself first.
+which also applies to future albums. To show individual albums below
+a hidden folder, select the folder itself first.
 
 An explicit path edits that album or collection's own manifest. Use `.`
 for the root. The default is a preview. Add `--apply` to save locally.
@@ -943,15 +976,15 @@ its only local requirement. LBX creates an album manifest if needed and
 preserves other metadata. For an existing private group, `grant` adds the
 key as another alternative. A grant already covered by an ancestor does
 nothing. A blocked grant identifies the ancestor that prevents access.
-You can prepare keys while an album or collection is disabled. Granting
-a key leaves it disabled.
+You can prepare keys while an album or collection is hidden. Granting
+a key leaves it hidden.
 
 Use `lbx my-photos access remove family 2026/rigi --apply` to undo a
 grant without revoking the key. In the remove picker, Ctrl-A selects all
 matching album assignments.
-**Removing the last local key disables the album or collection.** The
+**Removing the last local key hides the album or collection.** The
 preview lists newly hidden albums and counts their photos. Descendants
-keep their settings. If you enable that directory again, only inherited
+keep their settings. If you show that directory again, only inherited
 requirements and any new grants apply there. Without either, it becomes
 public. Revoking a key everywhere leaves the manifest entries in place.
 
@@ -963,7 +996,7 @@ Use NUL-separated paths for a pipeline. This previews adding `friends`
 to the private albums that `family` can open alone.
 
 ```sh
-lbx my-photos access show family --print0 |
+lbx my-photos access inspect family --print0 |
   lbx my-photos access grant friends --from0
 ```
 
@@ -998,7 +1031,7 @@ uploaded bytes. Re-encoding a display JPEG can change its media ID.
 For a faster server restore, also keep a consistent **SQLite snapshot and
 object store**. Pause sync, run `lbx backup --data ./data --output
 /backup/lbx.sqlite3`, then copy `data/objects/` before resuming sync.
-Sync keeps unreferenced objects until you explicitly clean up server storage.
+This preserves the server trash, including versions absent from the master.
 
 ### Audit server storage
 
@@ -1013,11 +1046,11 @@ command previews the cleanup. Add `-v` to list individual files.
 `--purge` alone clears obsolete cached images. That includes redundant
 full-size display JPEGs, sizes and formats no longer in use, and thumbnails
 of photos that have left the library. It keeps current cache entries and all
-uploads. The audit checks live file presence and byte counts without reading
-image contents. Missing or wrong-sized live uploads block cleanup.
+uploads. Missing or wrong-sized live or trash uploads block cleanup.
+The audit checks byte counts without reading file contents.
 
-After a mode change or a sync with `--prune`, unused uploads might include
-your only full-resolution originals. Pause sync and verify your backups
+Unused uploads can include full-resolution originals left by an
+interrupted sync or an older server. Pause sync and verify your backups
 before removing them. Review the expanded preview first.
 
 ```sh
@@ -1025,8 +1058,8 @@ before removing them. Review the expanded preview first.
 ./dev lbx audit --data ./data --include-sources --purge
 ```
 
-Only uploads registered in SQLite and unused by **every** album qualify.
-Private and disabled albums count. Untracked uploads are reported and left
+Only registered uploads with no live or trash references qualify.
+Private and hidden albums count. Untracked uploads are reported and left
 alone. After an interrupted cleanup, the report lists any unused database
 records whose files are gone separately. The same two flags retire those
 records. Audit works with filesystem storage only.

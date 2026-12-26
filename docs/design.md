@@ -30,7 +30,7 @@ local names, including after a restore on another computer.
 | CLI selection | Data source | Available operations |
 | --- | --- | --- |
 | Name, `--root DIR` or discovery inside the master | Master files | Inspect, edit and publish |
-| `--server URL` | Authenticated owner API | Read `status`, `tree`, `access list` and `access show` |
+| `--server URL` | Authenticated owner API | Read `status`, `tree`, `access list` and `access inspect` |
 | `--data DIR` on the server | Local database and objects | Run `serve`, `tree`, `audit` and `backup` |
 
 A remote report uses `LBX_API_KEY` when supplied. Otherwise it requires
@@ -49,7 +49,7 @@ A backup of the master including `.lbx/config.json` can rebuild the server.
 | Arbitrarily nested privacy | Every private node on the path adds a required group. Each group requires one active key. Public descendants do not cancel private ancestors. |
 | Default filter | `include:*`; globs are case-sensitive and match the filename, not the relative path. Child rules run first, then parent rules; first match wins. |
 | Incremental sync | Client always scans the tree; `(size, mtime_ns, ctime_ns)` caches SHA-256 locally. The server revision detects competing publication, not local changes. `--rehash` verifies every file. |
-| Deletion | Compare the complete local snapshot to server metadata. CLI and server both refuse removal without `--prune`. No client deletion history is needed. |
+| Deletion | Compare the complete local snapshot to server metadata. Preview with `--prune` and publish with `--prune --apply`. The server preserves old media references in trash. |
 | Blob deduplication | `sources` is keyed by source hash; many `media` rows reference one source. Derivative keys are separate and derived from hash, output bound, format, and pipeline version. |
 | FTS schema | A real `media.search_text` column backs an external-content FTS5 table with insert/update/delete triggers in the same transaction. |
 | Filename collision | Photo page URLs retain the complete filename, including extension; `(album, filename)` is unique. |
@@ -80,12 +80,12 @@ photos/
       fjord.jpg
 ```
 
-Directories contain subdirectories or supported media, never both. The
+Directories contain subdirectories or selected media, never both. The
 root is always a folder; other leaf directories are albums (including empty
 ones). Only the root manifest is required; folder and album manifests are
 optional, and album manifests can omit the title. Without local metadata,
 an album has its exact directory name as the title, no description, and no
-additional tags. Parent tags, visibility/access requirements, enabled state,
+additional tags. Parent tags, access requirements, hidden ancestors, media selection,
 filtering, sorting, video settings and album layout still apply. LBX ignores
 names starting with a dot and rejects visible symlinks. Validation still
 visits safe children of mixed directories
@@ -99,8 +99,17 @@ are reported without being followed. The top
 `_` namespace and root `robots.txt` are reserved. Unknown manifest fields fail
 validation so a misspelled privacy field cannot quietly become public.
 
-The root-only boolean `default_enabled` defaults to `false`. It applies to
-leaf albums with no local `enabled` field, regardless of their key groups.
+The root-only boolean `default_hidden` defaults to `true`. It applies to
+leaf albums with no local `hidden` field, regardless of their key groups.
+The root and collections default to visible. A hidden ancestor always wins.
+The scanner still processes selected media in hidden directories.
+
+The nearest explicit `sync` list replaces the parent selection. The default
+is `["photos"]`. A list can contain `"photos"` and `"videos"` at most once
+each. An empty list stops traversal even when children have overrides.
+Local reports mark this boundary as excluded. The snapshot omits the
+excluded branch and keeps a root node even when the root selects nothing.
+File filters apply within the selected types.
 
 Root-only fields include `version` (must be `"1"`), `name` (required), `author`,
 `url`, `featured_tags`, `max_size`, `cache_formats` and the photo `upload_mode`.
@@ -146,12 +155,13 @@ without changing the recipient's preference.
 | --- | --- |
 | `title` | Optional; exact directory name for folders/albums, root `name` otherwise. Text or language object. Case and punctuation are preserved. Not inherited. |
 | `description` | Text or language object; missing or empty text falls back to local `readme.md`. Not inherited. Safe CommonMark with HTML disabled. |
-| `enabled` | Defaults to the root’s `default_enabled` for albums and `true` for folders. Every ancestor must also be enabled. |
+| `hidden` | Defaults to `default_hidden` for albums and `false` for folders. Hiding a directory hides all its descendants. |
+| `sync` | Inherited list of media types. An empty list excludes the entire subtree. |
 | `visibility` | Public; private adds an access group to all descendants. |
 | `access` | List of known key names. Required and nonempty when private. |
 | `tags` | Sorted, deduplicated union with parent. |
 | `sort_order` | Child wins; root defaults to `taken`. |
-| `video` | Optional object. Videos start disabled. Each field inherits independently. See [Video delivery](#video-delivery). |
+| `video` | Optional encoding and backup settings. Each field inherits independently. See [Video delivery](#video-delivery). |
 | `thumbnail_shape` | `"original"` keeps photo proportions (default). `"square"` center-crops album thumbnails in the browser. The closest setting wins. |
 | `thumbnail_size` | Maximum displayed width in CSS pixels, an integer from 64 to 1600 (default 320). The grid fits at least two columns and adds one in compact view. Independent of `max_size` and image generation. |
 | `show_captions` | Boolean, default `true`. Show the resolved caption under each album thumbnail, shortened to one line with an ellipsis as needed. |
@@ -190,23 +200,21 @@ Only the selected caption enters the snapshot and search index. The lightbox
 omits titles and captions equal to the filename or its stem. The full filename
 remains in Details. Identical title and caption text appears once as a 16px
 caption. Metadata for absent or filtered files warns. A missing explicit
-cover fails validation. An existing, unfiltered clip with video publishing
-disabled keeps its local metadata. Its cover or banner selection falls back
-to the default in the published snapshot.
+cover fails validation. An existing, unfiltered file excluded by media type
+keeps its local metadata. Its cover or banner selection falls back to the
+default in the published snapshot.
 
-`lbx album <directory>` edits one local manifest. At the root it guides the
-user through site details, tags, sorting, image limits, video settings, album layout,
-filters, enabled state and access. The version stays fixed. A home page
-heading that matches the old library name follows a rename unless edited
-separately. A leaf album gets prompts for title, description, tags, sort
-order, video settings when clips or a local override are present, highlight
-and title photos, enabled state and access. The editor reports inherited
-restrictions and previews visibility after sync.
+`lbx album <directory>` edits one local manifest. The root, collections
+and albums offer title, description, tags, sorting, media selection,
+visibility and access. Selecting videos adds encoding and backup prompts.
+Albums also offer highlight and title photos. At the root, the editor
+covers site details, image limits, album layout, filters and visibility
+defaults. The version stays fixed. A heading matching the old library
+name follows a rename unless edited separately.
 
-`lbx album --video <directory>` edits only the local video object at any
-level, including intermediate collections. Enter preserves inheritance.
-Resetting an individual encoding field restores the inherited value.
-Resetting the upload prompt removes the entire local video object.
+`lbx album --video <directory>` edits only the local video settings.
+Enter keeps a field and `-` resets it to the inherited value. Neither
+action changes which files sync.
 
 The editor works offline. Tag prompts read suggestions from folder, album
 and photo metadata in the master tree without hashing or decoding photos.
@@ -219,7 +227,7 @@ the manifest with an atomic write.
 `tree --summary` prints visibility totals from a master inventory or a
 published revision. A full `doctor` check includes the same report after
 hashing. Each album and its included photos count once under the top-level
-collection or the root for direct leaf albums. Disabled takes precedence over private,
+collection or the root for direct leaf albums. Hidden takes precedence over private,
 then public. Private means at least one effective access requirement,
 regardless of whether a matching key is currently valid.
 
@@ -228,7 +236,7 @@ site ID, revision, sync time, directory hierarchy, effective access groups,
 key names, expiry and photo counts. It excludes tokens, hashes and photo
 metadata. Only sync publishes changes to the gallery.
 
-`tree ROOT` uses the same inventory to print the complete hierarchy.
+`tree ROOT` shows the local hierarchy down to each excluded directory.
 `tree --data DIR` reads one published revision directly from SQLite. Both
 count album entries after filtering, include hidden directories and show
 effective access groups. Each private ancestor adds an AND requirement,
@@ -270,7 +278,7 @@ another reference is private. Deleting every reference makes its route return
 
 The `/_/raw/` route looks up the canonical album path and filename. It
 returns an inline display variant using the same delivery code as `/_/m/`.
-Missing, disabled or inaccessible entries return 404, even if another album
+Missing, hidden or inaccessible entries return 404, even if another album
 publishes the same bytes. The path determines the entry on this route.
 
 Lightbox downloads use the selected album entry's filename stem and the
@@ -291,33 +299,33 @@ random URL-safe values. The private profile holds the secrets, tokens and
 expiry times. Manifests contain key names. Revoking a key preserves its name
 so manifests still validate. Publish all local changes with `sync`.
 
-`lbx access list` and `lbx access show` use the master or an authenticated
+`lbx access list` and `lbx access inspect` use the master or an authenticated
 published catalog. Each private level appends a group of alternatives.
 The report follows the parent chain to identify the source of each group.
-A disabled ancestor blocks all access. The global `--server` selector
+A hidden ancestor blocks all access. The global `--server` selector
 only accepts read-only commands.
 
 The guided menu and explicit commands use the same permission checks.
-`access enable` and `access disable` set the local `enabled` flag on selected
+`access show` and `access hide` set the local `hidden` flag on selected
 directories. They preserve access rules and leave child manifests alone.
-Enabling an album requires any disabled ancestors to be included explicitly.
+Showing an album requires any hidden ancestors to be included explicitly.
 The picker distinguishes selecting matching albums with Space from editing
 the folder itself with Ctrl-F. Both modes preview before saving. For scripts,
 `--from0` accepts NUL-separated paths and `--apply` saves the changes.
 
 On a public album, `grant` creates a private group containing just the
 requested key. For private albums, `grant` and `remove` edit local groups
-and preserve all parent rules. Grants leave enablement unchanged.
-Removing the last local key clears that group and sets `enabled` to
-`false` in the same manifest. The preview resolves the proposed settings
-from the root down. It lists newly disabled albums and counts their
+and preserve all parent rules. Grants leave the hidden flag unchanged.
+Removing the last local key clears that group and sets `hidden` to
+`true` in the same manifest. The preview resolves the proposed settings
+from the root down. It lists newly hidden albums and counts their
 included photos once each. After preview, LBX checks the private profile,
 identity and directory inventory again. It checks each selected manifest
 against the inventoried content before replacing that file atomically.
 An interrupted batch lists completed and pending paths. Repeating the
 command skips satisfied changes. Global revocation updates the private profile.
 
-`lbx access share` checks local manifests, active keys and enabled
+`lbx access share` checks local manifests, active keys and visible
 destinations without hashing photos. Folder links must open at least one
 album. Alias paths resolve to the canonical destination. The CLI reports
 how many other private albums the supplied keys can open, then prints the
@@ -330,7 +338,7 @@ expires after 30 days. Each request checks hashes against current server keys
 and expiry, so revocation applies to existing cookies. Only a trusted configured
 proxy can supply forwarded scheme/host information.
 
-Disabled content returns 404. Locked pages show a generic invitation screen;
+Hidden content returns 404. Locked pages show a generic invitation screen;
 unauthorized image IDs return 404. Listings, counts, folder covers, and search
 exclude content that fails any effective access group. Responses use
 `Cache-Control: private, no-store`, `Vary: Cookie`, no-referrer, noindex/nofollow,
@@ -351,7 +359,7 @@ All operations are owner-authenticated:
 ```
 GET  /_/api/v1/status
 GET  /_/api/v1/catalog
-POST /_/api/v1/sync/negotiate     # snapshot -> revision, missing hashes, storage, diff counts, disabled albums
+POST /_/api/v1/sync/negotiate     # snapshot -> revision, missing hashes, storage, visibility changes, trash preview
 PUT  /_/api/v1/sources/<sha256>   # raw bytes; hash and image verified before insertion
 GET  /_/api/v1/videos/<sha256>    # number of bytes staged so far
 PUT  /_/api/v1/videos/<sha256>    # one chunk with size, offset and optional playback key
@@ -359,8 +367,8 @@ POST /_/api/v1/sync/commit        # {snapshot, revision, prune}
 ```
 
 The snapshot contains site settings, effective nodes, media references, access
-key names, token hashes and expiries, and site identity. It includes every directory and every
-included photo and video. Source bytes are separately
+key names, token hashes and expiries, and site identity. It includes each
+selected directory, photo and video. Source bytes are separately
 negotiated and uploaded once per distinct hash. A local stat cache avoids
 rehashing unchanged media files. Include/exclude changes and ancestor metadata
 changes are still discovered by every scan.
@@ -372,7 +380,7 @@ sizes from the same decoded image used for validation. The server alone
 chooses storage placement. Missing hints leave previews to the first request.
 
 The server validates the entire snapshot at both negotiation and commit.
-Each child of a disabled folder must also be disabled. Each private group
+Each child of a hidden folder must also be hidden. Each private group
 on a parent must still be required by the child, which may narrow the
 accepted keys or add further requirements. An inconsistent snapshot fails
 with HTTP 400 and leaves the published revision unchanged.
@@ -442,8 +450,9 @@ The CLI validates locally before making requests. Dry runs negotiate and print
 diff counts and storage totals without uploading, publishing, or updating
 the local hash cache. The server reports `enabled_albums` and
 `disabled_albums` for paths that are albums in both revisions and change
-effective enablement. The CLI warns before hiding albums. Verbose and
-dry-run output shows the server URL and revision, lists the changed paths
+effective visibility. The wire format and database store the inverse
+of effective `hidden` as `enabled`. The CLI warns before hiding albums.
+Verbose and dry-run output shows the server URL and revision, lists the changed paths
 with their new visibility, and counts the affected photos. These changes
 can be published without uploading any files.
 
@@ -453,11 +462,30 @@ recorded source sizes excluding objects that need replacement. The client
 adds the sizes of distinct missing sources to project total source storage.
 In display mode the dry run encodes missing JPEGs locally. If different
 masters yield identical JPEG bytes, deduplication can reduce storage below
-this projection. It includes interrupted uploads and sources kept after pruning. For a
-stale master, `--prune` really does remove server references absent locally;
-use the preview. No subtree-sync ambiguity exists because only full-library
-sync is supported. Key management edits credentials locally; its server effect
-begins at the next explicit sync.
+this projection. It includes interrupted uploads and sources kept after pruning.
+
+Sync covers the whole master. The CLI refuses to remove paths by default.
+Both `--dry-run` and `--prune` preview the complete sync. Only
+`--prune --apply` sends `prune: true` on commit. Each invocation negotiates
+a new plan. Check that the master is current before confirming removals.
+The preview lists removed directories, counts files in removed albums
+and names individual removals in surviving albums. It estimates bytes
+losing their last live reference across all media roles. New encodings
+can match an existing upload, reducing this estimate.
+
+The commit transaction inserts one row into `trash` per removed or
+replaced media path before updating the live catalog. Each row records
+the publishing revision, time, reason, old album path and filename,
+upload mode, modification time, title, caption, tags and source hash.
+For video the source is the poster. The row also preserves playback and
+optional original hashes, duration and capture time. Caption-only edits
+leave trash unchanged. Viewer queries only use the live catalog.
+
+Trash keeps the stored bytes on disk or in S3 and has no automatic expiry.
+No command restores or empties trash. For manual recovery, the source
+hash identifies the stored object under `sources/<first two hex digits>/<hash>`.
+Display uploads contain only the display copy. Back up SQLite and the
+objects together.
 
 Start the server before running sync. `serve --data` selects the server's
 SQLite/object storage directory; it does not import a master tree and must stay
@@ -603,7 +631,7 @@ backends retain uploads after a photo or album leaves the gallery.
 SQLite snapshot. It follows the same size, format and display JPEG rules as
 the renderer. A purge reserves the SQLite writer while checking references
 and removing files. Uploads write objects under the same lock. Only
-`--purge --include-sources` removes registered uploads with no media references,
+`--purge --include-sources` removes registered uploads without live or trash references,
 along with their display mappings. An older database backup can depend on
 those files, so keep its object backup too. File deletion cannot be rolled
 back. After interruption, run the audit again to finish cleanup.
@@ -616,11 +644,9 @@ upgrading existing installations across future incompatible schema changes.
 ## Video delivery
 
 The root, a collection or a leaf album can set `video` independently of
-photo delivery. With no setting, the root starts disabled and descendants
-inherit. An explicit object overlays the inherited encoding options. An
-omitted `video.upload_mode` keeps an active parent's mode or selects
-`display` when the parent has videos disabled. An explicit `disabled`
-skips clips altogether. Album access and enablement remain independent.
+media selection and access. Each field inherits separately. The default
+`video.upload_mode` is `display`. Use `original` to add a backup. Only
+albums whose `sync` includes `videos` contribute clips.
 See [video settings and examples](../README.md#publish-videos).
 
 The master sends the site default and the effective video settings of
@@ -666,7 +692,7 @@ blocks of at most 256 KiB. Backups have no viewer route.
 
 ## Video planning
 
-Before any manifest sets `video`, `estimate --video` and `benchmark --video`
+Before any manifest sets `sync`, `estimate --video` and `benchmark --video`
 inspect all leaf albums using the display defaults. Once configured, both
 commands use the same selection as sync, including private and hidden
 albums. The scanner applies album filters and ignores hidden files. With
