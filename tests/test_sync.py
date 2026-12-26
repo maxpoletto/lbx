@@ -14,7 +14,7 @@ from lbx.cli import Client, main
 from lbx.db import Conflict, Repository
 from lbx.library import scan
 from lbx.storage import FilesystemStorage
-from lbx.util import LBXError
+from lbx.util import LBXError, write_json
 from lbx.web import create_app
 
 OWNER = {"Authorization": "Bearer " + OWNER_KEY}
@@ -71,7 +71,9 @@ def test_dedup_and_stable_identity_across_move_and_rebuild(library, deployed, tm
     shutil.copyfile(root / "trips/norway/fjord.jpg", root / "trips/norway/duplicate.jpg")
     (root / "trips/norway/fjord.jpg").rename(root / "trips/norway/moved.jpg")
     snapshot, files, _ = scan(root, credentials)
-    assert not repo.plan(snapshot)["missing"]
+    plan = repo.plan(snapshot)
+    assert not plan["missing"]
+    assert plan["trash"]["bytes"] == 0
     repo.commit(snapshot, 1, prune=True)
     rebuilt = Repository(tmp_path / "rebuilt", FilesystemStorage(tmp_path / "rebuilt/objects"))
     for source_hash, path in files.items():
@@ -221,7 +223,7 @@ def test_cli_sync_dry_run_and_real_publish(library, tmp_path, monkeypatch, capsy
     (root / "trips/norway/new.jpg").unlink()
     assert main(arguments) == 1
     assert app.extensions["lbx"].state()["revision"] == 2
-    assert main([*arguments, "--prune"]) == 0
+    assert main([*arguments, "--prune", "--apply"]) == 0
     assert app.extensions["lbx"].state()["revision"] == 3
 
 
@@ -340,3 +342,45 @@ def test_trash_tracks_the_old_filename_and_metadata_only_on_successful_commit(de
             assert entry[key] == old[key]
         for key in ("title", "caption", "tags"):
             assert json.loads(entry[key]) == old[key]
+
+
+def test_prune_previews_entire_sync_and_lists_removals_by_scope(library, deployed, monkeypatch, capsys):
+    root, _, _ = library
+    app, repo, _ = deployed
+    calls = connect_to_test_server(monkeypatch, app)
+    write_json(root / "private/manifest.json", {"sync": []})
+    (root / "trips/norway/fjord.jpg").unlink()
+    photo(root / "trips/norway/new.jpg", "blue")
+    args = ["sync", str(root), "--prune"]
+    cache = profiles.cache_path(root)
+    before = cache.read_bytes() if cache.exists() else None
+    assert main(args) == 0
+    output = capsys.readouterr().out
+    assert "Collection  private" in output and "Album  private/family" in output
+    assert "trips/norway/fjord.jpg" in output and "secret.jpg" not in output
+    assert "Trash" in output and "--prune --apply" in output
+    assert calls == ["sync/negotiate"] and repo.state()["revision"] == 1
+    assert (cache.read_bytes() if cache.exists() else None) == before
+    assert main([*args, "--apply"]) == 0
+    assert calls[-1] == "sync/commit" and repo.state()["revision"] == 2
+    assert app.test_client().get("/private/family").status_code == 404
+    with repo.connect() as db:
+        assert db.execute("SELECT count(*) FROM trash").fetchone()[0] == 2
+
+
+@pytest.mark.parametrize("options", [[], ["--prune", "--dry-run"]])
+def test_invalid_sync_apply_never_contacts_server(library, deployed, monkeypatch, capsys, options):
+    calls = connect_to_test_server(monkeypatch, deployed[0])
+    assert main(["sync", str(library[0]), "--apply", *options]) == 1
+    assert "--apply" in capsys.readouterr().err and not calls
+
+
+def test_prune_requires_server_with_trash(library, deployed, monkeypatch, capsys):
+    root, _, _ = library
+    app, repo, _ = deployed
+    (root / "trips/norway/fjord.jpg").unlink()
+    calls = connect_to_test_server(monkeypatch, app)
+    plan = repo.plan
+    monkeypatch.setattr(repo, "plan", lambda snap: {k: v for k, v in plan(snap).items() if k != "trash"})
+    assert main(["sync", str(root), "--prune", "--apply"]) == 1
+    assert "Upgrade" in capsys.readouterr().err and calls == ["sync/negotiate"]

@@ -92,6 +92,24 @@ def media_hashes(item):
     return item["source_hash"], video.get("playback"), video.get("original")
 
 
+def trash_plan(remote_nodes, removed_nodes, remote, removed, needed, known):
+    """Group whole albums and count each upload losing its last live reference once."""
+    albums = {path: 0 for path in removed_nodes if remote_nodes[path] is not None}
+    files = []
+    for album, filename in removed:
+        if album in albums:
+            albums[album] += 1
+        else:
+            files.append(f"{album}/{filename}")
+    retiring = {sha for hashes in remote.values() for sha in hashes if sha and sha not in needed}
+    return {
+        "collections": sorted(removed_nodes - albums.keys()),
+        "albums": albums,
+        "files": sorted(files),
+        "bytes": sum(known[sha] for sha in retiring),
+    }
+
+
 def stage_media(db, media, revision, *, archive):
     db.execute("""CREATE TEMP TABLE incoming_media(
         album TEXT,filename TEXT,source_hash TEXT,playback_hash TEXT,original_hash TEXT,
@@ -254,6 +272,9 @@ class Repository:
         # will be replaced, so don't count it in both retained and new bytes.
         retained = sum(known.values()) - sum(known.get(h, 0) for h in absent)
         previous = json.loads(state["site"])
+        removed = remote.keys() - local.keys()
+        removed_nodes = remote_nodes.keys() - local_nodes
+        updates = sum(remote[k] != local[k] for k in local.keys() & remote.keys())
         return {
             "upload_mode": mode,
             "mode_changed": bool(state["revision"]) and previous.get("upload_mode", "original") != mode,
@@ -262,10 +283,13 @@ class Repository:
             "missing": missing,
             "retained_source_bytes": retained,
             "add": len(local.keys() - remote.keys()),
-            "update": sum(remote[k] != local[k] for k in local.keys() & remote.keys()),
-            "remove": len(remote.keys() - local.keys()),
-            "removed_videos": sum(remote[k][1] is not None for k in remote.keys() - local.keys()),
-            "remove_nodes": len(remote_nodes.keys() - local_nodes),
+            "update": updates,
+            "remove": len(removed),
+            "removed_videos": sum(remote[k][1] is not None for k in removed),
+            "remove_nodes": len(removed_nodes),
+            "trash": trash_plan(remote_nodes, removed_nodes, remote, removed, needed, known)
+            if removed or removed_nodes or updates
+            else {},
             "disabled_albums": sorted(switched[False]),
             "enabled_albums": sorted(switched[True]),
             "albums": sum(n["kind"] == "album" for n in snapshot["nodes"]),
@@ -351,7 +375,7 @@ class Repository:
             if plan["missing"] or plan.get("video_uploads"):
                 raise Conflict("Source uploads are incomplete; run sync again")
             if (plan["remove"] or plan["remove_nodes"]) and not prune:
-                raise Conflict("Sync would remove content; run with --prune after reviewing --dry-run")
+                raise Conflict("Sync would remove content. Preview with --prune and confirm with --prune --apply")
             if plan["unchanged"]:
                 return dict(plan, revision=revision)
             for row in db.execute("SELECT hash FROM sources WHERE public_id IS NULL").fetchall():

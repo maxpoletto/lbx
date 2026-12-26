@@ -148,7 +148,7 @@ def test_incremental_video_sync(deployed, library, movie, local_encoder, monkeyp
     assert main(args) == 0 and len(local_encoder) == 4 and local_encoder[-1] == "playback"
     configure(root, videos=False)
     assert main(args) == 1
-    assert main([*args, "--prune"]) == 0
+    assert main([*args, "--prune", "--apply"]) == 0
     with repo.connect() as db:
         assert not db.execute("SELECT * FROM videos").fetchall()
 
@@ -374,7 +374,7 @@ def test_local_video_opt_in_and_collection_exclusion(deployed, library, movie, l
     with pytest.raises(LBXError, match="enabled video"):
         repo.plan(snap)
     assert main(args) == 1
-    assert main([*args, "--prune"]) == 0
+    assert main([*args, "--prune", "--apply"]) == 0
     assert app.test_client().get("/_/video/trips/norway/sea.mov").status_code == 404
 
 
@@ -430,6 +430,11 @@ def test_pruned_video_retains_its_poster_playback_and_original(published_movie, 
     root, _, owner = library
     configure(root, videos=False)
     snap, _, _ = scan(root, owner)
+    with repo.connect() as db:
+        size = db.execute("""SELECT sum(byte_size) FROM sources WHERE hash IN (
+            SELECT source_hash FROM media JOIN videos ON media.id=videos.media_id
+            UNION SELECT playback_hash FROM videos UNION SELECT original_hash FROM videos)""").fetchone()[0]
+    assert repo.plan(snap)["trash"]["bytes"] == size
     repo.commit(snap, 2, prune=True)
     audit(repo.data_dir, purge=True, include_sources=True)
     assert "Trash uploads" in capsys.readouterr().out

@@ -180,7 +180,7 @@ def test_client_display_sync_and_retry(library, tmp_path, monkeypatch, capsys):
         assert main(sync) == 0
         assert repo.state()["revision"] == 1
         path.rename(album / "renamed.jpg")
-        assert main([*sync, "--prune"]) == 0
+        assert main([*sync, "--prune", "--apply"]) == 0
         assert len(uploads) == 3
     set_mode(root, 900)
     assert main(sync) == 0

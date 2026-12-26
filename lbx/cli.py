@@ -142,6 +142,10 @@ def remote_report(args, endpoint="catalog"):
 
 
 def sync_library(args):
+    if args.apply and (not args.prune or args.dry_run):
+        raise LBXError("Use --apply only with --prune and without --dry-run")
+    if args.prune and not args.apply:
+        args.dry_run = True
     with ProgressDisplay(enabled=not args.no_progress, compact=not args.verbose) as progress:
         result = _sync_library(args, progress)
     print(result)
@@ -230,6 +234,17 @@ def report_album_changes(plan, snapshot, progress, *, detailed):
             print(message, "Use --dry-run to review paths before syncing.", file=sys.stderr)
 
 
+def report_trash(trash):
+    for path in trash["collections"]:
+        print(f"  Collection  {path}/")
+    for path, count in sorted(trash["albums"].items()):
+        print(f"  Album  {path}  ({count:,} files)")
+    for path in trash["files"]:
+        print(f"  File  {path}")
+    print(f"Trash · ~{byte_size(trash['bytes'])} of uploads losing their last live reference.")
+    print("The server retains filenames, metadata and uploads for removed or replaced media.")
+
+
 def report_video_access(snapshot, *, verbose):
     by_album = Counter(item["album"] for item in snapshot["media"] if "video" in item)
     settings = album_videos(snapshot["site"], snapshot["nodes"])
@@ -283,6 +298,8 @@ def _sync_library(args, progress):
         print(f"Server  {client.server} · revision {plan['revision']}", flush=True)
     report_album_changes(plan, snapshot, progress, detailed=detailed)
     removals = plan["remove"] or plan["remove_nodes"]
+    if (removals or plan["update"]) and "trash" not in plan:
+        raise LBXError("Upgrade the server to retain removed or replaced media in trash before syncing.")
     jobs = video_jobs(snapshot, plan.get("video_uploads", ()))
     uploads = [(h, files[h]) for h in plan["missing"]]
     total_bytes = upload_size(uploads, bound, args.dry_run, progress, args.jobs)
@@ -318,10 +335,14 @@ def _sync_library(args, progress):
             projected = plan["retained_source_bytes"] + total_bytes
             kind = "sources" if display or plan.get("mode_changed") or "videos" in plan else "originals"
             print(f"Server {kind} after sync: {byte_size(projected)} ({projected:,} bytes)")
+        if plan.get("trash") and detailed:
+            report_trash(plan["trash"])
     if args.dry_run:
+        if args.prune or removals:
+            return "Preview only. Use sync --prune --apply to publish the full sync including removals."
         return "Dry run: the server was not changed."
-    if removals and not args.prune:
-        raise LBXError("Content would be removed. Review --dry-run, then use --prune to apply deletions")
+    if removals and not args.apply:
+        raise LBXError("Content would be removed. Preview with sync --prune and confirm with sync --prune --apply")
     if plan["unchanged"]:
         return f"Already up to date (revision {plan['revision']})."
     if uploads:
@@ -331,7 +352,7 @@ def _sync_library(args, progress):
         sync_videos(client, args.root, files, jobs, progress, args.verbose)
     progress.message("Publishing metadata...")
     result = client.request(
-        "POST", "sync/commit", {"snapshot": snapshot, "revision": plan["revision"], "prune": args.prune}
+        "POST", "sync/commit", {"snapshot": snapshot, "revision": plan["revision"], "prune": args.apply}
     )
     return f"Synced. Server revision {result['revision']}."
 
@@ -665,7 +686,10 @@ With LBX_API_KEY set
         action="store_true",
         help="Preview album visibility, file changes and photo upload bytes without publishing",
     )
-    sync.add_argument("--prune", action="store_true", help="Apply deletions detected in the master tree")
+    sync.add_argument(
+        "--prune", action="store_true", help="Preview the full sync including removals. Add --apply to publish"
+    )
+    sync.add_argument("--apply", action="store_true", help="Confirm --prune. Removed media stays in server trash")
     sync.add_argument("--rehash", action="store_true", help="Hash every file rather than trusting the local stat cache")
     sync.add_argument("--no-progress", action="store_true", help="Hide progress output on stderr")
     sync.add_argument(
@@ -769,7 +793,9 @@ its keys work. Only list and inspect accept the read-only --server selector.""",
     audit.add_argument("--data", type=Path, required=True, help="Server data directory used by serve (filesystem only)")
     audit.add_argument("--purge", action="store_true", help="Delete obsolete cached images after checking live uploads")
     audit.add_argument(
-        "--include-sources", action="store_true", help="Also select unused uploads, possibly full-resolution originals"
+        "--include-sources",
+        action="store_true",
+        help="Also select unused uploads, possibly originals. Live and trash uploads are always protected",
     )
     audit.add_argument("-v", "--verbose", action="store_true", help="List obsolete files and their sizes")
     backup = maintain("backup", "Back up SQLite (copy media storage separately)")
