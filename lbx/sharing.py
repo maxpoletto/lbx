@@ -125,7 +125,7 @@ def manage_access(args, report):
             require_terminal()
             print("Tab completes choices. Type ? to list them. Ctrl-C cancels.")
             Access([], keys).list_keys()
-            choices = ["show", *SWITCHES, "create", "grant", "remove", "revoke", "share"]
+            choices = ["inspect", *SWITCHES, "create", "grant", "remove", "revoke", "share"]
             while args.action not in choices:
                 args.action = ask("Action (" + ", ".join(choices) + ") or Enter to finish", choices=choices)
                 if not args.action:
@@ -171,7 +171,7 @@ def edit_access(args, owner_path, owner, tree, access):
         question = "Save changes?"
         if hidden:
             noun = "album" if hidden == 1 else "albums"
-            question = f"Save all changes and disable {hidden} {noun} after sync?"
+            question = f"Save all changes and hide {hidden} {noun} after sync?"
         if ask(question, "y/N").lower() not in ("y", "yes"):
             print("Cancelled. No changes saved.")
             return
@@ -219,7 +219,7 @@ def select_destination(tree, path):
                 node = nodes[parent]
         if node and node["enabled"]:
             return path, node
-        error = "This destination is disabled." if node else "No such folder, album or included file."
+        error = "This destination is hidden." if node else "No such folder, album or included file."
         if not interactive:
             raise LBXError(error)
         print(error)
@@ -241,7 +241,7 @@ def target_access(tree, node, available):
             restricted[album["path"]] = album["acl"]
     if not restricted:
         if not optional:
-            raise LBXError("No enabled album here can be opened with the active keys.")
+            raise LBXError("No visible album here can be opened with the active keys.")
         return node["acl"]
     print("This folder contains albums with additional access requirements.")
     while True:
@@ -313,7 +313,7 @@ def share_link(args, owner, tree, access):
         album["path"].startswith(prefix) and permits(album["enabled"], album["acl"], selected)
         for album, _, _ in tree.albums
     ):
-        raise LBXError("No enabled album here can be opened with these keys")
+        raise LBXError("No visible album here can be opened with these keys")
 
     server = args.url or args.server or os.getenv("LBX_SERVER") or owner["server"]
     parsed = link_server(server, guided and not args.url)

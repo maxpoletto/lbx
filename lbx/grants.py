@@ -8,11 +8,11 @@ from unicodedata import normalize
 
 from .access import Access
 from .credentials import active
-from .library import Inventory, effective_access, inventory, local_enabled
+from .library import Inventory, effective_access, inventory, local_hidden
 from .tree import album_counts, permissions
 from .util import LBXError, digest, read_json, write_json
 
-SWITCHES = {"enable": True, "disable": False}
+SWITCHES = {"show": False, "hide": True}
 
 
 def directory_paths(root, directories, values):
@@ -84,7 +84,7 @@ def set_local_group(data, group):
     else:
         data.pop("visibility", None)
         data.pop("access", None)
-        data["enabled"] = False
+        data["hidden"] = True
 
 
 def report_changes(tree, changes, keys):
@@ -104,7 +104,7 @@ def report_changes(tree, changes, keys):
         if album and node["enabled"] != after["enabled"]:
             affected = visible if after["enabled"] else hidden
             affected[path] = permissions(after if after["enabled"] else node, keys)
-    for affected, description in ((hidden, "Warning: disabling"), (visible, "Enabling")):
+    for affected, description in ((hidden, "Warning: hiding"), (visible, "Showing")):
         if affected:
             count = sum(len(files) for album, files, _ in tree.albums if album["path"] in affected)
             print(
@@ -141,17 +141,17 @@ class AccessEdit:
     def change(self, path, selected):
         data = self.tree.manifests[path]
         if self.action in SWITCHES:
-            enabled = SWITCHES[self.action]
+            hidden = SWITCHES[self.action]
             node = self.access.nodes[path]
-            if enabled:
+            if not hidden:
                 parent = node["parent"]
                 while parent is not None:
-                    if parent not in selected and not self.tree.manifests[parent].get("enabled", True):
-                        raise LBXError(f"Blocked by disabled collection {parent or '.'}. Include it to enable both")
+                    if parent not in selected and self.tree.manifests[parent].get("hidden", False):
+                        raise LBXError(f"Blocked by hidden collection {parent or '.'}. Include it to show both")
                     parent = self.access.nodes[parent]["parent"]
-            if local_enabled(data, self.tree.manifests[""], album=node["kind"] == "album") == enabled:
+            if local_hidden(data, self.tree.manifests[""], album=node["kind"] == "album") == hidden:
                 return None
-            return dict(data, enabled=enabled)
+            return dict(data, hidden=hidden)
 
         group = updated_group(self.access, self.action, self.name, path)
         if group is None:

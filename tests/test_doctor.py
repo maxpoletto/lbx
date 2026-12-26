@@ -11,8 +11,8 @@ from lbx.util import write_json
 def test_visibility_counts_effective_settings_and_included_files(library, capsys):
     root, _, _ = library
     # One disabled ancestor hides both albums, even with a local override.
-    write_json(root / "2002/manifest.json", {"enabled": False, "visibility": "private", "access": ["outer"]})
-    write_json(root / "2002/winter/ski/manifest.json", {"enabled": True})
+    write_json(root / "2002/manifest.json", {"hidden": True, "visibility": "private", "access": ["outer"]})
+    write_json(root / "2002/winter/ski/manifest.json", {"hidden": False})
     photo(root / "2002/winter/ski/a.jpg")
     photo(root / "2002/winter/ski/b.jpg")  # Identical bytes still count twice.
     (root / "2002/summer").mkdir()
@@ -35,13 +35,13 @@ def test_visibility_counts_effective_settings_and_included_files(library, capsys
     rows = [" ".join(line.split()) for line in quick.out.splitlines()]
     assert rows == [
         "Visibility by collection (albums / photos)",
-        "Collection Public Private Disabled",
+        "Collection Public Private Hidden",
         "(root) 1 / 1 0 / 0 0 / 0",
         "2002/ 0 / 0 0 / 0 2 / 2",
         "private/ 0 / 0 1 / 1 0 / 0",
         "trips/ 1 / 1 1 / 1 0 / 0",
         "Total 2 / 2 2 / 2 2 / 2",
-        "Sync includes disabled albums. The gallery hides them from everyone.",
+        "Sync includes hidden albums. Visitors cannot see them.",
     ]
     assert main(["doctor", str(root), "--verify-images"]) == 0
     full = capsys.readouterr()

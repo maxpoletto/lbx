@@ -29,7 +29,7 @@ def prepare_demo(directory, *, server=None):
                 "version": "1",
                 "site_id": credentials["site_id"],
                 "name": "LBX demo",
-                "default_enabled": True,
+                "default_hidden": False,
                 "author": "",
                 "title": "Photo library",
                 "max_size": DEFAULT_MAX_SIZE,

@@ -16,13 +16,14 @@ from .credentials import active, owner_command
 from .grants import report_changes, set_local_group
 from .images import CACHE_FORMATS, DEFAULT_MAX_SIZE, MAX_SIZE_LIMIT, cache_formats
 from .library import (
-    DEFAULT_ENABLED,
+    DEFAULT_HIDDEN,
     EXTENSIONS,
     GRID_DEFAULTS,
     SORTS,
     VIDEO_EXTENSIONS,
     included_by_filters,
     inventory,
+    local_hidden,
     validate_manifest,
 )
 from .util import LBXError, clean_path, read_json, write_json
@@ -40,9 +41,9 @@ class Album:
     movies: list[str]
     inherited_video: dict
     collection: bool = False
-    disabled_by: Path | None = None
+    hidden_by: Path | None = None
     inherited_access: tuple[tuple[str, ...], ...] = ()
-    default_enabled: bool = True
+    default_hidden: bool = False
 
     def artwork_choices(self, data):
         if self.movies and video_settings(data, self.inherited_video):
@@ -61,7 +62,7 @@ def load_album(directory, *, allow_collection=False):
 
     # Walk up from the album so the closest filter and sort settings win.
     filters, tags, sort = [], set(), None
-    disabled_by, access = None, []
+    hidden_by, access = None, []
     ancestors = []
     for folder in (directory, *directory.parents):
         path = folder / "manifest.json"
@@ -82,8 +83,8 @@ def load_album(directory, *, allow_collection=False):
             ancestors.append(data)
             tags.update(data.get("tags", []))
             sort = sort or data.get("sort_order")
-            if not data.get("enabled", True):
-                disabled_by = path
+            if data.get("hidden", False):
+                hidden_by = path
             if data.get("visibility") == "private":
                 access.append(tuple(data["access"]))
         if is_root:
@@ -104,7 +105,7 @@ def load_album(directory, *, allow_collection=False):
             raise LBXError(f"{entry}: symlinks are not supported")
         if entry.is_dir():
             if not allow_collection:
-                raise LBXError(f"{directory}: choose a leaf album or use --video to edit collection video settings")
+                raise LBXError(f"{directory}: expected a leaf album")
             collection = True
         elif entry.is_file() and included_by_filters(entry.name, filters):
             if entry.suffix.lower() in EXTENSIONS:
@@ -123,9 +124,9 @@ def load_album(directory, *, allow_collection=False):
         sorted(movies),
         inherited_video,
         collection=collection,
-        disabled_by=disabled_by,
+        hidden_by=hidden_by,
         inherited_access=tuple(reversed(access)),
-        default_enabled=data.get("default_enabled", DEFAULT_ENABLED),
+        default_hidden=local_hidden({}, data, album=not collection),
     )
 
 
@@ -273,9 +274,9 @@ def edit_number(data, key, label, default, *, video=False):
             return
 
 
-def edit_switch(data, key, label, default):
+def edit_switch(data, key, label, default, *, invert=False):
     while True:
-        current = "yes" if data.get(key, default) else "no"
+        current = "yes" if data.get(key, default) != invert else "no"
         answer = ask(label + " (yes/no)", current, ["yes", "no"]).lower()
         if not answer:
             return
@@ -283,9 +284,13 @@ def edit_switch(data, key, label, default):
             data.pop(key, None)
             return
         if answer in ("y", "yes", "true", "n", "no", "false"):
-            data[key] = answer in ("y", "yes", "true")
+            data[key] = (answer in ("y", "yes", "true")) != invert
             return
         print("Choose yes or no.")
+
+
+def edit_visibility(data, key, label, default):
+    edit_switch(data, key, label, default, invert=True)
 
 
 def edit_list(data, key, label, choices=None):
@@ -313,7 +318,7 @@ def edit_list(data, key, label, choices=None):
         if key == "access" and data.get("visibility") == "private" and not values:
             if original:
                 set_local_group(data, [])
-                print("Clearing the last key also disables this directory.")
+                print("Clearing the last key also hides this directory.")
                 return
             print("Private visibility requires at least one access key.")
             continue
@@ -421,19 +426,19 @@ def edit_library_defaults(data):
     edit_switch(data, "show_photo_numbers", "Show photo numbers?", GRID_DEFAULTS["show_photo_numbers"])
 
     print("\nPublishing settings apply to the whole library.")
-    edit_switch(data, "default_enabled", "Enable albums that have no explicit enabled setting?", DEFAULT_ENABLED)
+    edit_visibility(data, "default_hidden", "Show albums that have no explicit visibility switch?", DEFAULT_HIDDEN)
     print("The first matching filter wins. To replace the list, enter one rule per line, then a blank line.")
     edit_list(data, "filter", "Filename filter (e.g. exclude:*.tif or include:*)")
 
 
 def edit_publishing(album, data, library_name):
-    target = "library" if album.directory == album.root else "album"
-    print("\nDisabled content still syncs but stays hidden from everyone.")
-    if album.disabled_by:
-        print(f"An ancestor disables this album in {album.disabled_by}. Enabling it here cannot override that.")
+    target = "library" if album.directory == album.root else "collection" if album.collection else "album"
+    print("\nHidden content still syncs. Visitors cannot see it.")
+    if album.hidden_by:
+        print(f"An ancestor hides this {target} in {album.hidden_by}. Showing it here cannot override that.")
     for group in album.inherited_access:
         print("Inherited private access requires one of  " + ", ".join(group))
-    edit_switch(data, "enabled", f"Enable the {target}?", album.default_enabled)
+    edit_visibility(data, "hidden", f"Show the {target}?", album.default_hidden)
     edit_field(
         data, "visibility", "Local visibility (public/private, reset to public)", "public", ["public", "private"]
     )
@@ -448,26 +453,27 @@ def edit_publishing(album, data, library_name):
         print("Any one of these keys unlocks this level. Enter one per line, then a blank line.")
         print("Use key names from lbx access. Keep secret tokens out of the manifest.")
         edit_list(data, "access", "Key name", choices)
-    if album.disabled_by or not data.get("enabled", album.default_enabled):
-        print("After sync this will be disabled.")
+    if album.hidden_by or data.get("hidden", album.default_hidden):
+        print("After sync this will be hidden.")
     elif album.inherited_access or data.get("visibility") == "private":
         print("After sync this will be private. Each private level requires a matching key.")
     else:
         print(f"After sync this {target} will be public.")
 
 
-def preview_root(album, data):
-    if not any(data.get(key) != album.manifest.get(key) for key in ("enabled", "default_enabled")):
+def preview_visibility(album, data):
+    if not any(data.get(key) != album.manifest.get(key) for key in ("hidden", "default_hidden")):
         return
     if profiles.manifest_id(album.root):
         try:
             owner = profiles.for_root(album.root)
             tree = inventory(album.root, owner)
-            report_changes(tree, {"": data}, owner.get("access", {}))
+            relative = album.directory.relative_to(album.root).as_posix()
+            report_changes(tree, {"" if relative == "." else relative: data}, owner.get("access", {}))
             return
         except LBXError as exc:
             print(f"Cannot preview individual albums: {exc}", file=sys.stderr)
-    print("Warning: root publishing settings affect the entire library. Check lbx tree before sync.", file=sys.stderr)
+    print("Warning: visibility changes can affect all descendants. Check lbx tree before sync.", file=sys.stderr)
 
 
 def edit_artwork(album, data):
@@ -506,12 +512,13 @@ def edit_metadata(album, data, library_name):
     else:
         if album.movies or "video" in data:
             edit_video(data, album.inherited_video)
-        edit_artwork(album, data)
+        if not album.collection:
+            edit_artwork(album, data)
     edit_publishing(album, data, library_name)
 
 
 def edit_album(directory, *, library_name=None, video_only=False):
-    album = load_album(directory, allow_collection=video_only)
+    album = load_album(directory, allow_collection=True)
     path = album.directory / "manifest.json"
     data = album.manifest.copy()
     is_root = album.directory == album.root
@@ -537,15 +544,15 @@ def edit_album(directory, *, library_name=None, video_only=False):
             if data.get(key) != album.manifest.get(key):
                 value = json.dumps(data[key], ensure_ascii=False) if key in data else "(reset)"
                 print(f"  {key}  {value}")
-        if is_root:
-            preview_root(album, data)
+        if is_root or album.collection:
+            preview_visibility(album, data)
         if ask("Save changes?", "y/N").lower() not in ("y", "yes"):
             print("Cancelled. No changes saved.")
             return
     except (KeyboardInterrupt, EOFError):
         raise LBXError("Cancelled. No changes saved.") from None
 
-    if load_album(album.directory, allow_collection=video_only) != album:
+    if load_album(album.directory, allow_collection=True) != album:
         raise LBXError("Manifest or album contents changed during editing. No changes saved. Please try again.")
     write_json(path, data, mode=path.stat().st_mode & 0o777 if path.exists() else 0o644)
     print(f"Saved {path}")

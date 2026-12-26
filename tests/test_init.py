@@ -63,7 +63,7 @@ def test_init_shows_commands_for_the_new_profile(tmp_path, monkeypatch, capsys, 
     output = capsys.readouterr().out
     selector = "my-photos" if named else "--root 'my photos'"
     assert f"lbx {selector} serve --data" in output
-    assert f"lbx {selector} access enable" in output
+    assert f"lbx {selector} access show" in output
     assert ("lbx my-photos sync" if named else "lbx sync 'my photos'") in output
 
 

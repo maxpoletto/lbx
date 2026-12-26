@@ -160,7 +160,7 @@ def test_edit_root_guides_library_and_inherited_settings(library, monkeypatch, c
         "version": "1",
         "site_id": credentials["site_id"],
         "name": "Archive",
-        "default_enabled": False,
+        "default_hidden": True,
         "title": "Archive",
         "author": "A. Photographer",
         "url": "https://example.org",
@@ -341,7 +341,7 @@ def test_enable_album_and_assign_private_labels_in_one_edit(library, monkeypatch
     directory = root / "2002/mountains"
     photo(directory / "snow.jpg")
     path = directory / "manifest.json"
-    write_json(path, {"enabled": False, "aliases": ["old"]})
+    write_json(path, {"hidden": True, "aliases": ["old"]})
     before = owner.read_bytes()
     assert (
         run_editor(monkeypatch, directory, "", "", "", "", "", "", "yes", "private", "?", "missing", "inner", "", "y")
@@ -350,15 +350,15 @@ def test_enable_album_and_assign_private_labels_in_one_edit(library, monkeypatch
     output = capsys.readouterr().out
     assert "Choose an active key" in output and "will be private" in output
     assert "inner-secret" not in output
-    assert read_json(path) == {"aliases": ["old"], "enabled": True, "visibility": "private", "access": ["inner"]}
+    assert read_json(path) == {"aliases": ["old"], "hidden": False, "visibility": "private", "access": ["inner"]}
     assert owner.read_bytes() == before
     snapshot, _, _ = scan(root, credentials)
     node = next(n for n in snapshot["nodes"] if n["path"] == "2002/mountains")
     assert node["enabled"] and node["acl"] == [["inner"]]
     assert run_editor(monkeypatch, directory, "", "", "", "", "", "", "n", "", "", "y") == 0
-    assert read_json(path)["enabled"] is False
+    assert read_json(path)["hidden"] is True
     assert run_editor(monkeypatch, directory, "", "", "", "", "", "", "-", "", "", "y") == 0
-    assert "enabled" not in read_json(path)
+    assert "hidden" not in read_json(path)
 
 
 def test_album_reports_effective_inherited_settings(library, monkeypatch, capsys):
@@ -368,10 +368,10 @@ def test_album_reports_effective_inherited_settings(library, monkeypatch, capsys
     assert run_editor(monkeypatch, directory, "", "", "", "", "yes", "public", "y") == 0
     output = capsys.readouterr().out
     assert "outer" in output and "will be private" in output
-    write_json(directory.parent / "manifest.json", {"enabled": False})
+    write_json(directory.parent / "manifest.json", {"hidden": True})
     assert run_editor(monkeypatch, directory, "", "", "", "", "", "") == 0
     output = capsys.readouterr().out
-    assert "cannot override" in output and "will be disabled" in output
+    assert "cannot override" in output and "will be hidden" in output
 
 
 @pytest.mark.parametrize("answers,code", [(["New", ""], 1), (["New", "", "", "", "", "", "", "", "", "n"], 0)])

@@ -201,7 +201,7 @@ def select(args):
     if args.remote:
         if (
             args.command not in {"tree", "status"}
-            and not (args.command == "access" and args.action in {"list", "show"})
+            and not (args.command == "access" and args.action in {"list", "inspect"})
         ) or any(getattr(args, option, None) for option in ("root", "data", "server")):
             raise LBXError("--server selects a read-only report. Choose a local master for edits and sync.")
         return

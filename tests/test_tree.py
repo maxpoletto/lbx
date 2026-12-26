@@ -13,7 +13,7 @@ def test_local_tree_counts_filtered_files_and_inherited_access(library, capsys):
     credentials["access"]["guest"] = {"token": "guest-" + "x" * 32, "expires_at": 0}
     write_json(owner_path, credentials, private=True)
     write_json(root / "private/manifest.json", {"visibility": "private", "access": ["outer", "guest"]})
-    write_json(root / "trips/manifest.json", {"filter": ["exclude:skip*"], "enabled": False})
+    write_json(root / "trips/manifest.json", {"filter": ["exclude:skip*"], "hidden": True})
     photo(root / "trips/norway/skip.jpg")
     photo(root / "trips/norway/twin.jpg")  # Same bytes still count twice.
     (root / "trips/山").mkdir()
@@ -29,11 +29,11 @@ def test_local_tree_counts_filtered_files_and_inherited_access(library, capsys):
         "├── loose 1 Public",
         "├── private/ 1 Private · (guest [revoked] OR outer)",
         "│ └── family 1 Private · (guest [revoked] OR outer) AND inner [expired]",
-        "└── trips/ 2 Disabled",
-        "├── norway 2 Disabled",
-        "└── 山 0 Disabled",
+        "└── trips/ 2 Hidden",
+        "├── norway 2 Hidden",
+        "└── 山 0 Hidden",
     ]
-    assert all(wcswidth(row.split("Disabled")[0]) == lines[0].index("Access") for row in lines[-3:])
+    assert all(wcswidth(row.split("Hidden")[0]) == lines[0].index("Access") for row in lines[-3:])
     assert "secret-" not in result.out and "guest-" not in result.out
     assert not profiles.cache_path(root).exists()
 
@@ -43,15 +43,15 @@ def test_published_tree_matches_master_until_local_edits(library, deployed, caps
     _, repo, _ = deployed
     assert main(["tree", str(root)]) == 0
     local = capsys.readouterr().out
-    write_json(root / "trips/manifest.json", {"enabled": False})
+    write_json(root / "trips/manifest.json", {"hidden": True})
     assert main(["tree", str(root)]) == 0
-    assert "Disabled" in capsys.readouterr().out
+    assert "Hidden" in capsys.readouterr().out
     owner_path.unlink()
     assert main(["tree", "--data", str(repo.data_dir)]) == 0
     published = capsys.readouterr().out
     assert published == "Server revision 1\n" + local
     assert "Private · outer AND inner" in published
-    assert "Disabled" not in published
+    assert "Hidden" not in published
 
 
 def test_visibility_summary_matches_doctor_and_tracks_unsynced_changes(library, deployed, capsys):
@@ -61,7 +61,7 @@ def test_visibility_summary_matches_doctor_and_tracks_unsynced_changes(library, 
     report = capsys.readouterr().out
     assert main(["doctor", str(root), "--no-progress"]) == 0
     assert report in capsys.readouterr().out
-    write_json(root / "trips/manifest.json", {"enabled": False})
+    write_json(root / "trips/manifest.json", {"hidden": True})
     assert main(["tree", "--summary", str(root)]) == 0
     assert "trips/ 0 / 0 0 / 0 1 / 1" in " ".join(capsys.readouterr().out.split())
     owner_path.unlink()

@@ -79,7 +79,7 @@ def library(tmp_path):
     credentials_path = initialize(root, name="Our photographs", author="A photographer")
     # Viewer and workflow fixtures start with a visible gallery.
     manifest = root / "manifest.json"
-    write_json(manifest, dict(read_json(manifest), default_enabled=True))
+    write_json(manifest, dict(read_json(manifest), default_hidden=False))
     credentials = read_json(credentials_path)
     credentials["api_key"] = OWNER_KEY
     credentials["access"] = {

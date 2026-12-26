@@ -33,10 +33,10 @@ GRID_DEFAULTS = {
     "show_captions": True,
     "show_photo_numbers": True,
 }
-DEFAULT_ENABLED = False
+DEFAULT_HIDDEN = True
 ROOT_FIELDS = {
     "site_id",
-    "default_enabled",
+    "default_hidden",
     "version",
     "name",
     "author",
@@ -53,7 +53,7 @@ FIELDS = {
     "video",
     "title",
     "description",
-    "enabled",
+    "hidden",
     "visibility",
     "access",
     "tags",
@@ -142,8 +142,8 @@ def validate_site(site):
     for key in ("author", "url"):
         if key in site and not isinstance(site[key], str):
             raise LBXError(f"{key} must be text")
-    if "default_enabled" in site and type(site["default_enabled"]) is not bool:
-        raise LBXError("default_enabled must be true or false")
+    if "default_hidden" in site and type(site["default_hidden"]) is not bool:
+        raise LBXError("default_hidden must be true or false")
     video_settings(site)
     validate_image_settings(site)
     validate_featured_tags(site)
@@ -188,8 +188,8 @@ def validate_manifest(manifest, *, root, album):
     for key in PHOTO_FIELDS:
         if manifest.get(key) is not None and not isinstance(manifest[key], str):
             raise LBXError(f"{key} must be a filename or null")
-    if "enabled" in manifest and type(manifest["enabled"]) is not bool:
-        raise LBXError("enabled must be true or false")
+    if "hidden" in manifest and type(manifest["hidden"]) is not bool:
+        raise LBXError("hidden must be true or false")
     validate_grid(manifest)
     if manifest.get("visibility", "public") not in ("public", "private"):
         raise LBXError("visibility must be public or private")
@@ -282,14 +282,14 @@ def stamp(stat):
     return [stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns]
 
 
-def local_enabled(manifest, site, *, album):
-    default = site.get("default_enabled", DEFAULT_ENABLED) if album else True
-    return manifest.get("enabled", default)
+def local_hidden(manifest, site, *, album):
+    default = site.get("default_hidden", DEFAULT_HIDDEN) if album else False
+    return manifest.get("hidden", default)
 
 
 def effective_access(manifest, parent, site, *, album):
     """Resolve the same inherited rules for inventory and proposed edits."""
-    enabled = local_enabled(manifest, site, album=album) and (parent is None or parent["enabled"])
+    enabled = not local_hidden(manifest, site, album=album) and (parent is None or parent["enabled"])
     acl = list(parent["acl"]) if parent else []
     if manifest.get("visibility") == "private":
         acl.append(sorted(set(manifest["access"])))

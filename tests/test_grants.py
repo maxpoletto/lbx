@@ -55,11 +55,11 @@ def test_never_widen_parents_or_activate_hidden_albums(batch, capsys):
     assert "blocked by private" in capsys.readouterr().err
     assert main([*access, "grant", "outer", "private/family", "--apply"]) == 0
     assert read_json(root / "private/manifest.json")["access"] == ["outer"]
-    assert main([*access, "show", "outer", "--paths"]) == 0
+    assert main([*access, "inspect", "outer", "--paths"]) == 0
     assert "private/family" in capsys.readouterr().out
-    write_json(root / "private/manifest.json", {"enabled": False})
+    write_json(root / "private/manifest.json", {"hidden": True})
     assert main([*access, "grant", "friends", "private/family", "--apply"]) == 0
-    assert not read_json(root / "private/manifest.json")["enabled"]
+    assert read_json(root / "private/manifest.json")["hidden"]
     assert main([*access, "revoke", "friends", "--apply"]) == 0
     assert main([*access, "grant", "friends", "Rigi", "--apply"]) == 1
 
@@ -246,7 +246,7 @@ def test_grant_makes_public_albums_private_in_one_reviewed_batch(batch, capsys):
     assert read_json(existing) == {**original, "visibility": "private", "access": ["outer"]}
     assert existing.stat().st_mode & 0o777 == 0o640
     assert read_json(root / "Rigi/manifest.json")["access"] == ["inner", "outer"]
-    assert main([*access, "show", "outer", "--paths"]) == 0
+    assert main([*access, "inspect", "outer", "--paths"]) == 0
     assert capsys.readouterr().out.splitlines() == ["2026/hausstock", "Rigi", "trips/norway"]
 
 
@@ -287,12 +287,12 @@ def test_removing_last_local_key_disables_even_under_a_private_parent(batch, cap
     args = [*access, "remove", "inner", "Rigi", "private/family"]
     assert main(args) == 0
     preview = capsys.readouterr().err
-    assert "Private · inner → Disabled" in preview
-    assert "Private · outer AND inner → Disabled · outer" in preview
+    assert "Private · inner → Hidden" in preview
+    assert "Private · outer AND inner → Hidden · outer" in preview
     assert read_json(root / "Rigi/manifest.json")["access"] == ["inner"]
     assert main([*args, "--apply"]) == 0
-    assert read_json(root / "Rigi/manifest.json") == {"title": "Rigi", "enabled": False}
-    assert read_json(root / "private/family/manifest.json") == {"title": "Secret album", "enabled": False}
+    assert read_json(root / "Rigi/manifest.json") == {"title": "Rigi", "hidden": True}
+    assert read_json(root / "private/family/manifest.json") == {"title": "Secret album", "hidden": True}
     assert read_json(root / "private/manifest.json")["access"] == ["outer"]
     assert read_json(root / "Winter hike/manifest.json")["access"] == ["inner"]
     assert owner.read_bytes() == keys
@@ -311,5 +311,5 @@ def test_guided_removal_warns_before_disabling_albums(batch, monkeypatch):
 
     monkeypatch.setattr("lbx.sharing.ask", decline)
     assert main([*access, "remove", "inner"]) == 0
-    assert "disable 2 albums" in prompts[-1]
+    assert "hide 2 albums" in prompts[-1]
     assert read_json(root / "Rigi/manifest.json")["access"] == ["inner"]

@@ -20,7 +20,7 @@ def test_collection_with_only_disabled_albums_disappears_after_sync(deployed, li
     (path / "snow.jpg").write_bytes((root / "trips/norway/fjord.jpg").read_bytes())
 
     def publish(enabled):
-        write_json(path / "manifest.json", {"enabled": enabled})
+        write_json(path / "manifest.json", {"hidden": not enabled})
         snapshot, _, _ = scan(root, credentials)
         repo.commit(snapshot, repo.state()["revision"])
 

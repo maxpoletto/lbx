@@ -72,8 +72,8 @@ class AlbumSelection:
         self.rows = [(path, label) for path, label in directory_rows(visible) if path or include_root]
 
     def update_folders(self):
-        # Selecting a disabled folder can make its children eligible to enable.
-        if self.edit.action == "enable":
+        # Selecting a hidden folder can make its children eligible to show.
+        if self.edit.action == "show":
             cursor = self.cursor
             self.refresh()
             self.filter(self.query)

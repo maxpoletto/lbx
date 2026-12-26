@@ -181,12 +181,12 @@ def test_guided_share_cancels_or_rejects_unavailable_content(library, monkeypatc
     credentials["access"]["outer"]["expires_at"] = 0
     write_json(owner, credentials, private=True)
     assert guided(monkeypatch, args) == 1
-    write_json(root / "private/family/manifest.json", {"enabled": False})
+    write_json(root / "private/family/manifest.json", {"hidden": True})
     assert guided(monkeypatch, args) == 1
     assert guided(monkeypatch, ["--root", root, "access", "share", "private"]) == 1
     output = capsys.readouterr()
     assert "Cancelled" in output.out and "No active key" in output.err
-    assert "disabled" in output.err and "No enabled album" in output.err
+    assert "hidden" in output.err and "No visible album" in output.err
     assert "key=" not in output.out + output.err
     assert "inner-secret" not in output.out + output.err
 
@@ -229,7 +229,7 @@ def test_scripted_sharing_checks_scope_aliases_and_key_status(library, capsys):
     assert main([*args, "trips/norway", "--key", "inner", "--key", "outer"]) == 0
     out = capsys.readouterr()
     assert "1 other private album" in out.err and "secret" not in out.err
-    write_json(root / "trips/manifest.json", {"enabled": False})
+    write_json(root / "trips/manifest.json", {"hidden": True})
     assert main([*args, "north"]) == 1
 
 

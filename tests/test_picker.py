@@ -18,7 +18,7 @@ def access(library):
     root, _, owner = library
     for album in ["2025/ski", "2026/Alps/Rigi", "2026/Alps/Hausstock", "2026/Bös Fülen", "2026/hidden"]:
         photo(root / album / "pic.jpg")
-    write_json(root / "2026/hidden/manifest.json", {"enabled": False})
+    write_json(root / "2026/hidden/manifest.json", {"hidden": True})
     tree = inventory(root, owner)
     return tree, Access(tree.nodes, owner["access"])
 
@@ -42,7 +42,7 @@ def test_tree_distinguishes_blocked_disabled_and_available(access):
         "trips/norway",
     }
     assert "blocked by private" in view.status["private/family"]
-    assert "Disabled" in view.status["2026/hidden"]
+    assert "Hidden" in view.status["2026/hidden"]
     assert "Public" in view.status["2026/Bös Fülen"]
 
 
@@ -81,25 +81,25 @@ def test_folder_marker_and_navigation(access):
 
 def test_switch_picker_can_choose_a_folder_itself_or_selected_albums(access):
     def disable(keys):
-        return pick(access, keys, "disable", None)
+        return pick(access, keys, "hide", None)
 
     assert disable("2026\x06") == ["2026"]
     assert disable("2026\x06\x0e") == []
     assert disable("2026 ") == ["2026/Alps/Hausstock", "2026/Alps/Rigi", "2026/Bös Fülen"]
     assert disable("2026\x01") == disable("2026 ")
-    assert pick(access, "\x01", "enable", None) == ["2026/hidden"]
+    assert pick(access, "\x01", "show", None) == ["2026/hidden"]
     assert pick(access, "private\x06", "remove", "outer") == ["private"]
 
 
 def test_selecting_a_disabled_ancestor_unblocks_its_albums_in_picker(library):
     root, _, owner = library
-    write_json(root / "trips/manifest.json", {"enabled": False})
+    write_json(root / "trips/manifest.json", {"hidden": True})
     photo(root / "trips/hidden/photo.jpg")
-    write_json(root / "trips/hidden/manifest.json", {"enabled": False})
+    write_json(root / "trips/hidden/manifest.json", {"hidden": True})
     tree = inventory(root, owner)
     access = tree, Access(tree.nodes, owner["access"])
-    view = AlbumSelection(AccessEdit(*access, "enable"))
-    assert "disabled collection trips" in view.status["trips/hidden"]
-    assert pick(access, "trips\x01", "enable", None) == []
-    assert pick(access, "trips\x06\x01", "enable", None) == ["trips", "trips/hidden"]
-    assert pick(access, "trips\x06\x01\x06", "enable", None) == []
+    view = AlbumSelection(AccessEdit(*access, "show"))
+    assert "hidden collection trips" in view.status["trips/hidden"]
+    assert pick(access, "trips\x01", "show", None) == []
+    assert pick(access, "trips\x06\x01", "show", None) == ["trips", "trips/hidden"]
+    assert pick(access, "trips\x06\x01\x06", "show", None) == []

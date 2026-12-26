@@ -181,7 +181,7 @@ def test_size_cap_orientation_and_exif_stripping(deployed, library):
         "version": "1",
         "name": "Our photographs",
         "max_size": 128,
-        "default_enabled": True,
+        "default_hidden": False,
     }
     write_json(root / "manifest.json", manifest)
     photo(root / "trips/norway/portrait.jpg", "gold", orientation=6)

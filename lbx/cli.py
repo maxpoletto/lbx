@@ -15,7 +15,7 @@ from .credentials import owner_command
 from .db import Repository
 from .images import DEFAULT_MAX_SIZE, MAX_UPLOAD_BYTES, cache_formats
 from .library import (
-    DEFAULT_ENABLED,
+    DEFAULT_HIDDEN,
     EXTENSIONS,
     LibraryValidationError,
     inventory,
@@ -50,7 +50,7 @@ def initialize(root, *, name="My photographs", author="", library=None, server=N
     else:
         manifest = {
             "version": "1",
-            "default_enabled": DEFAULT_ENABLED,
+            "default_hidden": DEFAULT_HIDDEN,
             "name": name,
             "author": author,
             "title": name,
@@ -211,9 +211,9 @@ def send_uploads(client, uploads, bound, total_bytes, progress, args, *, preview
 
 
 def report_album_changes(plan, snapshot, progress, *, detailed):
-    for field, action in (("disabled_albums", "hide"), ("enabled_albums", "enable")):
+    for field, action in (("disabled_albums", "hide"), ("enabled_albums", "show")):
         paths = plan.get(field)
-        if not paths or (action == "enable" and not detailed):
+        if not paths or (action == "show" and not detailed):
             continue
         progress.clear()
         changed = set(paths)
@@ -237,7 +237,7 @@ def report_video_access(snapshot, *, verbose):
     totals = Counter()
     for path, count in by_album.items():
         totals[states[path]] += count
-    print("Video access after sync: " + " · ".join(f"{totals[key]} {key}" for key in ("public", "private", "disabled")))
+    print("Video access after sync: " + " · ".join(f"{totals[key]} {key}" for key in ("public", "private", "hidden")))
     if verbose:
         for path, count in sorted(by_album.items()):
             mode = settings[path]["upload_mode"]
@@ -445,7 +445,7 @@ def parser():
         description="""Publish a photo directory as a self-hosted gallery.
 
 Keep photos in leaf albums and set library defaults in the root manifest.json.
-Albums start disabled. Use access enable to choose which ones to show.
+Albums start hidden. Use access show to choose which ones to show.
 Run serve with a separate data directory. Preview changes with sync --dry-run
 on the master computer, then run sync to publish.
 
@@ -527,15 +527,15 @@ the master. Use lbx library add to register an existing library.""",
 
     album = setup(
         "album",
-        "Edit library settings, album metadata and visibility",
+        "Edit the library, a collection or an album",
         description="Choose the library root for site settings, video uploads and album defaults, "
-        "or a leaf album for its title, description, tags, sort order, highlight photo and title banner. "
-        "Both let you enable or disable publishing, choose public or private "
+        "a collection for inherited options, or a leaf album for metadata and artwork. "
+        "At any level, show or hide content, choose public or private "
         "visibility and assign key names created with lbx access. "
         "Use --video to edit video settings alone at any level. "
         "Press Tab to complete tags and choices. Review changes before saving.",
     )
-    album.add_argument("directory", type=Path, nargs="?", help="Library root, leaf album or collection with --video")
+    album.add_argument("directory", type=Path, nargs="?", help="Library root, collection or album")
     album.add_argument(
         "--video",
         action="store_true",
@@ -547,15 +547,15 @@ the master. Use lbx library add to register an existing library.""",
         "Show media counts and permissions, or totals with --summary",
         description="A library name or path shows the local master, including unpublished edits. "
         "Use tree --data DIR or lbx --server URL tree to inspect a published revision. "
-        "Both views include private and disabled albums. "
+        "Both views include private and hidden albums. "
         "Folder totals include descendants. Each AND group requires one active key. "
-        "Use lbx album for one album or lbx access for bulk changes.",
+        "Use lbx album for one directory or lbx access for bulk changes.",
     )
     source = tree.add_mutually_exclusive_group()
     source.add_argument("root", type=Path, nargs="?", help="Master library to inventory without hashing files")
     source.add_argument("--data", type=Path, help="Read the SQLite database in a server data directory")
     tree.add_argument(
-        "--summary", action="store_true", help="Count public, private and disabled albums and media by collection"
+        "--summary", action="store_true", help="Count public, private and hidden albums and media by collection"
     )
 
     doctor = inspect(
@@ -665,7 +665,7 @@ With LBX_API_KEY set
     sync.add_argument(
         "--dry-run",
         action="store_true",
-        help="Preview album enablement, file changes and photo upload bytes without publishing",
+        help="Preview album visibility, file changes and photo upload bytes without publishing",
     )
     sync.add_argument("--prune", action="store_true", help="Apply deletions detected in the master tree")
     sync.add_argument("--rehash", action="store_true", help="Hash every file rather than trusting the local stat cache")
@@ -680,21 +680,21 @@ With LBX_API_KEY set
 
     access = sharing(
         "access",
-        "Enable or disable content, manage keys and print invitations",
+        "Show or hide content, manage keys and print invitations",
         formatter_class=argparse.RawDescriptionHelpFormatter,
         description="""Run lbx access inside a master for a guided menu with Tab completion.
-Albums start disabled by default. Grant keys before enabling private albums.
-Use lbx album to edit one album or set default_enabled at the root.
+Albums start hidden by default. Grant keys before showing private albums.
+Use lbx album to edit one directory or set default_hidden at the root.
 Run sync to publish local changes.
 Each private level requires one active key. A link grants access wherever
-its keys work. Only list and show accept the read-only --server selector.""",
+its keys work. Only list and inspect accept the read-only --server selector.""",
         epilog="""Examples
   lbx my-photos access list
-  lbx --root ./photos access show family
-  lbx --server photos.example.org access show 2026/rigi
+  lbx --root ./photos access inspect family
+  lbx --server photos.example.org access inspect 2026/rigi
   lbx my-photos access grant family 2026/hausstock 2026/rigi --apply
-  lbx my-photos access enable 2026/hausstock 2026/rigi --apply
-  lbx my-photos access disable 2026
+  lbx my-photos access show 2026/hausstock 2026/rigi --apply
+  lbx my-photos access hide 2026
   lbx my-photos access share 2026/rigi --key family""",
     )
     access.set_defaults(
@@ -715,23 +715,23 @@ its keys work. Only list and show accept the read-only --server selector.""",
     actions = access.add_subparsers(dest="action")
     for action, description in (
         ("list", "List key names, status and expiry"),
-        ("show", "Show albums for a key or explain an album's access requirements"),
+        ("inspect", "Show albums for a key or explain an album's access requirements"),
         ("create", "Create a named key locally. Run sync to publish"),
-        ("enable", "Enable albums or collections with their existing permissions"),
-        ("disable", "Hide albums or collections and preserve all keys and descendant settings"),
-        ("grant", "Add a local key without enabling disabled albums or collections"),
-        ("remove", "Remove a local key. Removing the last key disables the album or collection"),
+        ("show", "Show albums or collections with their existing permissions"),
+        ("hide", "Hide albums or collections and preserve all keys and descendant settings"),
+        ("grant", "Add a local key without showing hidden albums or collections"),
+        ("remove", "Remove a local key. Removing the last key hides the album or collection"),
         ("revoke", "Invalidate a key everywhere after sync. Preview unless --apply is supplied"),
         ("share", "Print an invitation to a folder, album, photo or video using local keys"),
     ):
         command = actions.add_parser(action, help=description, description=description + ".")
-        if action in ("list", "show"):
+        if action in ("list", "inspect"):
             command.add_argument("--json", action="store_true", help="Print a machine-readable report")
         if action in ("create", "revoke", "grant", "remove"):
             command.add_argument("key", nargs="?", help="Key name. Omit to choose interactively.")
-        if action in ("revoke", "grant", "remove", "enable", "disable"):
+        if action in ("revoke", "grant", "remove", "show", "hide"):
             command.add_argument("--apply", action="store_true", help="Write local changes. Run sync to publish.")
-        if action in ("grant", "remove", "enable", "disable"):
+        if action in ("grant", "remove", "show", "hide"):
             command.add_argument(
                 "albums",
                 nargs="*",
@@ -749,7 +749,7 @@ its keys work. Only list and show accept the read-only --server selector.""",
             command.add_argument(
                 "--expires", type=int, metavar="DAYS", help="Positive days until expiry (default never)"
             )
-        elif action == "show":
+        elif action == "inspect":
             command.add_argument("subject", nargs="?", help="Key name or album path")
             by = command.add_mutually_exclusive_group()
             by.add_argument("--key", action="append", help="Key name. Repeat to evaluate a combination.")
@@ -816,7 +816,7 @@ def main(argv=None):
                 f"Library initialized: {args.root}\nPrivate profile: {path}\n"
                 "Include the hidden .lbx directory in private backups.\n"
                 f"Check the layout with {hint('doctor')}\n"
-                f"Albums start disabled by default. Choose albums with {hint('access')} enable\n"
+                f"Albums start hidden by default. Choose albums with {hint('access')} show\n"
                 "For a local server, choose a data directory outside the photo tree.\n"
                 f"  {hint('serve')} --data ./data\n"
                 "Then publish from another terminal.\n"

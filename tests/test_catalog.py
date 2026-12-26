@@ -51,7 +51,7 @@ def test_named_server_reads_one_published_revision(library, deployed, monkeypatc
     app, repo, _ = deployed
     connect_to_test_server(monkeypatch, app)
     assert main(["library", "add", "mine", "--root", str(root), "--server", "photos.example"]) == 0
-    write_json(root / "trips/manifest.json", {"enabled": False})
+    write_json(root / "trips/manifest.json", {"hidden": True})
     assert main(["--server", "https://photos.example:443/", "tree", "--summary"]) == 0
     remote = capsys.readouterr().out
     assert main(["tree", "--data", str(repo.data_dir), "--summary"]) == 0

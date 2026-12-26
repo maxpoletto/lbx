@@ -72,7 +72,7 @@ def test_manifestless_album_inherits_parent_controls(library, enabled):
             "tags": ["family"],
             "visibility": "private",
             "access": ["outer"],
-            "enabled": enabled,
+            "hidden": not enabled,
             "sort_order": "name:rev",
             "filter": ["exclude:skip*"],
         },
@@ -167,7 +167,7 @@ def test_duplicate_json_keys_rejected(library):
         {"filter": ["ignore:*"]},
         {"unknown": True},
         {"aliases": ["../escape"]},
-        {"enabled": "false"},
+        {"hidden": "false"},
         {"access": ["missing-key"]},
         {"title_photo": "missing.jpg"},
         {"sort_order": []},
@@ -272,6 +272,6 @@ def test_symlinks_rejected(library):
 
 def test_disable_ands_through_descendants(library):
     root, _, credentials = library
-    write_json(root / "trips/manifest.json", {"enabled": False})
+    write_json(root / "trips/manifest.json", {"hidden": True})
     snapshot, _, _ = scan(root, credentials)
     assert not next(n for n in snapshot["nodes"] if n["path"] == "trips/norway")["enabled"]

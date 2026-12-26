@@ -11,7 +11,7 @@ from .db import published_catalog
 
 def visibility(node):
     if not node["enabled"]:
-        return "Disabled"
+        return "Hidden"
     return "Private" if node["acl"] else "Public"
 
 
@@ -55,15 +55,15 @@ def print_summary(nodes, photos, *, mixed=False):
             counts[status, "albums"] += 1
             counts[status, "photos"] += photos[album["path"]]
 
-    columns = ("Public", "Private", "Disabled")
+    columns = ("Public", "Private", "Hidden")
     width = max(wcswidth(name) for name in ["Collection", *groups])
     print("Visibility by collection (albums / items)" if mixed else "Visibility by collection (albums / photos)")
     print("Collection".ljust(width), *(status.rjust(14) for status in columns), sep="  ")
     for name, counts in [*sorted(groups.items()), ("Total", totals)]:
         cells = [f"{counts[status, 'albums']:,} / {counts[status, 'photos']:,}" for status in columns]
         print(name + " " * (width - wcswidth(name)), *(cell.rjust(14) for cell in cells), sep="  ")
-    if totals["Disabled", "albums"]:
-        print("Sync includes disabled albums. The gallery hides them from everyone.")
+    if totals["Hidden", "albums"]:
+        print("Sync includes hidden albums. Visitors cannot see them.")
 
 
 def directory_rows(by_path):
