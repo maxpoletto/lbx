@@ -315,3 +315,28 @@ def test_doctor_verify_images_collects_all_corrupt_sources(library, capsys):
     assert str(album / "bad-one.jpg") in error
     assert str(album / "bad-two.png") in error
     assert str(album / "notes.txt") in error
+
+
+def test_trash_tracks_the_old_filename_and_metadata_only_on_successful_commit(deployed):
+    _, repo, snapshot = deployed
+    old = next(item for item in snapshot["media"] if item["filename"] == "fjord.jpg")
+    old["caption"] = "A fjord"
+    repo.commit(snapshot, 1)
+    snapshot["media"].remove(old)
+    with repo.connect() as db:
+        assert not db.execute("SELECT * FROM trash").fetchall()
+        db.execute("CREATE TRIGGER fail BEFORE DELETE ON media BEGIN SELECT RAISE(ABORT,'oops'); END")
+    with pytest.raises(sqlite3.IntegrityError):
+        repo.commit(snapshot, 2, prune=True)
+    with repo.connect() as db:
+        assert not db.execute("SELECT * FROM trash").fetchall()
+        db.execute("DROP TRIGGER fail")
+    repo.commit(snapshot, 2, prune=True)
+    with repo.connect() as db:
+        [entry] = db.execute("SELECT * FROM trash").fetchall()
+        assert entry["revision"] == 3 and entry["removed_at"] > 0
+        assert entry["reason"] == "removed" and entry["playback_hash"] is None
+        for key in ("album", "filename", "source_hash", "mtime"):
+            assert entry[key] == old[key]
+        for key in ("title", "caption", "tags"):
+            assert json.loads(entry[key]) == old[key]

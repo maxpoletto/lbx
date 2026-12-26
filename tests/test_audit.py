@@ -40,7 +40,7 @@ def test_preview_then_purge_obsolete_variants_only(deployed, capsys):
     assert untracked.exists() and "Removed 0 files" in capsys.readouterr().out
 
 
-def test_display_cleanup_preserves_live_mappings_and_requires_explicit_source_opt_in(deployed):
+def test_display_cleanup_preserves_replaced_originals_and_pruned_display_copies(deployed):
     _, repo, snapshot = deployed
     snapshot["site"].update(upload_mode="display", max_size=2400, cache_formats=["jpeg", "webp"])
     for item in snapshot["media"]:
@@ -59,18 +59,23 @@ def test_display_cleanup_preserves_live_mappings_and_requires_explicit_source_op
     assert repo.storage.exists(source_key(master))
     assert run_audit(repo, "--purge", "--include-sources") == 0
     assert all(path.exists() for path in keep)
-    assert not repo.storage.exists(source_key(master))
+    assert repo.storage.exists(source_key(master))
     assert repo.plan(snapshot)["unchanged"]
     snapshot["media"] = []
     repo.commit(snapshot, 2, prune=True)
     assert run_audit(repo, "--purge", "--include-sources") == 0
     assert not any(path.exists() for path in keep)
     with repo.connect() as db:
-        assert not db.execute("SELECT * FROM display_sources").fetchall()
-        assert not db.execute("SELECT * FROM sources").fetchall()
+        assert db.execute("SELECT count(*) FROM display_sources").fetchone()[0] == 2
+        assert db.execute("SELECT count(*) FROM sources").fetchone()[0] == 4
+        assert set(map(tuple, db.execute("SELECT reason,upload_mode FROM trash"))) == {
+            ("replaced", "original"),
+            ("removed", "display"),
+        }
+    assert repo.storage.exists(source_key(sha))
 
 
-def test_pruning_one_reference_does_not_purge_a_shared_private_disabled_source(deployed):
+def test_pruning_one_reference_does_not_purge_a_shared_private_hidden_source(deployed):
     _, repo, snapshot = deployed
     secret = next(item for item in snapshot["media"] if item["album"] == "private/family")
     sha = secret["source_hash"]
@@ -82,14 +87,14 @@ def test_pruning_one_reference_does_not_purge_a_shared_private_disabled_source(d
     assert run_audit(repo, "--purge", "--include-sources") == 0
     assert repo.storage.exists(source_key(sha)) and repo.plan(snapshot)["unchanged"]
     with repo.connect() as db:
-        assert db.execute("SELECT count(*) FROM sources").fetchone()[0] == 1
+        assert db.execute("SELECT count(*) FROM sources").fetchone()[0] == 2
 
 
 def test_interrupted_purge_reports_stale_records_separately_from_files(deployed, capsys):
     _, repo, snapshot = deployed
-    sha = snapshot["media"].pop()["source_hash"]
-    repo.commit(snapshot, 1, prune=True)
-    (repo.storage.root / source_key(sha)).unlink()
+    sha = "c" * 64
+    with repo.connect() as db:
+        repo.record_source(db, sha, 12, {})
     cache(repo, sha, "480.jpeg")
     assert run_audit(repo, "--include-sources", "-v") == 0
     preview = capsys.readouterr().out
@@ -159,3 +164,18 @@ def test_failed_upload_does_not_publish_storage_rows(deployed, monkeypatch):
     with repo.connect() as db:
         assert not db.execute("SELECT * FROM sources WHERE hash=?", (sha,)).fetchone()
         assert not db.execute("SELECT * FROM display_sources").fetchall()
+
+
+def test_unpublished_uploads_can_still_be_purged(deployed):
+    _, repo, snapshot = deployed
+    master = snapshot["media"][0]["source_hash"]
+    data = display_copy(repo.storage.root / source_key(master), 100)
+    sha = hashlib.sha256(data).hexdigest()
+    repo.upload(sha, io.BytesIO(data), len(data), master_hash=master, display_size=100)
+    assert run_audit(repo, "--purge") == 0
+    assert repo.storage.exists(source_key(sha))
+    assert run_audit(repo, "--purge", "--include-sources") == 0
+    assert not repo.storage.exists(source_key(sha))
+    with repo.connect() as db:
+        assert not db.execute("SELECT * FROM display_sources").fetchall()
+        assert not db.execute("SELECT * FROM sources WHERE hash=?", (sha,)).fetchall()

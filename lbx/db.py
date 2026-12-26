@@ -59,6 +59,13 @@ CREATE TABLE IF NOT EXISTS videos (
  original_hash TEXT REFERENCES sources(hash),
  seconds REAL NOT NULL, taken TEXT
 );
+CREATE TABLE IF NOT EXISTS trash (
+ id INTEGER PRIMARY KEY, revision INTEGER NOT NULL, removed_at REAL NOT NULL,
+ reason TEXT NOT NULL, album TEXT NOT NULL, filename TEXT NOT NULL,
+ upload_mode TEXT NOT NULL, source_hash TEXT NOT NULL REFERENCES sources(hash),
+ playback_hash TEXT REFERENCES sources(hash), original_hash TEXT REFERENCES sources(hash),
+ seconds REAL, taken TEXT, mtime REAL NOT NULL, title TEXT NOT NULL, caption TEXT NOT NULL, tags TEXT NOT NULL
+);
 CREATE VIRTUAL TABLE IF NOT EXISTS media_fts USING fts5(search_text, content='media', content_rowid='id');
 CREATE TRIGGER IF NOT EXISTS media_ai AFTER INSERT ON media BEGIN
  INSERT INTO media_fts(rowid,search_text) VALUES(new.id,new.search_text);
@@ -78,6 +85,38 @@ CREATE TABLE IF NOT EXISTS access_keys (
 
 class Conflict(LBXError):
     pass
+
+
+def media_hashes(item):
+    video = item.get("video", {})
+    return item["source_hash"], video.get("playback"), video.get("original")
+
+
+def stage_media(db, media, revision, *, archive):
+    db.execute("""CREATE TEMP TABLE incoming_media(
+        album TEXT,filename TEXT,source_hash TEXT,playback_hash TEXT,original_hash TEXT,
+        PRIMARY KEY(album,filename))""")
+    db.executemany(
+        "INSERT INTO incoming_media VALUES(?,?,?,?,?)",
+        ((item["album"], item["filename"], *media_hashes(item)) for item in media),
+    )
+    if archive:
+        # Capture old catalog values before replacing any nodes, video rows or site settings.
+        db.execute(
+            """INSERT INTO trash(revision,removed_at,reason,album,filename,upload_mode,
+                     source_hash,playback_hash,original_hash,seconds,taken,mtime,title,caption,tags)
+               SELECT ?,?,CASE WHEN i.filename IS NULL THEN 'removed' ELSE 'replaced' END,
+                      m.album,m.filename,
+                      CASE WHEN v.media_id IS NULL THEN coalesce(json_extract(s.site,'$.upload_mode'),'original')
+                           WHEN v.original_hash IS NULL THEN 'display' ELSE 'original' END,
+                      m.source_hash,v.playback_hash,v.original_hash,v.seconds,v.taken,m.mtime,m.title,m.caption,m.tags
+               FROM media m JOIN state s ON s.id=1
+               LEFT JOIN videos v ON v.media_id=m.id
+               LEFT JOIN incoming_media i ON i.album=m.album AND i.filename=m.filename
+               WHERE i.source_hash IS NOT m.source_hash OR i.playback_hash IS NOT v.playback_hash
+                  OR i.original_hash IS NOT v.original_hash""",
+            (revision, time.time()),
+        )
 
 
 def public_id(secret, source_hash):
@@ -200,12 +239,7 @@ class Repository:
             else:
                 stored = dict(item, source_hash=copies.get(master))
             projected.append(stored)
-            details = stored.get("video", {})
-            local[item["album"], item["filename"]] = (
-                stored["source_hash"],
-                details.get("playback"),
-                details.get("original"),
-            )
+            local[item["album"], item["filename"]] = media_hashes(stored)
         snapshot = dict(snapshot, media=projected)
         known = dict(db.execute("SELECT hash, byte_size FROM sources"))
         movies = {r[0] for r in db.execute("SELECT hash FROM sources WHERE json_extract(metadata,'$.video')=1")}
@@ -327,10 +361,7 @@ class Repository:
                 )
             db.execute("CREATE TEMP TABLE incoming_nodes(path TEXT PRIMARY KEY)")
             db.executemany("INSERT INTO incoming_nodes VALUES(?)", [(n["path"],) for n in snapshot["nodes"]])
-            db.execute("CREATE TEMP TABLE incoming_media(album TEXT,filename TEXT,PRIMARY KEY(album,filename))")
-            db.executemany(
-                "INSERT INTO incoming_media VALUES(?,?)", [(m["album"], m["filename"]) for m in snapshot["media"]]
-            )
+            stage_media(db, snapshot["media"], revision + 1, archive=plan["remove"] or plan["update"])
             db.execute(
                 "DELETE FROM media WHERE NOT EXISTS(SELECT 1 FROM incoming_media i WHERE i.album=media.album AND i.filename=media.filename)"
             )

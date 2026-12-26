@@ -420,3 +420,27 @@ def test_server_must_recognize_album_overrides(deployed, library, movie, local_e
     assert main(["sync", str(root)]) == 1
     assert "Upgrade the server" in capsys.readouterr().err
     assert not local_encoder
+
+
+def test_pruned_video_retains_its_poster_playback_and_original(published_movie, library, movie, capsys):
+    from lbx.audit import audit
+    from lbx.images import source_key
+
+    _, repo = published_movie
+    root, _, owner = library
+    configure(root, videos=False)
+    snap, _, _ = scan(root, owner)
+    repo.commit(snap, 2, prune=True)
+    audit(repo.data_dir, purge=True, include_sources=True)
+    assert "Trash uploads" in capsys.readouterr().out
+    with repo.connect() as db:
+        rows = db.execute("SELECT * FROM trash").fetchall()
+        assert {r["filename"] for r in rows} == {"sea.mov", "also.mov"}
+        for row in rows:
+            assert row["seconds"] == 12 and row["upload_mode"] == "original"
+            assert row["original_hash"] == hashlib.sha256(movie.read_bytes()).hexdigest()
+            assert row["playback_hash"] == SHA
+            for field in ("source_hash", "playback_hash", "original_hash"):
+                assert repo.storage.exists(source_key(row[field]))
+    configure(root, upload_mode="original")
+    assert repo.plan(scan(root, owner)[0])["video_uploads"] == []

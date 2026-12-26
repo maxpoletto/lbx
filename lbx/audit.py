@@ -49,7 +49,7 @@ def audit(data, *, purge=False, include_sources=False, verbose=False):
     with published_catalog(data, writable=purge) as (db, state):
         site = json.loads(state["site"])
         formats, bounds = cache_formats(site), variant_bounds(site)
-        # All media protect their uploads, including disabled and private albums.
+        # All media protect their uploads, including hidden and private albums.
         live = {row[0] for row in db.execute("SELECT DISTINCT source_hash FROM media")}
         images = live.copy()
         if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='videos'").fetchone():
@@ -59,17 +59,26 @@ def audit(data, *, purge=False, include_sources=False, verbose=False):
                     "SELECT playback_hash FROM videos UNION SELECT original_hash FROM videos WHERE original_hash IS NOT NULL"
                 )
             )
+        protected = live.copy()
+        if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='trash'").fetchone():
+            protected.update(
+                sha
+                for row in db.execute("SELECT source_hash,playback_hash,original_hash FROM trash")
+                for sha in row
+                if sha
+            )
         expected, edges = {}, {}
         for sha, size, metadata in db.execute("SELECT hash,byte_size,metadata FROM sources"):
             expected[sha] = size
             if sha in images:
                 edges[sha] = stored_display_edge(site, metadata)
-        if live - expected.keys():
-            raise LBXError("The database has photos without source records. Repair the library before purging.")
+        if protected - expected.keys():
+            raise LBXError("The database has media without source records. Repair the library before purging.")
 
         counts, sizes = Counter(), Counter()
-        missing = live.copy()
-        unused_without_file = expected.keys() - live
+        missing = protected.copy()
+        unused = expected.keys() - protected
+        unused_without_file = unused.copy()
         wrong_size, selected = [], []
         with ProgressDisplay(compact=True, enabled=not verbose) as progress:
             for entry, sha, variant in disk_objects(root):
@@ -81,11 +90,11 @@ def audit(data, *, purge=False, include_sources=False, verbose=False):
                         group = "Current cache"
                     else:
                         group = "Obsolete cache"
-                elif sha in live:
+                elif sha in protected:
                     missing.remove(sha)
                     if size != expected[sha]:
                         wrong_size.append(sha)
-                    group = "Live uploads"
+                    group = "Live uploads" if sha in live else "Trash uploads"
                 elif sha in expected:
                     unused_without_file.remove(sha)
                     group = "Unused uploads"
@@ -101,7 +110,14 @@ def audit(data, *, purge=False, include_sources=False, verbose=False):
 
         print(f"Server revision {state['revision']} · {root}")
         print(f"{'Category':<18} {'Files':>8}  {'Size':>11}")
-        for group in ("Live uploads", "Current cache", "Obsolete cache", "Unused uploads", "Untracked uploads"):
+        for group in (
+            "Live uploads",
+            "Trash uploads",
+            "Current cache",
+            "Obsolete cache",
+            "Unused uploads",
+            "Untracked uploads",
+        ):
             print(f"{group:<18} {counts[group]:>8,}  {byte_size(sizes[group]):>11}")
         if unused_without_file:
             print(f"Unused upload records without files: {len(unused_without_file):,}")
@@ -117,7 +133,7 @@ def audit(data, *, purge=False, include_sources=False, verbose=False):
         for sha in sorted(wrong_size):
             print(f"Wrong upload size: {source_key(sha)}", file=sys.stderr)
         if missing or wrong_size:
-            raise LBXError("Live uploads need repair. No files were removed.")
+            raise LBXError("Live or trash uploads need repair. No files were removed.")
 
         total = sizes["Obsolete cache"] + (sizes["Unused uploads"] if include_sources else 0)
         file_count = len(selected)
@@ -136,6 +152,8 @@ def audit(data, *, purge=False, include_sources=False, verbose=False):
                 path.unlink()
         if include_sources:
             # Also retire mappings for files already absent after an interrupted purge.
-            db.execute("DELETE FROM display_sources WHERE source_hash NOT IN (SELECT source_hash FROM media)")
-            db.executemany("DELETE FROM sources WHERE hash=?", ((sha,) for sha in expected.keys() - live))
+            db.execute("CREATE TEMP TABLE unused(hash TEXT PRIMARY KEY)")
+            db.executemany("INSERT INTO unused VALUES(?)", ((sha,) for sha in unused))
+            db.execute("DELETE FROM display_sources WHERE source_hash IN (SELECT hash FROM unused)")
+            db.execute("DELETE FROM sources WHERE hash IN (SELECT hash FROM unused)")
     print(f"Removed {summary}.")
