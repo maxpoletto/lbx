@@ -198,7 +198,7 @@ For existing translations, it prompts once per language.
 - Type `-summer` to remove `summer` from this album or `-` to clear its local
   tags. Inherited tags stay on the parent. Prefix a literal tag starting
   with `-`, `+` or `?` with `+`.
-- Sort order and both photo prompts support completion. Type `?` to list
+- [Sort order](#album-sort-order) and both photo prompts support completion. Type `?` to list
   choices. Only included filenames appear.
 
 Review the changes and type `y` to save. **Ctrl+C** cancels. Keeping all defaults
@@ -249,6 +249,38 @@ A directory holds subdirectories or selected media files, never both. An optiona
 local `readme.md` supplies the description
 when the manifest omits it or sets it to empty text, including when there is no
 album manifest.
+
+### Album sort order
+
+Try **Smart date** in an album’s **Sort by** menu or append `?sort=smart`
+to the album URL. To make it the default, choose `smart` in `lbx album`
+or add this field to a root, collection or album manifest and sync.
+The closest setting wins.
+
+```json
+{
+  "sort_order": "smart"
+}
+```
+
+| `sort_order` | How LBX orders photos and videos |
+| --- | --- |
+| `taken` (default) | Use the photo’s EXIF date or the video’s creation time, then file modification time if missing. |
+| `smart` | Use the same embedded date first, then a timestamp in the filename, then file modification time. |
+| `name` | Sort by filename, ignoring case for ASCII letters. |
+| `mtime` | Use the file’s modification time on the master. |
+
+Dates run oldest first. Append `:rev` to any order to reverse it, for
+example `smart:rev` for newest first. Filenames break ties in the same
+direction.
+
+For example, a video named `VID_20220408_223001.mp4` without a creation
+time sorts at 22:30:01 on April 8, 2022. Smart date also recognizes names
+like `PXL_20240229_000009123.TS.mp4`, `20220101T010203.jpg` and
+`video-2009-11-07-16-22-40.mov`. It looks for a valid date and time
+down to the second. It skips date-only names and ignores extra millisecond
+digits. The inferred time affects ordering only. It never changes the
+file or the date shown in Details.
 
 ### Keyboard navigation
 

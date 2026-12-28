@@ -21,7 +21,6 @@ from .library import (
     EXTENSIONS,
     GRID_DEFAULTS,
     MEDIA_TYPES,
-    SORTS,
     VIDEO_EXTENSIONS,
     included_by_filters,
     inventory,
@@ -29,6 +28,7 @@ from .library import (
     sync_selection,
     validate_manifest,
 )
+from .sorting import SORTS
 from .util import LBXError, clean_path, read_json, write_json
 from .video_settings import VIDEO_DEFAULTS, video_settings
 
@@ -519,9 +519,8 @@ def edit_metadata(album, data, library_name):
         print("\nTags and sort order apply throughout the library. Albums can override the sort order.")
     known = library_tags(album.root)
     edit_tags(data, album.inherited_tags, known)
-    edit_field(
-        data, "sort_order", "Sort order (taken, name, mtime, optional :rev)", album.inherited_sort, sorted(SORTS)
-    )
+    orders = ", ".join(key for key in SORTS if ":" not in key)
+    edit_field(data, "sort_order", f"Sort order ({orders}, optional :rev)", album.inherited_sort, sorted(SORTS))
     if is_root:
         edit_featured_tags(data, known)
         edit_library_defaults(data)

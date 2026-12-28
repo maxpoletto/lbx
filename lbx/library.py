@@ -13,20 +13,13 @@ from .captions import embedded_caption
 from .credentials import token_hash
 from .images import CACHE_FORMATS, DEFAULT_MAX_SIZE, MAX_SIZE_LIMIT
 from .progress import ProgressEvent
+from .sorting import SORTS
 from .util import LBXError, clean_path, digest, is_digest, read_json, valid_identity, valid_site_id, write_json
 from .video_settings import VIDEO_DEFAULTS, video_settings
 
 LANGUAGE = re.compile(r"[A-Za-z]{2,8}(?:-[A-Za-z0-9]{2,8})*")
 EXTENSIONS = {".jpg", ".jpeg", ".png", ".webp", ".tif", ".tiff"}
 VIDEO_EXTENSIONS = {".mp4", ".mov", ".avi", ".mpg", ".mpeg", ".m4v", ".mts", ".m2ts", ".mkv", ".webm"}
-SORTS = {
-    "taken": "Date taken",
-    "taken:rev": "Newest first",
-    "name": "Filename",
-    "name:rev": "Filename, reverse",
-    "mtime": "File date",
-    "mtime:rev": "File date, newest",
-}
 GRID_DEFAULTS = {
     "thumbnail_shape": "original",
     "thumbnail_size": 320,

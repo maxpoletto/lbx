@@ -5,7 +5,6 @@ from pathlib import Path
 
 from .library import (
     PHOTO_FIELDS,
-    SORTS,
     VIDEO_EXTENSIONS,
     localized,
     string_list,
@@ -13,6 +12,7 @@ from .library import (
     validate_grid,
     validate_site,
 )
+from .sorting import SORTS
 from .util import LBXError, clean_path, is_digest, valid_identity
 from .video_settings import album_videos
 

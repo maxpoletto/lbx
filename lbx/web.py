@@ -29,9 +29,10 @@ from .images import (
     stored_display_edge,
     variant,
 )
-from .library import GRID_DEFAULTS, LANGUAGE, SORTS
+from .library import GRID_DEFAULTS, LANGUAGE
 from .playback import playback_response
 from .progress import duration
+from .sorting import SORTS, media_order
 from .storage import storage_from_environment
 from .tree import published_report
 from .urls import content_url
@@ -730,15 +731,9 @@ def create_app(data_dir=None, api_key=None, storage=None):
             sort = request.args.get("sort", node["sort_order"])
             if sort not in SORTS:
                 sort = node["sort_order"]
-            direction = "DESC" if sort.endswith(":rev") else "ASC"
-            field = {
-                "name": "m.filename COLLATE NOCASE",
-                "mtime": "m.mtime",
-                "taken": "coalesce(v.taken,json_extract(s.metadata,'$.taken'),strftime('%Y-%m-%dT%H:%M:%S',m.mtime,'unixepoch'))",
-            }[sort.split(":")[0]]
-            order = f"{field} {direction},m.filename {direction}"
             photos, albums, folders, total = [], [], [], 0
             if node["kind"] == "album":
+                order = media_order(db, sort)
                 total = db.execute("SELECT count(*) FROM media WHERE album=?", (node["path"],)).fetchone()[0]
                 if selected:
                     position = db.execute(

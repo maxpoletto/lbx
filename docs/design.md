@@ -55,7 +55,7 @@ A backup of the master including `.lbx/config.json` can rebuild the server.
 | Filename collision | Photo page URLs retain the complete filename, including extension; `(album, filename)` is unique. |
 | Internationalized text | Text or objects keyed by language, nested under `media[filename]`. No delimiter parsing or duplicate `captions` keys. Duplicate JSON keys are rejected. |
 | Maximum size | `max_size` caps delivered images, including downloads. Video playback has separate limits. `0` removes the site cap; this prototype's original derivative is bounded to 20,000 pixels. Raw source bytes are never served to viewers. |
-| Sort values | Strings throughout: `name`, `mtime`, `taken`, each optionally followed by `:rev`. Taken time falls back to file mtime; filename breaks ties. |
+| Sort values | `name`, `mtime`, `taken` and `smart` each accept `:rev`. Filename breaks ties in the same direction. |
 | Storage setting | Deployment environment only. Object keys are backend-independent. No bucket names, paths, or credentials in manifests. |
 | TLS | Reverse proxy using Caddy, Apache or nginx. The CLI refuses remote HTTP unless explicitly allowed for development. |
 | SQLite and backup | Single transactional metadata writer with revision checks. Portable rollback journal by default, optional WAL. SQLite backup API plus immutable objects; pause sync for a consistent pair. |
@@ -160,13 +160,21 @@ without changing the recipient's preference.
 | `visibility` | Public; private adds an access group to all descendants. |
 | `access` | List of known key names. Required and nonempty when private. |
 | `tags` | Sorted, deduplicated union with parent. |
-| `sort_order` | Child wins; root defaults to `taken`. |
+| `sort_order` | Closest manifest wins. The root defaults to `taken`. See [album sort order](../README.md#album-sort-order). |
 | `video` | Optional encoding and backup settings. Each field inherits independently. See [Video delivery](#video-delivery). |
 | `thumbnail_shape` | `"original"` keeps photo proportions (default). `"square"` center-crops album thumbnails in the browser. The closest setting wins. |
 | `thumbnail_size` | Maximum displayed width in CSS pixels, an integer from 64 to 1600 (default 320). The grid fits at least two columns and adds one in compact view. Independent of `max_size` and image generation. |
 | `show_captions` | Boolean, default `true`. Show the resolved caption under each album thumbnail, shortened to one line with an ellipsis as needed. |
 | `show_photo_numbers` | Boolean, default `true`. Show each photo's position in the current sort order, continuing across pages. |
 | `filter` | Child rules precede effective parent rules; final implicit `include:*`. |
+
+Both date orders use photo EXIF or video creation time first and fall
+back to the master file's modification time in UTC. In between, `smart`
+tries the first valid timestamp in the entry's filename. It compares
+the clock values as written, to the second, without inferring a time zone.
+Parsing happens on the server during sorting so two names for the same
+uploaded object can sort differently. The grid, later batches and direct
+links use the same order. Inferred dates stay out of stored metadata.
 
 Each album grid option inherits independently from the closest manifest that
 sets it. They apply at both grid densities. The lightbox has its own caption
@@ -658,7 +666,7 @@ the backup only when its effective video mode is `original`.
 
 The master probes the first video stream excluding cover art and the first
 audio stream. It caches duration, capture time, dimensions and codec details
-with the source hash. Capture time falls back to mtime when sorting.
+with the source hash. The album's sort order controls date fallbacks.
 Clip titles and captions use filename stems unless overridden.
 
 Negotiation computes a playback key from the original hash, encoder settings

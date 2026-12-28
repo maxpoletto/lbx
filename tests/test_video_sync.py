@@ -272,6 +272,35 @@ def test_range_reaches_s3_without_full_read(published_movie):
     assert calls == [{"Bucket": "bucket", "Key": f"archive/sources/{SHA[:2]}/{SHA}", "Range": "bytes=3-9"}]
 
 
+def test_smart_sort_mixes_video_and_photo_dates_without_changing_metadata(published_movie, library):
+    app, repo = published_movie
+    root, _, owner = library
+    write_json(root / "trips/manifest.json", {"sort_order": "smart"})
+    snapshot, _, _ = scan(root, owner)
+    originals = {item["filename"]: item for item in snapshot["media"] if item["album"] == "trips/norway"}
+    photo, clip = originals["fjord.jpg"], originals["sea.mov"]
+    # The photo has 2025 EXIF and the video has a 2013 creation time.
+    photo["filename"] = "IMG_20100101_120000.jpg"
+    clip["filename"] = "VID_20300101_120000.mov"
+    undated = dict(clip, video=dict(clip["video"], taken=None))
+    dated = "VID_20220408_223001.mp4"
+    invalid = "VID_20220230_223001.mp4"
+    snapshot["media"].append(dict(undated, filename=dated, mtime=1_800_000_000))  # 2027
+    snapshot["media"].append(dict(undated, filename=invalid, mtime=1_700_000_000))  # 2023
+    repo.commit(snapshot, 2, prune=True)
+    client = app.test_client()
+    url = "/trips/norway"
+    assert '<option value="smart" selected>' in client.get(url).text
+    items = client.get(url + "?tiles=1").json["photos"]
+    expected = [clip["filename"], dated, invalid, photo["filename"]]
+    assert [item["filename"] for item in items] == expected
+    assert items[1]["metadata"]["taken"] is None
+    reverse = client.get(url + "?tiles=1&sort=smart:rev").json["photos"]
+    assert [item["filename"] for item in reverse] == expected[::-1]
+    taken = client.get(url + "?tiles=1&sort=taken").json["photos"]
+    assert [item["filename"] for item in taken] == [clip["filename"], invalid, photo["filename"], dated]
+
+
 def test_video_tiles_viewer_and_search(published_movie, library):
     from conftest import source_id
 
