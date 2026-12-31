@@ -505,6 +505,13 @@ photo library. It works offline and leaves the library and hash cache unchanged.
 ./dev lbx estimate ./photos
 ```
 
+The default estimate covers **unique photo originals**. Use
+`./dev lbx estimate ./photos --video` to [plan video storage](#plan-video-storage)
+separately. When both types are selected, the photo report starts with
+the same local sizes as [`tree --summary`](#inspect-the-hierarchy).
+Only the upload and cache estimates use samples. LBX measures the full
+size of the selected originals even with `--sample 0`.
+
 - **Initial sync** counts each distinct original once. In display mode LBX
   estimates the size of the JPEG uploads by sampling. It includes allowances
   for SQLite and a temporary upload. LBX applies the same filters as sync,
@@ -800,6 +807,8 @@ Collection          Public         Private          Hidden
 2003/               2 / 40          1 / 10           0 / 0
 Total               2 / 40          1 / 10          3 / 75
 Sync includes hidden albums. Visitors cannot see them.
+Selected for sync · 125 photos (1.0 GiB) · 0 videos (0 B)
+Total before deduplication · 1.0 GiB (1,073,741,824 bytes)
 ```
 
 Both reports include inherited settings.
@@ -898,13 +907,24 @@ Directory         Photos  Access
 └── 2026/            115  Private · (family OR friends)
     ├── Alps          45  Private · (family OR friends) AND hiking
     └── Coast         70  Private · (family OR friends)
+Selected for sync · 127 photos (1.2 GiB) · 0 videos (0 B)
+Total before deduplication · 1.2 GiB (1,288,490,188 bytes)
 ```
 
-A trailing slash marks a folder. Its count includes every photo in its
-subtree after filename filters, including repeat copies and hidden albums.
+A trailing slash marks a folder. Its count includes selected photos and
+videos throughout its subtree, including repeat copies and hidden albums.
 Access includes all inherited restrictions. Expired and revoked keys are
 marked next to their names. The report contains private names but no tokens
 or invitation links.
+
+Local `tree` and `tree --summary` keep the final inventory size. They sum
+file lengths before deduplication, resizing or video conversion. This
+includes files already on the server. Published trees omit local sizes.
+
+**Comparing with `du -sh`** — `du` measures allocated disk space across
+the entire directory. That includes dot directories such as `.lbx` and
+`.picasaoriginals`, unsupported files, and anything skipped by `sync` or
+filename filters. Filesystem allocation can also differ from file lengths.
 
 ## Private sharing
 

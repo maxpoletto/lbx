@@ -245,9 +245,16 @@ key names, expiry and photo counts. It excludes tokens, hashes and photo
 metadata. Only sync publishes changes to the gallery.
 
 `tree ROOT` shows the local hierarchy down to each excluded directory.
-`tree --data DIR` reads one published revision directly from SQLite. Both
-count album entries after filtering, include hidden directories and show
-effective access groups. Each private ancestor adds an AND requirement,
+The inventory accumulates file counts and logical bytes for photos and
+videos selected for sync. The progress display and final local reports
+share these totals. Each path counts, even if two files are identical.
+No additional file reads or hashes are needed. Published reports omit
+master sizes since display uploads may have different lengths.
+
+`tree --data DIR` reads one published revision directly from SQLite.
+Local and published trees count album entries after filtering, include
+hidden directories and show effective access groups. Each private
+ancestor adds an AND requirement,
 with OR between the alternatives at that level. Expiry and revocation
 come from the selected library's key records.
 

@@ -241,6 +241,24 @@ def validate_manifest(manifest, *, root, album):
 
 
 @dataclass
+class MediaTotals:
+    """Selected master files, counting each directory entry before deduplication."""
+
+    photos: int = 0
+    photo_bytes: int = 0
+    videos: int = 0
+    video_bytes: int = 0
+
+    @property
+    def files(self):
+        return self.photos + self.videos
+
+    @property
+    def size(self):
+        return self.photo_bytes + self.video_bytes
+
+
+@dataclass
 class Inventory:
     root: Path
     identity: dict
@@ -250,6 +268,7 @@ class Inventory:
     warnings: list[str]
     manifests: dict[str, dict]
     videos: list[tuple[Path, os.stat_result]]
+    totals: MediaTotals
 
     def media(self):
         for _, files, _ in self.albums:
@@ -317,25 +336,36 @@ def inventory(root, credentials, *, progress=None, include_videos=False):
     default_video = VIDEO_DEFAULTS
     inactive_movies = []
     manifests = {}
-    found_files = found_bytes = found_directories = 0
+    totals = MediaTotals()
+    found_directories = 0
     aliases = {}
     keys = credentials.get("access", {})
     for label, value in keys.items():
         if not isinstance(value.get("token"), str) or len(value["token"]) < 24:
             raise LBXError(f"Invalid access token for {label}")
 
-    def report(event):
+    def report(*, finished=False):
         if progress is not None:
-            progress(event)
+            progress(
+                ProgressEvent(
+                    "Inventory",
+                    totals.files,
+                    totals.files if finished else None,
+                    totals.size,
+                    totals.size if finished else None,
+                    detail=f"{found_directories:,} directories"
+                    if found_directories
+                    else "finding directories and file sizes",
+                    finished=finished,
+                )
+            )
 
-    report(ProgressEvent("Inventory", detail="finding directories and file sizes"))
+    report()
 
     def walk(directory, parent=None):
-        nonlocal site_manifest, default_video, found_files, found_bytes, found_directories
+        nonlocal site_manifest, default_video, found_directories
         found_directories += 1
-        report(
-            ProgressEvent("Inventory", found_files, bytes_done=found_bytes, detail=f"{found_directories:,} directories")
-        )
+        report()
         relative = directory.relative_to(root).as_posix()
         relative = "" if relative == "." else relative
         try:
@@ -475,13 +505,12 @@ def inventory(root, credentials, *, progress=None, include_videos=False):
             selected.append((path, stat))
             if movie:
                 videos.append((path, stat))
-            found_files += 1
-            found_bytes += stat.st_size
-            report(
-                ProgressEvent(
-                    "Inventory", found_files, bytes_done=found_bytes, detail=f"{found_directories:,} directories"
-                )
-            )
+                totals.videos += 1
+                totals.video_bytes += stat.st_size
+            else:
+                totals.photos += 1
+                totals.photo_bytes += stat.st_size
+            report()
         for key in PHOTO_FIELDS:
             if node[key] in inactive:
                 node[key] = None
@@ -512,17 +541,7 @@ def inventory(root, credentials, *, progress=None, include_videos=False):
     paths = {n["path"] for n in nodes}
     for alias in sorted(aliases.keys() & paths):
         warnings.append(f"Alias {alias!r} is shadowed by a real path")
-    report(
-        ProgressEvent(
-            "Inventory",
-            found_files,
-            found_files,
-            found_bytes,
-            found_bytes,
-            detail=f"{found_directories:,} directories",
-            finished=True,
-        )
-    )
+    report(finished=True)
     if errors:
         raise LibraryValidationError(errors, warnings, hints)
     site = {
@@ -536,7 +555,7 @@ def inventory(root, credentials, *, progress=None, include_videos=False):
     for key in ("featured_tags", "cache_formats"):
         if key in site_manifest:
             site[key] = site_manifest[key]
-    return Inventory(root, identity, site, nodes, albums, warnings, manifests, videos)
+    return Inventory(root, identity, site, nodes, albums, warnings, manifests, videos, totals)
 
 
 def hash_source(photo, expected_stamp, *, read_caption=False):

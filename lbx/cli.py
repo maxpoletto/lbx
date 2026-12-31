@@ -565,8 +565,9 @@ the master. Use lbx library add to register an existing library.""",
 
     tree = inspect(
         "tree",
-        "Show media counts and permissions, or totals with --summary",
+        "Show counts, local sizes and access, or totals with --summary",
         description="A library name or path shows the local master, including unpublished edits. "
+        "Local totals include each selected photo and video before deduplication. "
         "Use tree --data DIR or lbx --server URL tree to inspect a published revision. "
         "Both views include private and hidden albums. "
         "Folder totals include descendants. Each AND group requires one active key. "
@@ -595,7 +596,7 @@ the master. Use lbx library add to register an existing library.""",
     estimate = inspect(
         "estimate",
         "Estimate photo or video storage locally",
-        description="Measure distinct originals and sample on-demand images locally. "
+        description="Measure distinct photo originals and sample on-demand images locally. "
         f"With --video, inspect clips and estimate playback MP4s separately. {video_scope} No sync or cache updates.",
     )
     library_arguments(estimate)

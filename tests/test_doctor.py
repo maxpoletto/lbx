@@ -33,7 +33,9 @@ def test_visibility_counts_effective_settings_and_included_files(library, capsys
     quick = capsys.readouterr()
     assert not quick.err
     rows = [" ".join(line.split()) for line in quick.out.splitlines()]
-    assert rows == [
+    assert rows[-2].startswith("Selected for sync · 6 photos")
+    assert rows[-1].startswith("Total before deduplication")
+    assert rows[:-2] == [
         "Visibility by collection (albums / photos)",
         "Collection Public Private Hidden",
         "(root) 1 / 1 0 / 0 0 / 0",

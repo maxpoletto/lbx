@@ -15,6 +15,25 @@ from lbx.storage import FilesystemStorage
 from lbx.util import read_json, write_json
 
 
+def test_mixed_estimate_separates_selected_media_from_unique_photos(library, capsys):
+    root, _, _ = library
+    path = root / "manifest.json"
+    write_json(path, dict(read_json(path), sync=["photos", "videos"], upload_mode="display"))
+    album = root / "trips/norway"
+    write_json(root / "private/manifest.json", {"sync": []})
+    (album / "fjord.jpg").write_bytes(b"photo")
+    (album / "second.jpg").write_bytes(b"photo")
+    (album / "movie.mp4").write_bytes(b"footage")
+    assert main(["estimate", str(root), "--sample", "0", "--no-progress"]) == 0
+    report = capsys.readouterr().out
+    assert "Selected for sync · 2 photos (10 B) · 1 video (7 B)" in report
+    assert "Total before deduplication · 17 B (17 bytes)" in report
+    assert "2 photographs · 1 unique original\n" in report
+    assert "Local originals (unique photos): 5 B (5 bytes)" in report
+    assert "Duplicate original bytes: 5 B" in report
+    assert "estimate --video" in report
+
+
 def test_offline_estimate_filters_and_deduplicates_without_writes(library, monkeypatch, capsys):
     root, _, credentials = library
     album = root / "trips/norway"

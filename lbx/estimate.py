@@ -18,7 +18,8 @@ from .images import (
     variant_bounds,
 )
 from .library import hash_source, inventory, stamp
-from .progress import ProgressEvent, byte_size
+from .progress import ProgressEvent, byte_size, quantity
+from .tree import print_selected_sizes
 from .util import LBXError
 
 
@@ -112,7 +113,7 @@ def estimate_library(root, credentials, sample_size, progress):
         raise LBXError("--sample must be zero or a positive number")
     tree = inventory(root, credentials, progress=progress)
     sources = unique_sources(tree, progress)
-    photos = sum(1 for _ in tree.photos())
+    photos = tree.totals.photos
     originals = sum(stat.st_size for _, stat in sources)
     display_size = tree.site["max_size"] if tree.site.get("upload_mode") == "display" else None
     formats = cache_formats(tree.site)
@@ -122,13 +123,14 @@ def estimate_library(root, credentials, sample_size, progress):
     progress.clear()
     for warning in tree.warnings:
         print(f"Warning: {warning}", file=sys.stderr)
-    if tree.videos:
+    if tree.totals.videos:
+        print_selected_sizes(tree.totals)
         print("Photos only. Use estimate --video for separate video storage estimates.")
-    print(f"Fresh server · {photos:,} photographs · {len(sources):,} unique originals")
+    print(f"Fresh server · {quantity(photos, 'photograph')} · {quantity(len(sources), 'unique original')}")
     label = "Local originals" if display_size else "Originals to store"
-    print(f"{label}: {byte_size(originals)} ({originals:,} bytes)")
+    print(f"{label} (unique photos): {byte_size(originals)} ({originals:,} bytes)")
     if photos > len(sources):
-        saved = sum(stat.st_size for _, stat in tree.photos()) - originals
+        saved = tree.totals.photo_bytes - originals
         label = "Duplicate original bytes" if display_size else "Space saved by deduplication"
         print(f"{label}: {byte_size(saved)}")
     if display_size:

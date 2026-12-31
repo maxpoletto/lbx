@@ -7,6 +7,7 @@ from wcwidth import wcswidth
 
 from .credentials import active
 from .db import published_catalog
+from .progress import byte_size, quantity
 
 
 def visibility(node):
@@ -111,9 +112,18 @@ def print_tree(nodes, counts, keys, *, summary, mixed=False):
         print(f"{directory}{padding}  {count:>{digits}}  {access}")
 
 
+def print_selected_sizes(totals):
+    print(
+        f"Selected for sync · {quantity(totals.photos, 'photo')} ({byte_size(totals.photo_bytes)})"
+        f" · {quantity(totals.videos, 'video')} ({byte_size(totals.video_bytes)})"
+    )
+    print(f"Total before deduplication · {byte_size(totals.size)} ({totals.size:,} bytes)")
+
+
 def print_inventory(tree, credentials, *, summary):
     counts = Counter({album["path"]: len(files) for album, files, _ in tree.albums})
     print_tree(tree.nodes, counts, credentials.get("access", {}), summary=summary, mixed=bool(tree.videos))
+    print_selected_sizes(tree.totals)
 
 
 def published_report(data):
