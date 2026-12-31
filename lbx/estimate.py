@@ -22,6 +22,17 @@ from .progress import ProgressEvent, byte_size, quantity
 from .tree import print_selected_sizes
 from .util import LBXError
 
+CAPACITY_MARGIN_PERCENT = 20
+
+
+def suggested_capacity(stored, scratch):
+    return (stored + scratch) * (1 + CAPACITY_MARGIN_PERCENT / 100)
+
+
+def print_suggested_capacity(stored, scratch):
+    capacity = suggested_capacity(stored, scratch)
+    print(f"Suggested capacity with upload space and {CAPACITY_MARGIN_PERCENT}% extra: ~{byte_size(capacity)}")
+
 
 def source_groups(tree, progress, *, video=False):
     """Only same-size files can be duplicates. Hash those on cache misses."""
@@ -187,4 +198,4 @@ def estimate_library(root, credentials, sample_size, progress):
         print(f"Additional {CACHE_FORMATS[fmt]} cache: ~{byte_size(variants[fmt])}")
     full = stored + database + sum(variants[fmt] for fmt in formats)
     print(f"Stored sources, SQLite and all configured image sizes: ~{byte_size(full)}")
-    print(f"Suggested capacity with upload space and 20% extra: ~{byte_size((full + scratch) * 1.2)}")
+    print_suggested_capacity(full, scratch)

@@ -732,6 +732,15 @@ projection multiplies each measured output byte rate by the corresponding
 group duration and sums the results. Conversion time uses the same weights.
 Short clips, scene changes and encoder startup costs can affect the result.
 
+Each sync stages one video file at a time on the server. LBX estimates
+the largest MP4 in each group by multiplying the sample's byte rate by
+the longest clip duration in that group. It reserves temporary disk space
+for the largest upload across these MP4s and any selected original backups.
+As in the photo report, suggested capacity includes stored bytes and
+temporary space plus a 20% margin on their sum. The comparison with all
+originals backed up recomputes both amounts. JPEG previews and their
+cached variants are outside the estimate.
+
 FFmpeg produces one temporary MP4 at a time. By default the frame fits within
 1920×1080 or 1080×1920 without upscaling and caps the rate at 30 fps.
 The baseline uses libx264 at CRF 22 with the medium preset. On macOS the

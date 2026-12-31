@@ -159,8 +159,10 @@ generates every configured size locally during upload.
 
 For [video sync](../README.md#publish-videos), install FFmpeg only on
 the master. The server stages uploads in `<data>/uploads/` even with S3.
-Allow free space for the largest single upload, plus a second copy during
-a filesystem write. An interrupted upload leaves a resumable `.part` file.
+Use **Temporary upload space** in [`estimate --video`](../README.md#plan-video-storage)
+to size this directory for the largest single upload. With filesystem
+storage, the final copy also occupies space during the write. An
+interrupted upload leaves a resumable `.part` file.
 While sync is stopped you can discard abandoned parts to reclaim space.
 The next transfer of that file will start at zero.
 

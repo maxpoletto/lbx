@@ -13,7 +13,7 @@ from datetime import datetime
 from fractions import Fraction
 from pathlib import Path
 
-from .estimate import print_estimate_header, sample_groups, source_groups
+from .estimate import print_estimate_header, print_suggested_capacity, sample_groups, source_groups, suggested_capacity
 from .library import inventory, stamp
 from .progress import ProgressEvent, byte_size, duration, quantity
 from .util import LBXError, canonical
@@ -207,6 +207,14 @@ def video_inventory(root, credentials, progress, *, verbose=False):
     return [(clip, profiles[clip.path]) for clip in clips], errors
 
 
+@dataclass(frozen=True)
+class VideoSample:
+    clip: Video
+    settings: dict
+    group_seconds: float
+    longest_seconds: float
+
+
 def video_samples(jobs, count):
     """Group similar source resolutions and bitrates. Sample the midpoint in running time."""
 
@@ -226,7 +234,7 @@ def video_samples(jobs, count):
         for v, settings in group:
             midpoint -= v.seconds
             if midpoint <= 0:
-                yield v, settings, seconds
+                yield VideoSample(v, settings, seconds, max(clip.seconds for clip, _ in group))
                 break
 
 
@@ -322,9 +330,10 @@ def encode_clip(clip, encoder, output, settings=VIDEO_DEFAULTS):
 
 
 def measure(samples, progress, override=None, *, show_speed):
-    playback = seconds = elapsed = projected = 0
-    label = override or " + ".join(sorted({s["encoder"] for _, s, _ in samples}))
-    for index, (clip, settings, weight) in enumerate(samples):
+    playback = largest = seconds = elapsed = projected = 0
+    label = override or " + ".join(sorted({s.settings["encoder"] for s in samples}))
+    for index, sample in enumerate(samples):
+        clip, settings = sample.clip, sample.settings
         encoder = override or settings["encoder"]
         progress(ProgressEvent(label, index, len(samples), detail=clip.path.name))
         try:
@@ -332,26 +341,44 @@ def measure(samples, progress, override=None, *, show_speed):
                 size, runtime = encode_clip(clip, encoder, Path(work) / "sample.mp4", settings)
         except (ClipError, OSError) as exc:
             raise ClipError(f"{clip.path}: {exc}") from exc
-        playback += size * weight / clip.excerpt
+        rate = size / clip.excerpt
+        playback += rate * sample.group_seconds
+        largest = max(largest, rate * sample.longest_seconds)
         seconds += clip.excerpt
         elapsed += runtime
-        projected += runtime * weight / clip.excerpt
+        projected += runtime * sample.group_seconds / clip.excerpt
     progress(ProgressEvent(label, len(samples), len(samples), finished=True))
     progress.clear()
     if show_speed:
         print(f"{label} sample · {seconds:.1f} s of video in {elapsed:.2f} s · {seconds / elapsed:.2f}× real time")
     print(f"Estimated playback MP4s: ~{byte_size(playback)} ({round(playback):,} bytes)")
     print(f"Estimated serial conversion time: ~{duration(projected)}", flush=True)
-    return playback
+    return playback, largest
+
+
+def print_video_capacity(playback, largest_mp4, original_sizes, backup_sizes):
+    def space(sizes):
+        # The server stages one complete MP4 or original at a time, even with S3.
+        return playback + sum(sizes), max(largest_mp4, max(sizes, default=0))
+
+    stored, scratch = space(backup_sizes)
+    if backup_sizes:
+        print(f"Playback and selected original backups: ~{byte_size(stored)} ({round(stored):,} bytes)")
+    print(f"Temporary upload space: ~{byte_size(scratch)}")
+    print_suggested_capacity(stored, scratch)
+    if len(backup_sizes) < len(original_sizes):
+        stored, scratch = space(original_sizes)
+        capacity = suggested_capacity(stored, scratch)
+        print(f"With backups of all included originals: ~{byte_size(stored)} stored · ~{byte_size(capacity)} suggested")
 
 
 def playback_trial(sources, sample_size, progress, *, benchmark, verbose):
     jobs, profiles = [], {}
-    originals = backups = 0
+    original_sizes, backup_sizes = [], []
     for clip, policies in sources:
-        originals += clip.stat.st_size
+        original_sizes.append(clip.stat.st_size)
         if any(settings["upload_mode"] == "original" for settings in policies):
-            backups += clip.stat.st_size
+            backup_sizes.append(clip.stat.st_size)
         # Sync reuses a playback across albums with different backup policies.
         variants = {canonical(playback_options(settings)): settings for settings in policies}
         profiles.update(variants)
@@ -369,21 +396,20 @@ def playback_trial(sources, sample_size, progress, *, benchmark, verbose):
         )
     else:
         print(f"H.264 · {len(profiles)} playback configurations · AAC when present", flush=True)
-    playback = measure(samples, progress, "libx264" if benchmark else None, show_speed=benchmark or verbose)
-    if backups:
-        print(
-            f"Playback and selected original backups: ~{byte_size(backups + playback)} ({round(backups + playback):,} bytes)"
-        )
-    if backups != originals:
-        print(f"With backups of all included originals: ~{byte_size(originals + playback)}")
-    print("Assumes all clips need conversion. Excludes photos, posters and temporary space.")
+
+    def trial(encoder):
+        playback, largest = measure(samples, progress, encoder, show_speed=benchmark or verbose)
+        print_video_capacity(playback, largest, original_sizes, backup_sizes)
+
+    trial("libx264" if benchmark else None)
     if benchmark and sys.platform == "darwin":
         print("\nVideoToolbox · 5 Mbps target · same clips, different quality settings", flush=True)
         try:
-            measure(samples, progress, "h264_videotoolbox", show_speed=True)
+            trial("h264_videotoolbox")
         except ClipError as exc:
             progress.clear()
             print(f"VideoToolbox trial unavailable: {exc}", file=sys.stderr)
+    print("Assumes all clips need conversion. Excludes JPEG previews and thumbnails.")
 
 
 def plan_videos(root, credentials, sample_size, progress, *, benchmark=False, verbose=False):
@@ -391,7 +417,7 @@ def plan_videos(root, credentials, sample_size, progress, *, benchmark=False, ve
         raise LBXError("--sample must be positive for benchmarks and nonnegative for estimates")
     sources, errors = video_inventory(root, credentials, progress, verbose=verbose)
     if errors:
-        print("Partial results. Duration and playback projections cover only readable videos.")
+        print("Partial results. Duration, playback and capacity estimates cover only readable videos.")
         for error in errors:
             print(f"Warning: {error}", file=sys.stderr)
     if sources and sample_size:

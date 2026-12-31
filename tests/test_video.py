@@ -77,6 +77,7 @@ def test_video_inventory_reports_unique_clips_without_writes(library, monkeypatc
     assert "Video codecs: hevc (2)" in report.out and "Audio codecs: aac (2)" in report.out
     assert "Resolutions: 1080×1920 (2)" in report.out and "Above 30 fps" in report.out
     assert "photo upload limit" not in report.out and "probed" not in report.out
+    assert "Temporary upload space" not in report.out and "Suggested capacity" not in report.out
     assert "1080×1920  29.97 fps  hevc/aac" in report.out and "trips/norway/three.avi" in report.out
     assert not report.err
     assert not profiles.cache_path(root).exists()
@@ -97,6 +98,10 @@ def test_video_estimate_keeps_large_clips_in_the_summary(library, monkeypatch, c
     assert "Video codecs: hevc (1)\nAudio codecs: aac (1)\nResolutions: 1080×1920 (1)\n" in report.out
     assert "Estimated playback MP4s:" in report.out
     assert "Estimated serial conversion time: ~00:18" in report.out
+    assert "Temporary upload space: ~9.0 KiB" in report.out
+    assert "Suggested capacity with upload space and 20% extra: ~21.6 KiB" in report.out
+    assert "JPEG preview" in report.out
+    assert "Excludes photos" not in report.out and "posters" not in report.out
     for detail in ("128 MiB", "File types:", "Largest", "Above 30 fps", "large.mov"):
         assert detail not in report.out
 
@@ -179,13 +184,57 @@ def test_video_estimate_weights_rates_by_duration(library, monkeypatch, capsys, 
     # The two 10-second samples represent 102 and 65 seconds of source footage.
     assert "23,200 bytes" in out and "sampled 2 of 4" in out
     assert "Estimated serial conversion time: ~00:34" in out
+    # The largest projection is 60 s at 200 bytes/s, not 100 s at 100 bytes/s.
+    assert "Temporary upload space: ~11.7 KiB" in out
     if verbose:
         assert "20.0 s of video in 4.00 s · 5.00× real time" in out
     else:
         assert "× real time" not in out
 
 
-def test_compare_same_excerpts_and_handle_missing_hardware(library, monkeypatch, capsys):
+@pytest.mark.parametrize(
+    "backups,temporary,capacity",
+    [((), "10.0", "42.0"), ((1,), "24.0", "87.6"), ((0, 1, 2), "128.0", "414.0")],
+)
+def test_video_capacity_stages_one_full_file_under_the_selected_backup_policy(
+    library, monkeypatch, capsys, backups, temporary, capacity
+):
+    root, _, _ = library
+    mib = 1024 * 1024
+    for index, size in enumerate((40, 24, 128)):
+        album = root / str(index)
+        album.mkdir()
+        mode = "original" if index in backups else "display"
+        write_json(album / "manifest.json", {"sync": ["videos"], "video": {"upload_mode": mode}})
+        with (album / "test.mov").open("wb") as stream:
+            stream.truncate(size * mib)
+
+    def probe(path, stat):
+        index = int(path.parent.name)
+        return video.Video(path, stat, (40, 30, 30)[index], 320 * (index + 1), 240, "h264", "none", 30)
+
+    def encode(clip, encoder, output, settings):
+        # The middle clip represents 100 seconds. The longest clip is unsampled.
+        assert clip.path.parent.name == "1"
+        return 5 * mib // 2, 1
+
+    monkeypatch.setattr(video, "probe", probe)
+    monkeypatch.setattr(video, "encode_clip", encode)
+    assert main(["estimate", str(root), "--video", "--sample", "1"]) == 0
+    report = capsys.readouterr().out
+    assert "Estimated playback MP4s: ~25.0 MiB" in report
+    assert f"Temporary upload space: ~{temporary} MiB" in report
+    assert f"Suggested capacity with upload space and 20% extra: ~{capacity} MiB" in report
+    if len(backups) < 3:
+        assert "With backups of all included originals: ~217.0 MiB stored · ~414.0 MiB suggested" in report
+    else:
+        assert "With backups of all included originals" not in report
+
+
+@pytest.mark.parametrize("hardware_available", [False, True])
+def test_benchmark_compares_the_same_excerpts_when_hardware_is_available(
+    library, monkeypatch, capsys, hardware_available
+):
     root, _, _ = library
     source = root / "trips/norway/walk.mp4"
     source.write_bytes(b"original")
@@ -198,9 +247,10 @@ def test_compare_same_excerpts_and_handle_missing_hardware(library, monkeypatch,
             info["streams"][1]["codec_name"] = "h264"
             return json.dumps(info)
         calls.append(command)
-        if "h264_videotoolbox" in command:
+        hardware = "h264_videotoolbox" in command
+        if hardware and not hardware_available:
             raise video.ClipError("hardware unavailable")
-        Path(command[-1]).write_bytes(b"movie")
+        Path(command[-1]).write_bytes(b"movie" * (2 if hardware else 1))
         return ""
 
     monkeypatch.setattr(video, "run_tool", run)
@@ -215,7 +265,13 @@ def test_compare_same_excerpts_and_handle_missing_hardware(library, monkeypatch,
     assert source.read_bytes() == b"original"
     report = capsys.readouterr()
     assert "libx264" in report.out and "× real time" in report.out
-    assert "hardware unavailable" in report.err
+    assert "Temporary upload space: ~12 B" in report.out
+    if hardware_available:
+        assert "Temporary upload space: ~24 B" in report.out
+        assert report.out.count("Suggested capacity") == 2
+    else:
+        assert "hardware unavailable" in report.err
+        assert report.out.count("Suggested capacity") == 1
     assert main([*args, "--sample", "0"]) == 1
     assert main(["estimate", str(root), "--video", "--sample", "-1"]) == 1
     with pytest.raises(SystemExit):
@@ -472,6 +528,8 @@ def test_video_planning_follows_the_active_albums_and_counts_playback_variants(l
     assert len(probes) == 1
     assert sorted(trials) == [("libx264", 360, 22), ("libx264", 720, 19)]
     assert "2,000 bytes" in report and "2,008 bytes" in report
+    assert "Temporary upload space: ~1000 B" in report
+    assert "Suggested capacity with upload space and 20% extra: ~3.5 KiB" in report
 
     write_json(paths[0].parent / "manifest.json", {"sync": ["photos"]})
     write_json(root / "private/manifest.json", {"sync": ["photos"]})
