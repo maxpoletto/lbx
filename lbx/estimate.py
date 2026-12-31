@@ -58,6 +58,26 @@ def unique_sources(tree, progress, *, video=False):
     return [group[-1] for group in source_groups(tree, progress, video=video)]
 
 
+def print_estimate_header(tree, progress, unique_count, *, video=False):
+    progress.clear()
+    for warning in tree.warnings:
+        print(f"Warning: {warning}", file=sys.stderr)
+    print_selected_sizes(tree.totals)
+    if video:
+        print("\nVideo stats:")
+        files = tree.videos
+        if len(files) != tree.totals.videos:
+            print("Video sync is off. Previewing all albums.")
+        count = quantity(len(files), "video")
+    else:
+        hint = ' (use "estimate --video" for video estimates)' if tree.totals.videos else ""
+        print(f"\nPhoto stats{hint}:")
+        files = tree.photos()
+        count = quantity(tree.totals.photos, "photograph")
+    albums = {path.parent for path, _ in files}
+    print(f"{count} · {quantity(len(albums), 'album')} · {quantity(unique_count, 'unique original')}")
+
+
 def sample_groups(ordered, sample_size):
     """Split an ordered population into at most sample_size nonempty bands."""
     count = min(len(ordered), sample_size)
@@ -120,13 +140,7 @@ def estimate_library(root, credentials, sample_size, progress):
     bounds = variant_bounds(tree.site)
     # A planning allowance for ordinary metadata and indexes, not a size limit.
     database = 1024 * 1024 + 4096 * (photos + len(tree.nodes))
-    progress.clear()
-    for warning in tree.warnings:
-        print(f"Warning: {warning}", file=sys.stderr)
-    if tree.totals.videos:
-        print_selected_sizes(tree.totals)
-        print('\nPhoto stats (use "estimate --video" for video estimates)')
-    print(f"{quantity(photos, 'photograph')} · {quantity(len(sources), 'unique original')}")
+    print_estimate_header(tree, progress, len(sources))
     label = "Local originals" if display_size else "Originals to store"
     print(f"{label} (unique photos): {byte_size(originals)} ({originals:,} bytes)")
     if photos > len(sources):

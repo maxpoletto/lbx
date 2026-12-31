@@ -67,7 +67,11 @@ def test_video_inventory_reports_unique_clips_without_writes(library, monkeypatc
     assert main(["estimate", str(root), "--video", "--sample", "0", "--verbose", "--no-progress"]) == 0
     report = capsys.readouterr()
     assert len(calls) == 2
-    assert "3 videos" in report.out and "2 albums" in report.out and "2 unique" in report.out
+    assert report.out.startswith("Selected for sync · 2 photos")
+    assert "0 videos (0 B)" in report.out.splitlines()[0]
+    assert "\n\nVideo stats:\nVideo sync is off. Previewing all albums.\n" in report.out
+    assert "3 videos · 2 albums · 2 unique originals" in report.out
+    assert "Local inventory" not in report.out
     assert "9 bytes" in report.out and "00:25" in report.out
     assert "File types:" in report.out and "Largest" in report.out
     assert "Video codecs: hevc (2)" in report.out and "Audio codecs: aac (2)" in report.out
@@ -101,7 +105,7 @@ def test_video_tools_are_optional(library, monkeypatch, capsys):
     monkeypatch.setenv("PATH", "")
     args = ["estimate", str(root), "--video", "--sample", "0"]
     assert main(args) == 0
-    assert "0 videos" in capsys.readouterr().out
+    assert "Video stats:\n0 videos · 0 albums · 0 unique originals" in capsys.readouterr().out
     (root / "trips/norway/sample.mp4").touch()
     assert main(args) == 1
     assert "ffprobe" in capsys.readouterr().err

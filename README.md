@@ -507,12 +507,16 @@ photo library. It works offline and leaves the library and hash cache unchanged.
 ./dev lbx estimate ./photos
 ```
 
+Both estimates start with the same counts and sizes as
+[`tree --summary`](#inspect-the-hierarchy), before deduplication. The
+next section counts the albums that contain at least one included file of
+the requested type. A photo in two albums counts toward both albums and
+uses space for one original.
+
 The default estimate covers **unique photo originals**. Use
 `./dev lbx estimate ./photos --video` to [plan video storage](#plan-video-storage)
-separately. When both types are selected, the photo report starts with
-the same local sizes as [`tree --summary`](#inspect-the-hierarchy).
-Only the upload and cache estimates use samples. LBX measures the full
-size of the selected originals even with `--sample 0`.
+separately. Only the upload and cache estimates use samples. LBX measures
+the full size of the selected originals even with `--sample 0`.
 
 - **First sync to an empty server** counts each distinct photo once.
   In display mode LBX estimates the size of the JPEG uploads by sampling.
@@ -543,10 +547,11 @@ missing JPEG locally to measure it, so it can take longer than `estimate`.
 ### Plan video storage
 
 Use `--video` for a separate, local report before or after enabling video
-sync. If no manifest contains `sync`, the report covers all leaf albums.
-Once any manifest sets `sync`, the report covers only clips selected for
-sync. This lets you measure a single test album. These commands leave the
-master, its cache and the server untouched.
+sync. If no manifest contains `sync`, the header shows zero videos selected
+for sync and the video section previews clips from all leaf albums. Once
+any manifest sets `sync`, the report covers only clips selected for sync.
+This lets you measure a single test album. These commands leave the master,
+its cache and the server untouched.
 
 Install [FFmpeg](https://ffmpeg.org/download.html) on the master machine
 for these commands. On macOS, [Homebrew's FFmpeg package](https://formulae.brew.sh/formula/ffmpeg)

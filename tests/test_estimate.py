@@ -5,7 +5,7 @@ import shutil
 import pytest
 from PIL import Image
 
-from lbx import profiles
+from lbx import profiles, video
 from lbx.cli import main
 from lbx.estimate import cache_estimate, unique_sources
 from lbx.images import SIZES, UPLOAD_SPOOL_BYTES, display_copy, encode_variant, source_key, variant, variant_bound
@@ -23,7 +23,7 @@ def test_estimate_help_distinguishes_first_sync_from_pending_uploads(capsys):
     assert "empty server" in help_text and "sync --dry-run" in help_text
 
 
-def test_mixed_estimate_separates_selected_media_from_unique_photos(library, capsys):
+def test_mixed_estimates_share_selection_but_count_albums_by_media_type(library, monkeypatch, capsys):
     root, _, _ = library
     path = root / "manifest.json"
     write_json(path, dict(read_json(path), sync=["photos", "videos"], upload_mode="display"))
@@ -32,17 +32,34 @@ def test_mixed_estimate_separates_selected_media_from_unique_photos(library, cap
     (album / "fjord.jpg").write_bytes(b"photo")
     (album / "second.jpg").write_bytes(b"photo")
     (album / "movie.mp4").write_bytes(b"footage")
-    assert main(["estimate", str(root), "--sample", "0", "--no-progress"]) == 0
-    report = capsys.readouterr().out
-    assert "Selected for sync · 2 photos (10 B) · 1 video (7 B)" in report
-    assert (
-        "Total before deduplication · 17 B (17 bytes)\n\n"
-        'Photo stats (use "estimate --video" for video estimates)\n'
-        "2 photographs · 1 unique original\n"
-    ) in report
-    assert "Local originals (unique photos): 5 B (5 bytes)" in report
-    assert "Duplicate original bytes: 5 B" in report
-    assert "Fresh server" not in report
+    movies = root / "movies"
+    movies.mkdir()
+    (movies / "same.mov").write_bytes(b"footage")
+    (movies / "skip.jpg").write_bytes(b"filtered")
+    write_json(movies / "manifest.json", {"filter": ["exclude:skip*"]})
+    (root / "empty").mkdir()
+
+    args = ["estimate", str(root), "--sample", "0", "--no-progress"]
+    header = "Selected for sync · 2 photos (10 B) · 2 videos (14 B)\nTotal before deduplication · 24 B (24 bytes)\n\n"
+    assert main(args) == 0
+    photos = capsys.readouterr().out
+    assert photos.startswith(
+        header + 'Photo stats (use "estimate --video" for video estimates):\n'
+        "2 photographs · 1 album · 1 unique original\n"
+    )
+    assert "Local originals (unique photos): 5 B (5 bytes)" in photos
+    assert "Duplicate original bytes: 5 B" in photos
+    assert "Fresh server" not in photos
+
+    def probe(path, stat):
+        return video.Video(path, stat, 10, 1280, 720, "h264", "aac", 24)
+
+    monkeypatch.setattr(video, "probe", probe)
+    assert main([*args, "--video"]) == 0
+    videos = capsys.readouterr().out
+    assert videos.startswith(header + "Video stats:\n2 videos · 2 albums · 1 unique original\n")
+    assert "Video originals: 7 B (7 bytes)" in videos
+    assert "Local inventory" not in videos and "Preview" not in videos
 
 
 def test_offline_estimate_filters_and_deduplicates_without_writes(library, monkeypatch, capsys):
@@ -66,7 +83,7 @@ def test_offline_estimate_filters_and_deduplicates_without_writes(library, monke
     args = ["estimate", str(root), "--sample", "0", "--no-progress"]
     assert main(args) == 0
     result = capsys.readouterr()
-    assert result.out.startswith("3 photographs · 2 unique originals\n")
+    assert "\n\nPhoto stats:\n3 photographs · 2 albums · 2 unique originals\n" in result.out
     assert "estimate --video" not in result.out
     assert "Estimated space for first sync to an empty server" in result.out
     assert f"({total:,} bytes)" in result.out
@@ -162,7 +179,9 @@ def test_cache_sample_counts_a_shared_photo_once(library, capsys):
     root, _, _ = library
     shutil.copyfile(root / "trips/norway/fjord.jpg", root / "private/family/secret.jpg")
     assert main(["estimate", str(root)]) == 0
-    assert "On-demand cache · sampled 1 of 1 original" in capsys.readouterr().out.splitlines()
+    lines = capsys.readouterr().out.splitlines()
+    assert "2 photographs · 2 albums · 1 unique original" in lines
+    assert "On-demand cache · sampled 1 of 1 original" in lines
 
 
 def test_sample_limit_and_weighted_estimate(library, monkeypatch, capsys):
@@ -243,7 +262,7 @@ def test_empty_library_scratch_and_bad_sample(library, capsys):
     shutil.rmtree(root / "private")
     args = ["estimate", str(root)]
     assert main(args) == 0
-    assert "0 unique originals" in capsys.readouterr().out
+    assert "0 photographs · 0 albums · 0 unique originals" in capsys.readouterr().out
     album = root / "album"
     album.mkdir()
     bad = album / "bad.jpg"

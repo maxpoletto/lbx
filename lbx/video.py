@@ -13,7 +13,7 @@ from datetime import datetime
 from fractions import Fraction
 from pathlib import Path
 
-from .estimate import sample_groups, source_groups
+from .estimate import print_estimate_header, sample_groups, source_groups
 from .library import inventory, stamp
 from .progress import ProgressEvent, byte_size, duration, quantity
 from .util import LBXError, canonical
@@ -171,18 +171,7 @@ def video_inventory(root, credentials, progress, *, verbose=False):
         path, stat = group[0]
         sources.append((path, stat))
         profiles[path] = [albums_by_path.get(p.parent, VIDEO_DEFAULTS) for p, _ in group]
-    albums = {path.parent for path, _ in tree.videos}
-    progress.clear()
-    for warning in tree.warnings:
-        print(f"Warning: {warning}", file=sys.stderr)
-    print(
-        f"Local inventory · {quantity(len(tree.videos), 'video')} · {quantity(len(albums), 'album')} · "
-        f"{quantity(len(sources), 'unique original')}"
-    )
-    if any("sync" in manifest for manifest in tree.manifests.values()):
-        print("Scope: albums with video uploads enabled, including private and hidden albums.")
-    else:
-        print("Scope: all albums. No manifest selects media types yet.")
+    print_estimate_header(tree, progress, len(sources), video=True)
     if not sources:
         return [], []
     size = sum(stat.st_size for _, stat in sources)
