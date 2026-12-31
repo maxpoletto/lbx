@@ -37,7 +37,9 @@ python -m lbx demo
 
 With that manual environment active, use `lbx` in place of `./dev lbx` below.
 Run `./dev lbx help` (or `-h`) for commands grouped by task and
-`./dev lbx help sync` for help with a specific command.
+`./dev lbx help sync` for help with a specific command. Help also works
+after a library name, as in `./dev lbx my-photos help access grant`,
+even when the drive is unplugged.
 
 Open **http://127.0.0.1:8001**. To test on another port, run
 `./dev lbx demo --port 9000`. Demo invitation links use the chosen port.

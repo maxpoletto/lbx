@@ -472,7 +472,7 @@ on the master computer, then run sync to publish.
 
 Select a named master (lbx my-photos tree), pass --root DIR or run inside
 the master. Use lbx library add to register an existing library.""",
-        epilog="Run 'lbx help COMMAND' for details, for example 'lbx help sync'.",
+        epilog="Run 'lbx help COMMAND' for details, for example 'lbx my-photos help sync'.",
     )
     result.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
     selection = result.add_mutually_exclusive_group()
@@ -482,6 +482,8 @@ the master. Use lbx library add to register an existing library.""",
     commands = result.add_subparsers(
         prog=result.prog, dest="command", required=True, metavar="COMMAND", help=argparse.SUPPRESS
     )
+    help_command = commands.add_parser("help", description="Show general help or help for a command.")
+    help_command.add_argument("topic", nargs="*", metavar="COMMAND", help="For example, sync or access grant")
 
     # Register each command and its help together. argparse's default
     # subparser listing puts every command in a single positional group.
@@ -810,15 +812,19 @@ its keys work. Only list and inspect accept the read-only --server selector.""",
     return result
 
 
-def main(argv=None):
-    if argv is None:
-        argv = sys.argv[1:]
-    if argv and argv[0] == "help":
-        argv = [*argv[1:], "--help"]
-    cli = parser()
+def parse_command(cli, argv):
     if argv and not argv[0].startswith("-") and argv[0] not in cli.get_default("commands"):
         argv = ["--library", *argv]
-    args = cli.parse_args(argv)
+    return cli.parse_args(argv)
+
+
+def main(argv=None):
+    cli = parser()
+    args = parse_command(cli, sys.argv[1:] if argv is None else argv)
+    if args.command == "help":
+        # Let argparse render the same help as -h, even with an unmounted master.
+        parse_command(cli, [*args.topic, "--help"])
+        return 0
     try:
         profiles.select(args)
         if args.command == "library":

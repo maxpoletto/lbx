@@ -144,7 +144,7 @@ def named(name):
 
 
 def check_name(name, commands):
-    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]*", name) or name in (*commands, "help"):
+    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]*", name) or name in commands:
         raise LBXError("Use a short library name distinct from commands, e.g. my-photos")
     if any(item["name"] == name for item in registrations()):
         raise LBXError(f"A library named {name!r} is already registered")

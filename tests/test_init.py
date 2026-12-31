@@ -8,8 +8,13 @@ from lbx.library import scan
 from lbx.util import LBXError, read_json
 
 
-@pytest.mark.parametrize("command", [[], ["sync"], ["access", "create"]])
-def test_help_matches_short_option(command, capsys):
+@pytest.mark.parametrize(
+    "selector", [[], ["my-photos"], ["--library", "mine"], ["--root", "missing"], ["--server", "photos.example"]]
+)
+@pytest.mark.parametrize("command", [[], ["sync"], ["access", "grant"], ["library", "add"]])
+def test_help_matches_short_option_without_loading_library(selector, command, monkeypatch, capsys):
+    monkeypatch.setattr("lbx.profiles.select", lambda args: pytest.fail("help should work without a library"))
+
     def help_text(args):
         with pytest.raises(SystemExit) as caught:
             main(args)
@@ -18,10 +23,19 @@ def test_help_matches_short_option(command, capsys):
         assert not output.err
         return output.out
 
-    output = help_text(["help", *command])
+    output = help_text([*selector, "help", *command])
     assert output == help_text([*command, "-h"])
     if not command:
         assert "manifest.json" in output and "sync --dry-run" in output
+
+
+def test_help_is_still_valid_as_a_directory_or_key_name(tmp_path, monkeypatch, capsys):
+    monkeypatch.chdir(tmp_path)
+    root = tmp_path / "help"
+    initialize(root, library="mine")
+    assert main(["tree", "help"]) == 0
+    assert main(["mine", "access", "create", "help"]) == 0
+    assert "Created help locally" in capsys.readouterr().out
 
 
 @pytest.mark.parametrize("args", [["serve", "-h"], ["my-photos", "serve", "-h"], ["help", "serve"]])
