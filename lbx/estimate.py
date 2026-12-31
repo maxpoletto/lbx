@@ -1,4 +1,4 @@
-"""Read-only capacity planning for a fresh LBX server."""
+"""Read-only capacity planning for an empty LBX server."""
 
 import io
 import sys
@@ -125,8 +125,8 @@ def estimate_library(root, credentials, sample_size, progress):
         print(f"Warning: {warning}", file=sys.stderr)
     if tree.totals.videos:
         print_selected_sizes(tree.totals)
-        print("Photos only. Use estimate --video for separate video storage estimates.")
-    print(f"Fresh server · {quantity(photos, 'photograph')} · {quantity(len(sources), 'unique original')}")
+        print('\nPhoto stats (use "estimate --video" for video estimates)')
+    print(f"{quantity(photos, 'photograph')} · {quantity(len(sources), 'unique original')}")
     label = "Local originals" if display_size else "Originals to store"
     print(f"{label} (unique photos): {byte_size(originals)} ({originals:,} bytes)")
     if photos > len(sources):
@@ -156,7 +156,7 @@ def estimate_library(root, credentials, sample_size, progress):
     initial = stored + database + scratch
     print(f"SQLite allowance: {byte_size(database)}")
     print(f"Temporary upload space: {byte_size(scratch)}")
-    print(f"Estimated space for initial sync: {byte_size(initial)}", flush=True)
+    print(f"Estimated space for first sync to an empty server: {byte_size(initial)}", flush=True)
     if not sample_size or not sources:
         print("On-demand image cache excluded.")
         return

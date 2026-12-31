@@ -27,11 +27,14 @@ def test_mixed_estimate_separates_selected_media_from_unique_photos(library, cap
     assert main(["estimate", str(root), "--sample", "0", "--no-progress"]) == 0
     report = capsys.readouterr().out
     assert "Selected for sync · 2 photos (10 B) · 1 video (7 B)" in report
-    assert "Total before deduplication · 17 B (17 bytes)" in report
-    assert "2 photographs · 1 unique original\n" in report
+    assert (
+        "Total before deduplication · 17 B (17 bytes)\n\n"
+        'Photo stats (use "estimate --video" for video estimates)\n'
+        "2 photographs · 1 unique original\n"
+    ) in report
     assert "Local originals (unique photos): 5 B (5 bytes)" in report
     assert "Duplicate original bytes: 5 B" in report
-    assert "estimate --video" in report
+    assert "Fresh server" not in report
 
 
 def test_offline_estimate_filters_and_deduplicates_without_writes(library, monkeypatch, capsys):
@@ -55,7 +58,9 @@ def test_offline_estimate_filters_and_deduplicates_without_writes(library, monke
     args = ["estimate", str(root), "--sample", "0", "--no-progress"]
     assert main(args) == 0
     result = capsys.readouterr()
-    assert "3 photographs · 2 unique originals" in result.out
+    assert result.out.startswith("3 photographs · 2 unique originals\n")
+    assert "estimate --video" not in result.out
+    assert "Estimated space for first sync to an empty server" in result.out
     assert f"({total:,} bytes)" in result.out
     assert f"Space saved by deduplication: {byte_size(original.stat().st_size)}" in result.out
     assert "cache excluded" in result.out

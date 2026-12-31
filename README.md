@@ -512,10 +512,11 @@ the same local sizes as [`tree --summary`](#inspect-the-hierarchy).
 Only the upload and cache estimates use samples. LBX measures the full
 size of the selected originals even with `--sample 0`.
 
-- **Initial sync** counts each distinct original once. In display mode LBX
-  estimates the size of the JPEG uploads by sampling. It includes allowances
-  for SQLite and a temporary upload. LBX applies the same filters as sync,
-  hashes only files of identical size and reuses valid cached hashes.
+- **First sync to an empty server** counts each distinct photo once.
+  In display mode LBX estimates the size of the JPEG uploads by sampling.
+  It includes allowances for SQLite and a temporary upload. LBX applies
+  the same filters as sync, hashes only files of identical size and
+  reuses valid cached hashes.
 - **On-demand cache** estimates what happens if viewers eventually request
   every available size. LBX samples up to 16 originals across the file-size
   range and measures only the configured formats using your `max_size`.
