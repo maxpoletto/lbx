@@ -69,7 +69,7 @@ def prepare(path, master, requests, work, report):
         frame = fields.pop("poster_time")
         clip = video.Video(path, stat, **fields)
         if kind == "poster":
-            report("Poster")
+            report("JPEG preview")
             with tempfile.TemporaryDirectory(dir=work) as folder:
                 image = Path(folder) / "poster.jpg"
                 video.poster(clip, settings, image, frame)

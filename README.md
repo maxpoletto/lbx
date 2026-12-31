@@ -711,7 +711,7 @@ The grid shows posters with a play symbol and duration. Open one to
 play, seek or go fullscreen with the browser controls. The ordinary
 album URL plus the original filename opens the viewer, even if the
 original file was an AVI or MOV. Use `/_/video/trips/norway/lake.MOV`
-for the playback MP4 and `/_/raw/trips/norway/lake.MOV` for the poster.
+for the playback MP4 and `/_/raw/trips/norway/lake.MOV` for the JPEG preview.
 Both URLs require access to the album.
 
 To stop syncing clips in a collection, choose **photos** there and

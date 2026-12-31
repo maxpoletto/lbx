@@ -395,7 +395,8 @@ def edit_sync(album, data):
 
 
 def edit_video(data, inherited=VIDEO_DEFAULTS):
-    print("\nVideo uses FFmpeg on the master. Display uploads an MP4 and poster. Original also stores a backup.")
+    print("\nFFmpeg prepares video on the master. Display uploads an MP4 and a JPEG preview.")
+    print("Original also backs up the source file.")
     settings = data.get("video", {}).copy()
     edit_field(
         settings, "upload_mode", "Video uploads (display/original)", inherited["upload_mode"], ["display", "original"]

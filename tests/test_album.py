@@ -460,6 +460,7 @@ def test_video_editor_scopes_choices_and_resets_to_inheritance(library, monkeypa
     edit("trips/norway", *([""] * 5), "both", "display", "", "24", "", "", *([""] * 4), "y")
     out = capsys.readouterr().out
     assert "[720]" in out and "[18]" in out
+    assert "JPEG preview" in out
     assert read_json(album) == original | {
         "sync": ["photos", "videos"],
         "video": {"upload_mode": "display", "max_fps": 24},
