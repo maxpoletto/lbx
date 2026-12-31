@@ -13,7 +13,7 @@ from datetime import datetime
 from fractions import Fraction
 from pathlib import Path
 
-from .estimate import print_estimate_header, print_suggested_capacity, sample_groups, source_groups, suggested_capacity
+from .estimate import print_estimate_header, print_suggested_capacity, sample_groups, source_groups
 from .library import inventory, stamp
 from .progress import ProgressEvent, byte_size, duration, quantity
 from .util import LBXError, canonical
@@ -356,27 +356,20 @@ def measure(samples, progress, override=None, *, show_speed):
     return playback, largest
 
 
-def print_video_capacity(playback, largest_mp4, original_sizes, backup_sizes):
-    def space(sizes):
-        # The server stages one complete MP4 or original at a time, even with S3.
-        return playback + sum(sizes), max(largest_mp4, max(sizes, default=0))
-
-    stored, scratch = space(backup_sizes)
+def print_video_capacity(playback, largest_mp4, backup_sizes):
+    stored = playback + sum(backup_sizes)
     if backup_sizes:
         print(f"Playback and selected original backups: ~{byte_size(stored)} ({round(stored):,} bytes)")
+    # The server stages one complete MP4 or original at a time, even with S3.
+    scratch = max(largest_mp4, max(backup_sizes, default=0))
     print(f"Temporary upload space: ~{byte_size(scratch)}")
     print_suggested_capacity(stored, scratch)
-    if len(backup_sizes) < len(original_sizes):
-        stored, scratch = space(original_sizes)
-        capacity = suggested_capacity(stored, scratch)
-        print(f"With backups of all included originals: ~{byte_size(stored)} stored · ~{byte_size(capacity)} suggested")
 
 
 def playback_trial(sources, sample_size, progress, *, benchmark, verbose):
     jobs, profiles = [], {}
-    original_sizes, backup_sizes = [], []
+    backup_sizes = []
     for clip, policies in sources:
-        original_sizes.append(clip.stat.st_size)
         if any(settings["upload_mode"] == "original" for settings in policies):
             backup_sizes.append(clip.stat.st_size)
         # Sync reuses a playback across albums with different backup policies.
@@ -399,7 +392,7 @@ def playback_trial(sources, sample_size, progress, *, benchmark, verbose):
 
     def trial(encoder):
         playback, largest = measure(samples, progress, encoder, show_speed=benchmark or verbose)
-        print_video_capacity(playback, largest, original_sizes, backup_sizes)
+        print_video_capacity(playback, largest, backup_sizes)
 
     trial("libx264" if benchmark else None)
     if benchmark and sys.platform == "darwin":

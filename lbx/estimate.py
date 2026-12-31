@@ -25,12 +25,8 @@ from .util import LBXError
 CAPACITY_MARGIN_PERCENT = 20
 
 
-def suggested_capacity(stored, scratch):
-    return (stored + scratch) * (1 + CAPACITY_MARGIN_PERCENT / 100)
-
-
 def print_suggested_capacity(stored, scratch):
-    capacity = suggested_capacity(stored, scratch)
+    capacity = (stored + scratch) * (1 + CAPACITY_MARGIN_PERCENT / 100)
     print(f"Suggested capacity with upload space and {CAPACITY_MARGIN_PERCENT}% extra: ~{byte_size(capacity)}")
 
 

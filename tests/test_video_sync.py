@@ -97,6 +97,44 @@ def test_snapshot_requires_distinct_complete_assets(deployed, library, movie):
         repo.commit(snap, 2)
 
 
+@pytest.mark.parametrize("override", [None, "private", "private/family"])
+def test_estimate_counts_the_originals_requested_by_sync(deployed, library, movie, monkeypatch, capsys, override):
+    from lbx.cli import main
+    from lbx.progress import byte_size
+
+    _, repo, _ = deployed
+    root, _, owner = library
+    configure(root, upload_mode="original")
+    album = root / "private/family"
+    other = album / "second.mov"
+    other.write_bytes(b"second clip")
+    # One album requesting the shared original is enough to back it up.
+    (album / "also.mov").write_bytes(movie.read_bytes())
+    manifest = album / "manifest.json"
+    write_json(manifest, dict(read_json(manifest), video={"max_resolution": 720}))
+    if override:
+        manifest = root / override / "manifest.json"
+        data = read_json(manifest)
+        data.setdefault("video", {})["upload_mode"] = "display"
+        write_json(manifest, data)
+
+    snapshot, files, _ = scan(root, owner, cache=False)
+    requests = repo.plan(snapshot)["video_uploads"]
+    backups = files.keys() & set(requests)
+    assert len(backups) == (1 if override else 2)
+    backup_bytes = sum(files[key].stat().st_size for key in backups)
+    assert backup_bytes == movie.stat().st_size + (0 if override else other.stat().st_size)
+
+    monkeypatch.setattr("lbx.video.encode_clip", lambda *args: (100, 1))
+    assert main(["estimate", str(root), "--video", "--no-progress"]) == 0
+    report = capsys.readouterr().out
+    # Three playback variants, each 12 seconds at 10 bytes/s, for two originals.
+    assert "2 playback configurations" in report
+    assert f"({360 + backup_bytes} bytes)" in report
+    capacity = byte_size((360 + backup_bytes + 120) * 1.2)
+    assert f"Suggested capacity with upload space and 20% extra: ~{capacity}" in report
+
+
 @pytest.fixture
 def local_encoder(movie, monkeypatch):
     calls = []

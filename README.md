@@ -585,17 +585,16 @@ the estimate and also tries Apple's VideoToolbox encoder on macOS.
   and WebM files in leaf albums.
 - **Estimated playback MP4s** projects storage for the web copies. A clip
   in two albums shares one MP4 if both use the same playback settings.
-  The report counts selected original backups once per distinct source.
+  LBX counts one backup if any album containing that clip sets or
+  inherits `video.upload_mode` of `original`.
 - **Temporary upload space** is the local disk space the server needs for
   its largest upload. LBX stages one complete file at a time, even with S3.
   It compares the largest estimated MP4 with the largest original selected
   for backup and uses the larger size.
 - **Suggested capacity** adds 20% to the combined size of the playback MP4s,
-  selected backups and temporary upload space. A separate comparison shows
-  how much storage and capacity you would need with all originals backed up.
-  Both figures exclude JPEG previews and their cached sizes. A preview,
-  also called a *poster*, is the still frame shown in the album and in the
-  player before playback.
+  selected backups and temporary upload space. The estimate excludes
+  JPEG previews and their cached sizes. A preview, also called a *poster*,
+  is the still frame shown in the album and in the player before playback.
 - **Conversion time** estimates how long it would take to encode all
   selected videos one at a time. `estimate --video -v` and `benchmark --video`
   also show how fast the sample encoded. A speed of 2× means a minute of
