@@ -14,7 +14,6 @@ from fractions import Fraction
 from pathlib import Path
 
 from .estimate import sample_groups, source_groups
-from .images import MAX_UPLOAD_BYTES
 from .library import inventory, stamp
 from .progress import ProgressEvent, byte_size, duration, quantity
 from .util import LBXError, canonical
@@ -187,13 +186,10 @@ def video_inventory(root, credentials, progress, *, verbose=False):
     if not sources:
         return [], []
     size = sum(stat.st_size for _, stat in sources)
-    print(f"Video originals: {byte_size(size)} ({size:,} bytes)")
-    print("File types: " + counts(p.suffix[1:].upper() for p, _ in sources))
-    print(
-        f"Largest: {byte_size(max(s.st_size for _, s in sources))} · "
-        f"above the 128 MiB photo upload limit: {sum(s.st_size > MAX_UPLOAD_BYTES for _, s in sources):,}",
-        flush=True,
-    )
+    print(f"Video originals: {byte_size(size)} ({size:,} bytes)", flush=True)
+    if verbose:
+        print("File types: " + counts(p.suffix[1:].upper() for p, _ in sources))
+        print(f"Largest original: {byte_size(max(s.st_size for _, s in sources))}", flush=True)
 
     clips, errors = [], []
     for index, (path, stat) in enumerate(sorted(sources)):
@@ -204,20 +200,21 @@ def video_inventory(root, credentials, progress, *, verbose=False):
             errors.append(f"{path}: {exc}")
     progress(ProgressEvent("Probing", len(sources), len(sources), finished=True))
     progress.clear()
-    total_time = duration(round(sum(v.seconds for v in clips)))
-    print(f"Duration: {total_time} · probed {len(clips):,} of {quantity(len(sources), 'original')}")
-    if clips:
+    total_time = duration(round(sum(v.seconds for v in clips))) if clips else "unavailable"
+    if errors:
+        total_time += f" · read {len(clips):,} of {quantity(len(sources), 'original')}"
+    print(f"Duration: {total_time}")
+    if verbose and clips:
         print("Video codecs: " + counts(v.codec for v in clips))
         print("Audio codecs: " + counts(v.audio for v in clips))
         print("Resolutions: " + counts((v.resolution for v in clips), limit=8))
         print(f"Above 30 fps (0.1 tolerance): {sum((v.fps or 0) > 30.1 for v in clips):,}")
-        if verbose:
-            for v in clips:
-                fps = f"{v.fps:.2f} fps" if v.fps else "fps unknown"
-                print(
-                    f"{v.path.relative_to(tree.root)}  {duration(round(v.seconds))}  {byte_size(v.stat.st_size)}  "
-                    f"{v.resolution}  {fps}  {v.codec}/{v.audio}"
-                )
+        for v in clips:
+            fps = f"{v.fps:.2f} fps" if v.fps else "fps unknown"
+            print(
+                f"{v.path.relative_to(tree.root)}  {duration(round(v.seconds))}  {byte_size(v.stat.st_size)}  "
+                f"{v.resolution}  {fps}  {v.codec}/{v.audio}"
+            )
     return [(clip, profiles[clip.path]) for clip in clips], errors
 
 
@@ -335,7 +332,7 @@ def encode_clip(clip, encoder, output, settings=VIDEO_DEFAULTS):
     return convert(clip, dict(settings, encoder=encoder), output, sample=True)
 
 
-def measure(samples, progress, override=None):
+def measure(samples, progress, override=None, *, show_speed):
     playback = seconds = elapsed = projected = 0
     label = override or " + ".join(sorted({s["encoder"] for _, s, _ in samples}))
     for index, (clip, settings, weight) in enumerate(samples):
@@ -352,13 +349,14 @@ def measure(samples, progress, override=None):
         projected += runtime * weight / clip.excerpt
     progress(ProgressEvent(label, len(samples), len(samples), finished=True))
     progress.clear()
-    print(f"{label} · {seconds:.1f} s of video in {elapsed:.2f} s · {seconds / elapsed:.2f}× real time")
+    if show_speed:
+        print(f"{label} sample · {seconds:.1f} s of video in {elapsed:.2f} s · {seconds / elapsed:.2f}× real time")
     print(f"Estimated playback MP4s: ~{byte_size(playback)} ({round(playback):,} bytes)")
     print(f"Estimated serial conversion time: ~{duration(projected)}", flush=True)
     return playback
 
 
-def playback_trial(sources, sample_size, progress, benchmark):
+def playback_trial(sources, sample_size, progress, *, benchmark, verbose):
     jobs, profiles = [], {}
     originals = backups = 0
     for clip, policies in sources:
@@ -382,18 +380,18 @@ def playback_trial(sources, sample_size, progress, benchmark):
         )
     else:
         print(f"H.264 · {len(profiles)} playback configurations · AAC when present", flush=True)
-    playback = measure(samples, progress, "libx264" if benchmark else None)
+    playback = measure(samples, progress, "libx264" if benchmark else None, show_speed=benchmark or verbose)
     if backups:
         print(
             f"Playback and selected original backups: ~{byte_size(backups + playback)} ({round(backups + playback):,} bytes)"
         )
     if backups != originals:
         print(f"With backups of all included originals: ~{byte_size(originals + playback)}")
-    print("Assumes every video is converted. Excludes posters, photos and temporary space. No videos are synced.")
+    print("Assumes all clips need conversion. Excludes photos, posters and temporary space.")
     if benchmark and sys.platform == "darwin":
         print("\nVideoToolbox · 5 Mbps target · same clips, different quality settings", flush=True)
         try:
-            measure(samples, progress, "h264_videotoolbox")
+            measure(samples, progress, "h264_videotoolbox", show_speed=True)
         except ClipError as exc:
             progress.clear()
             print(f"VideoToolbox trial unavailable: {exc}", file=sys.stderr)
@@ -408,6 +406,6 @@ def plan_videos(root, credentials, sample_size, progress, *, benchmark=False, ve
         for error in errors:
             print(f"Warning: {error}", file=sys.stderr)
     if sources and sample_size:
-        playback_trial(sources, sample_size, progress, benchmark)
+        playback_trial(sources, sample_size, progress, benchmark=benchmark, verbose=verbose)
     if errors:
         raise LBXError(f"Could not inspect {quantity(len(errors), 'video')}")

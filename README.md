@@ -556,9 +556,10 @@ includes both `ffprobe` and `ffmpeg` with the libx264 encoder.
 brew install ffmpeg
 ```
 
-First, check what you have. This reads metadata with `ffprobe` and skips
-conversion. Add `-v` for the path, duration, size, resolution, frame rate
-and codecs of each distinct video.
+First, check what you have. This reads metadata with `ffprobe` and reports
+counts, storage and total duration without converting anything. Add `-v`
+for a breakdown by file type, codec and resolution, the largest file size
+and a line for each distinct video.
 
 ```sh
 ./dev lbx estimate ./photos --video --sample 0
@@ -581,9 +582,11 @@ the estimate and also tries Apple's VideoToolbox encoder on macOS.
   The report adds any selected original backups once per distinct source
   and shows what backing up all included clips would cost. Budget separately
   for photos, posters and temporary space.
-- **Conversion time** assumes one encode at a time. A speed of 2× means
-  a minute of footage took about 30 seconds to convert. VideoToolbox and
-  libx264 use different quality settings, so compare both speed and size.
+- **Conversion time** estimates how long it would take to encode all
+  selected videos one at a time. `estimate --video -v` and `benchmark --video`
+  also show how fast the sample encoded. A speed of 2× means a minute of
+  footage took about 30 seconds to convert. VideoToolbox and libx264 use
+  different quality settings, so compare both speed and size.
 
 The estimate samples 16 videos by default and the benchmark samples 24.
 LBX converts up to ten seconds from the middle of each clip and deletes

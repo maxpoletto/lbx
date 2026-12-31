@@ -69,11 +69,31 @@ def test_video_inventory_reports_unique_clips_without_writes(library, monkeypatc
     assert len(calls) == 2
     assert "3 videos" in report.out and "2 albums" in report.out and "2 unique" in report.out
     assert "9 bytes" in report.out and "00:25" in report.out
-    assert "1080×1920" in report.out and "29.97 fps" in report.out
-    assert "hevc" in report.out and "aac" in report.out and "trips/norway/three.avi" in report.out
+    assert "File types:" in report.out and "Largest" in report.out
+    assert "Video codecs: hevc (2)" in report.out and "Audio codecs: aac (2)" in report.out
+    assert "Resolutions: 1080×1920 (2)" in report.out and "Above 30 fps" in report.out
+    assert "photo upload limit" not in report.out and "probed" not in report.out
+    assert "1080×1920  29.97 fps  hevc/aac" in report.out and "trips/norway/three.avi" in report.out
     assert not report.err
     assert not profiles.cache_path(root).exists()
     assert before == {p: p.stat().st_mtime_ns for p in root.rglob("*")}
+
+
+def test_video_estimate_keeps_large_clips_in_the_summary(library, monkeypatch, capsys):
+    root, _, _ = library
+    with (root / "trips/norway/large.mov").open("wb") as clip:
+        clip.truncate(256 * 1024 * 1024)
+    monkeypatch.setattr(video, "run_tool", lambda *args, **kwargs: json.dumps(metadata("90")))
+    monkeypatch.setattr(video, "encode_clip", lambda *args: (1024, 2))
+    assert main(["estimate", str(root), "--video", "--no-progress"]) == 0
+    report = capsys.readouterr()
+    assert not report.err
+    assert "Video originals: 256.0 MiB" in report.out
+    assert "Duration: 01:30" in report.out.splitlines()
+    assert "Estimated playback MP4s:" in report.out
+    assert "Estimated serial conversion time: ~00:18" in report.out
+    for detail in ("128 MiB", "File types:", "Largest", "codecs:", "Resolutions:", "Above 30 fps", "large.mov"):
+        assert detail not in report.out
 
 
 def test_video_tools_are_optional(library, monkeypatch, capsys):
@@ -113,7 +133,18 @@ def test_probe_errors_are_collected(library, monkeypatch, capsys):
         assert text in report.err
 
 
-def test_video_estimate_weights_rates_by_duration(library, monkeypatch, capsys):
+def test_video_estimate_marks_duration_unavailable_when_all_probes_fail(library, monkeypatch, capsys):
+    root, _, _ = library
+    (root / "trips/norway/broken.mov").touch()
+    monkeypatch.setattr(video, "run_tool", lambda *args, **kwargs: "{}")
+    assert main(["estimate", str(root), "--video"]) == 1
+    report = capsys.readouterr()
+    assert "Duration: unavailable" in report.out and "0 of 1" in report.out
+    assert "broken.mov" in report.err and "Estimated playback" not in report.out
+
+
+@pytest.mark.parametrize("verbose", [False, True])
+def test_video_estimate_weights_rates_by_duration(library, monkeypatch, capsys, verbose):
     root, _, _ = library
     clips = []
     for index, seconds in enumerate((2, 100, 60, 5)):
@@ -131,13 +162,20 @@ def test_video_estimate_weights_rates_by_duration(library, monkeypatch, capsys):
         return (1000 if clip == clips[1] else 2000), 2
 
     monkeypatch.setattr(video, "encode_clip", encode)
-    assert main(["estimate", str(root), "--video", "--sample", "2"]) == 0
+    args = ["estimate", str(root), "--video", "--sample", "2"]
+    if verbose:
+        args.append("-v")
+    assert main(args) == 0
     assert [clip for clip, _, _ in runs] == [clips[1], clips[2]]
     assert all(enc == "libx264" and not path.exists() for _, enc, path in runs)
     out = capsys.readouterr().out
     # The two 10-second samples represent 102 and 65 seconds of source footage.
     assert "23,200 bytes" in out and "sampled 2 of 4" in out
-    assert "5.00×" in out
+    assert "Estimated serial conversion time: ~00:34" in out
+    if verbose:
+        assert "20.0 s of video in 4.00 s · 5.00× real time" in out
+    else:
+        assert "× real time" not in out
 
 
 def test_compare_same_excerpts_and_handle_missing_hardware(library, monkeypatch, capsys):
@@ -169,7 +207,8 @@ def test_compare_same_excerpts_and_handle_missing_hardware(library, monkeypatch,
         assert not Path(cmd[-1]).exists()
     assert source.read_bytes() == b"original"
     report = capsys.readouterr()
-    assert "libx264" in report.out and "hardware unavailable" in report.err
+    assert "libx264" in report.out and "× real time" in report.out
+    assert "hardware unavailable" in report.err
     assert main([*args, "--sample", "0"]) == 1
     assert main(["estimate", str(root), "--video", "--sample", "-1"]) == 1
     with pytest.raises(SystemExit):

@@ -603,7 +603,9 @@ the master. Use lbx library add to register an existing library.""",
     )
     library_arguments(estimate)
     estimate.add_argument("--video", action="store_true", help="Plan videos only using ffprobe and FFmpeg")
-    estimate.add_argument("-v", "--verbose", action="store_true", help="List each distinct video with --video")
+    estimate.add_argument(
+        "-v", "--verbose", action="store_true", help="With --video, show format summaries, each clip and sample speed"
+    )
     estimate.add_argument(
         "--sample",
         type=int,
