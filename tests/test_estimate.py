@@ -15,6 +15,14 @@ from lbx.storage import FilesystemStorage
 from lbx.util import read_json, write_json
 
 
+def test_estimate_help_distinguishes_first_sync_from_pending_uploads(capsys):
+    with pytest.raises(SystemExit) as result:
+        main(["my-photos", "help", "estimate"])
+    assert result.value.code == 0
+    help_text = " ".join(capsys.readouterr().out.split())
+    assert "empty server" in help_text and "sync --dry-run" in help_text
+
+
 def test_mixed_estimate_separates_selected_media_from_unique_photos(library, capsys):
     root, _, _ = library
     path = root / "manifest.json"
@@ -148,6 +156,13 @@ def test_sample_matches_actual_distinct_cached_objects(library, tmp_path, cap, e
         objects = list(store.root.rglob(f"*.{fmt}"))
         assert len(objects) == len(sources) * expected_bounds
         assert estimates[fmt] == sum(obj.stat().st_size for obj in objects)
+
+
+def test_cache_sample_counts_a_shared_photo_once(library, capsys):
+    root, _, _ = library
+    shutil.copyfile(root / "trips/norway/fjord.jpg", root / "private/family/secret.jpg")
+    assert main(["estimate", str(root)]) == 0
+    assert "On-demand cache · sampled 1 of 1 original" in capsys.readouterr().out.splitlines()
 
 
 def test_sample_limit_and_weighted_estimate(library, monkeypatch, capsys):

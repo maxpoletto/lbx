@@ -165,7 +165,7 @@ def estimate_library(root, credentials, sample_size, progress):
         variants = cache_estimate(sources, bounds, sample_size, progress, formats=formats)
         progress.clear()
     count = min(sample_size, len(sources))
-    print(f"\nOn-demand cache · sampled {count:,} of {len(sources):,} originals")
+    print(f"\nOn-demand cache · sampled {count:,} of {quantity(len(sources), 'original')}")
     print("Image bounds in pixels: " + ", ".join(map(str, bounds)))
     if display_size and "jpeg" in formats:
         print("JPEGs that fit the requested size reuse the display upload and need no extra cache space.")

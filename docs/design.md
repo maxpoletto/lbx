@@ -553,10 +553,11 @@ above that sample's actual longest edge require no additional storage.
 Its upload scratch
 allowance uses the largest sampled JPEG. `--sample N` sets the group count,
 and zero skips all decoding, so display upload sizes are unavailable.
-The suggested capacity adds 20% to the initial estimate
-plus the projected cache for every size and enabled format. This scenario
-assumes a fresh server and the current size cap. Older cached sizes, retained
-originals from previous syncs and backups can require additional space.
+The suggested capacity adds 20% to the initial estimate plus the projected
+cache for every size and enabled format. It assumes an empty server and
+the current size cap. Use `sync --dry-run` to preview pending uploads to
+an existing server. Older cached sizes, retained originals from previous
+syncs and backups can require additional space.
 
 The display sizes are `thumb=480`, `small=800`, `medium=1600`, `large=2400`,
 and `original=20000`. The effective bound is the smaller of that size and the

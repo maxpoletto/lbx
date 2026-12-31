@@ -598,8 +598,9 @@ the master. Use lbx library add to register an existing library.""",
     estimate = inspect(
         "estimate",
         "Estimate photo or video storage locally",
-        description="Measure distinct photo originals and sample on-demand images locally. "
-        f"With --video, inspect clips and estimate playback MP4s separately. {video_scope} No sync or cache updates.",
+        description="Estimate initial photo storage and the on-demand cache on an empty server. "
+        "Use sync --dry-run to preview pending uploads to an existing server. "
+        f"With --video, estimate playback MP4s separately. {video_scope} No sync or cache updates.",
     )
     library_arguments(estimate)
     estimate.add_argument("--video", action="store_true", help="Plan videos only using ffprobe and FFmpeg")
