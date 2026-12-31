@@ -193,10 +193,11 @@ def video_inventory(root, credentials, progress, *, verbose=False):
     if errors:
         total_time += f" · read {len(clips):,} of {quantity(len(sources), 'original')}"
     print(f"Duration: {total_time}")
-    if verbose and clips:
+    if clips:
         print("Video codecs: " + counts(v.codec for v in clips))
         print("Audio codecs: " + counts(v.audio for v in clips))
         print("Resolutions: " + counts((v.resolution for v in clips), limit=8))
+    if verbose and clips:
         print(f"Above 30 fps (0.1 tolerance): {sum((v.fps or 0) > 30.1 for v in clips):,}")
         for v in clips:
             fps = f"{v.fps:.2f} fps" if v.fps else "fps unknown"

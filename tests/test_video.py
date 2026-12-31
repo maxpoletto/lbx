@@ -94,9 +94,10 @@ def test_video_estimate_keeps_large_clips_in_the_summary(library, monkeypatch, c
     assert not report.err
     assert "Video originals: 256.0 MiB" in report.out
     assert "Duration: 01:30" in report.out.splitlines()
+    assert "Video codecs: hevc (1)\nAudio codecs: aac (1)\nResolutions: 1080×1920 (1)\n" in report.out
     assert "Estimated playback MP4s:" in report.out
     assert "Estimated serial conversion time: ~00:18" in report.out
-    for detail in ("128 MiB", "File types:", "Largest", "codecs:", "Resolutions:", "Above 30 fps", "large.mov"):
+    for detail in ("128 MiB", "File types:", "Largest", "Above 30 fps", "large.mov"):
         assert detail not in report.out
 
 
@@ -132,6 +133,7 @@ def test_probe_errors_are_collected(library, monkeypatch, capsys):
     assert main(["estimate", str(root), "--video"]) == 1
     report = capsys.readouterr()
     assert "00:10" in report.out and "1 of 4" in report.out
+    assert "Video codecs: hevc (1)" in report.out
     assert "Partial" in report.out and "2,048 bytes" in report.out
     for text in ("broken.mp4", "bad header", "audio.avi", "unknown.mpg"):
         assert text in report.err
@@ -144,6 +146,7 @@ def test_video_estimate_marks_duration_unavailable_when_all_probes_fail(library,
     assert main(["estimate", str(root), "--video"]) == 1
     report = capsys.readouterr()
     assert "Duration: unavailable" in report.out and "0 of 1" in report.out
+    assert "codecs:" not in report.out and "Resolutions:" not in report.out
     assert "broken.mov" in report.err and "Estimated playback" not in report.out
 
 
@@ -465,6 +468,7 @@ def test_video_planning_follows_the_active_albums_and_counts_playback_variants(l
     assert main(args) == 0
     report = capsys.readouterr().out
     assert "3 videos · 3 albums · 1 unique original" in report
+    assert "Video codecs: h264 (1)\nAudio codecs: none (1)\nResolutions: 1280×720 (1)\n" in report
     assert len(probes) == 1
     assert sorted(trials) == [("libx264", 360, 22), ("libx264", 720, 19)]
     assert "2,000 bytes" in report and "2,008 bytes" in report

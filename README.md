@@ -562,9 +562,10 @@ brew install ffmpeg
 ```
 
 First, check what you have. This reads metadata with `ffprobe` and reports
-counts, storage and total duration without converting anything. Add `-v`
-for a breakdown by file type, codec and resolution, the largest file size
-and a line for each distinct video.
+counts, storage and total duration without converting anything. It lists
+video and audio codecs and the eight most common resolutions, counting
+each readable original once. Add `-v` for file types, the largest file
+size, frame rates and a line for each distinct video.
 
 ```sh
 ./dev lbx estimate ./photos --video --sample 0
