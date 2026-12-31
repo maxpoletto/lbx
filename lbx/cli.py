@@ -608,7 +608,7 @@ the master. Use lbx library add to register an existing library.""",
         "-v",
         "--verbose",
         action="store_true",
-        help="With --video, add file types, frame rates, clip details and sample speed",
+        help="With --video, list albums with backup overrides, file types, frame rates, clips and sample speed",
     )
     estimate.add_argument(
         "--sample",

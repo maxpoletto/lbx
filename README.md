@@ -586,7 +586,11 @@ the estimate and also tries Apple's VideoToolbox encoder on macOS.
 - **Estimated playback MP4s** projects storage for the web copies. A clip
   in two albums shares one MP4 if both use the same playback settings.
   LBX counts one backup if any album containing that clip sets or
-  inherits `video.upload_mode` of `original`.
+  inherits `"upload_mode": "original"` inside `video`.
+  When an album or collection overrides the library's backup setting,
+  the report shows how many unique originals are affected and their size.
+  Use `estimate --video --sample 0 -v` to list affected albums without
+  encoding clips.
 - **Temporary upload space** is the local disk space the server needs for
   its largest upload. LBX stages one complete file at a time, even with S3.
   It compares the largest estimated MP4 with the largest original selected

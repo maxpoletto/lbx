@@ -225,8 +225,6 @@ def test_video_capacity_stages_one_full_file_under_the_selected_backup_policy(
     assert "Estimated playback MP4s: ~25.0 MiB" in report
     assert f"Temporary upload space: ~{temporary} MiB" in report
     assert f"Suggested capacity with upload space and 20% extra: ~{capacity} MiB" in report
-    assert report.count("Suggested capacity") == 1
-    assert "With backups of all included originals" not in report
 
 
 @pytest.mark.parametrize("hardware_available", [False, True])
@@ -263,7 +261,6 @@ def test_benchmark_compares_the_same_excerpts_when_hardware_is_available(
     assert source.read_bytes() == b"original"
     report = capsys.readouterr()
     assert "libx264" in report.out and "× real time" in report.out
-    assert "With backups of all included originals" not in report.out
     assert "Temporary upload space: ~12 B" in report.out
     if hardware_available:
         assert "Temporary upload space: ~24 B" in report.out

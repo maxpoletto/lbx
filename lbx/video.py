@@ -163,18 +163,43 @@ def counts(values, limit=None):
     return ", ".join(parts)
 
 
+def backup_selected(policies):
+    """A shared clip needs one backup if any of its albums requests one."""
+    return any(settings["upload_mode"] == "original" for settings in policies)
+
+
 def video_inventory(root, credentials, progress, *, verbose=False):
     tree = inventory(root, credentials, progress=progress, include_videos=True)
     albums_by_path = {tree.root / path: settings for path, settings in album_videos(tree.site, tree.nodes).items()}
+    default_mode = tree.site.get("video", VIDEO_DEFAULTS)["upload_mode"]
+    default_backup = default_mode == "original"
+    override_sizes, override_albums = [], set()
     sources, profiles = [], {}
     for group in source_groups(tree, progress, video=True):
         path, stat = group[0]
         sources.append((path, stat))
-        profiles[path] = [albums_by_path.get(p.parent, VIDEO_DEFAULTS) for p, _ in group]
+        policies = {p.parent: albums_by_path.get(p.parent, VIDEO_DEFAULTS) for p, _ in group}
+        profiles[path] = list(policies.values())
+        if backup_selected(profiles[path]) != default_backup:
+            override_sizes.append(stat.st_size)
+            override_albums.update(
+                album.relative_to(tree.root).as_posix()
+                for album, settings in policies.items()
+                if settings["upload_mode"] != default_mode
+            )
     size = sum(stat.st_size for _, stat in sources)
     print_estimate_header(tree, progress, len(sources), size, video=True)
     if not sources:
         return [], []
+    if override_sizes:
+        label = "Display only" if default_backup else "Selected for backup"
+        count = quantity(len(override_sizes), "unique original")
+        albums = sorted(override_albums)
+        detail = albums[0] if len(albums) == 1 else quantity(len(albums), "album")
+        print(f"{label}: {count} ({byte_size(sum(override_sizes))}) · {detail}")
+        if verbose and len(albums) > 1:
+            for album in albums:
+                print(f"  {album}")
     if verbose:
         print("File types: " + counts(p.suffix[1:].upper() for p, _ in sources))
         print(f"Largest original: {byte_size(max(s.st_size for _, s in sources))}", flush=True)
@@ -370,7 +395,7 @@ def playback_trial(sources, sample_size, progress, *, benchmark, verbose):
     jobs, profiles = [], {}
     backup_sizes = []
     for clip, policies in sources:
-        if any(settings["upload_mode"] == "original" for settings in policies):
+        if backup_selected(policies):
             backup_sizes.append(clip.stat.st_size)
         # Sync reuses a playback across albums with different backup policies.
         variants = {canonical(playback_options(settings)): settings for settings in policies}

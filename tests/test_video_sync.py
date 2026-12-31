@@ -133,6 +133,8 @@ def test_estimate_counts_the_originals_requested_by_sync(deployed, library, movi
     assert f"({360 + backup_bytes} bytes)" in report
     capacity = byte_size((360 + backup_bytes + 120) * 1.2)
     assert f"Suggested capacity with upload space and 20% extra: ~{capacity}" in report
+    if override:
+        assert "Display only: 1 unique original (11 B) · private/family" in report
 
 
 @pytest.fixture
