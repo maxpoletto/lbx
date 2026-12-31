@@ -47,7 +47,7 @@ def test_mixed_estimates_share_selection_but_count_albums_by_media_type(library,
         header + 'Photo stats (use "estimate --video" for video estimates):\n'
         "2 photographs · 1 album · 1 unique original\n"
     )
-    assert "Local originals (unique photos): 5 B (5 bytes)" in photos
+    assert "Unique photo originals: 5 B (5 bytes)" in photos
     assert "Duplicate original bytes: 5 B" in photos
     assert "Fresh server" not in photos
 
@@ -58,7 +58,7 @@ def test_mixed_estimates_share_selection_but_count_albums_by_media_type(library,
     assert main([*args, "--video"]) == 0
     videos = capsys.readouterr().out
     assert videos.startswith(header + "Video stats:\n2 videos · 2 albums · 1 unique original\n")
-    assert "Video originals: 7 B (7 bytes)" in videos
+    assert "Unique video originals: 7 B (7 bytes)" in videos
     assert "Local inventory" not in videos and "Preview" not in videos
 
 
@@ -86,7 +86,7 @@ def test_offline_estimate_filters_and_deduplicates_without_writes(library, monke
     assert "\n\nPhoto stats:\n3 photographs · 2 albums · 2 unique originals\n" in result.out
     assert "estimate --video" not in result.out
     assert "Estimated space for first sync to an empty server" in result.out
-    assert f"({total:,} bytes)" in result.out
+    assert f"Unique photo originals: {byte_size(total)} ({total:,} bytes)" in result.out
     assert f"Space saved by deduplication: {byte_size(original.stat().st_size)}" in result.out
     assert "cache excluded" in result.out
     assert "notes.txt" in result.err and "Inventory" not in result.err
@@ -247,7 +247,7 @@ def test_display_estimate_measures_reencoded_sources_and_their_cache(library, tm
     args = ["estimate", str(root)]
     assert main(args) == 0
     report = capsys.readouterr().out
-    assert "Local originals" in report and "Originals to store" not in report
+    assert "Unique photo originals:" in report and "Originals to store" not in report
     assert f"Estimated display JPEGs to store: {byte_size(sum(map(len, data)))}" in report
     for fmt, label in [("webp", "WebP"), ("jpeg", "JPEG")]:
         size = sum(obj.stat().st_size for obj in store.root.rglob(f"*.{fmt}"))

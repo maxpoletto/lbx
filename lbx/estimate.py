@@ -58,7 +58,7 @@ def unique_sources(tree, progress, *, video=False):
     return [group[-1] for group in source_groups(tree, progress, video=video)]
 
 
-def print_estimate_header(tree, progress, unique_count, *, video=False):
+def print_estimate_header(tree, progress, unique_count, unique_bytes, *, video=False):
     progress.clear()
     for warning in tree.warnings:
         print(f"Warning: {warning}", file=sys.stderr)
@@ -76,6 +76,8 @@ def print_estimate_header(tree, progress, unique_count, *, video=False):
         count = quantity(tree.totals.photos, "photograph")
     albums = {path.parent for path, _ in files}
     print(f"{count} · {quantity(len(albums), 'album')} · {quantity(unique_count, 'unique original')}")
+    kind = "video" if video else "photo"
+    print(f"Unique {kind} originals: {byte_size(unique_bytes)} ({unique_bytes:,} bytes)", flush=True)
 
 
 def sample_groups(ordered, sample_size):
@@ -140,9 +142,7 @@ def estimate_library(root, credentials, sample_size, progress):
     bounds = variant_bounds(tree.site)
     # A planning allowance for ordinary metadata and indexes, not a size limit.
     database = 1024 * 1024 + 4096 * (photos + len(tree.nodes))
-    print_estimate_header(tree, progress, len(sources))
-    label = "Local originals" if display_size else "Originals to store"
-    print(f"{label} (unique photos): {byte_size(originals)} ({originals:,} bytes)")
+    print_estimate_header(tree, progress, len(sources), originals)
     if photos > len(sources):
         saved = tree.totals.photo_bytes - originals
         label = "Duplicate original bytes" if display_size else "Space saved by deduplication"

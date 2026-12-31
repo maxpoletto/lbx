@@ -171,11 +171,10 @@ def video_inventory(root, credentials, progress, *, verbose=False):
         path, stat = group[0]
         sources.append((path, stat))
         profiles[path] = [albums_by_path.get(p.parent, VIDEO_DEFAULTS) for p, _ in group]
-    print_estimate_header(tree, progress, len(sources), video=True)
+    size = sum(stat.st_size for _, stat in sources)
+    print_estimate_header(tree, progress, len(sources), size, video=True)
     if not sources:
         return [], []
-    size = sum(stat.st_size for _, stat in sources)
-    print(f"Video originals: {byte_size(size)} ({size:,} bytes)", flush=True)
     if verbose:
         print("File types: " + counts(p.suffix[1:].upper() for p, _ in sources))
         print(f"Largest original: {byte_size(max(s.st_size for _, s in sources))}", flush=True)

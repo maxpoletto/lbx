@@ -579,7 +579,7 @@ the estimate and also tries Apple's VideoToolbox encoder on macOS.
 ./dev lbx benchmark ./photos --video --sample 16
 ```
 
-- **Video originals** gives the exact total size after deduplication.
+- **Unique video originals** gives the exact local size after deduplication.
   The scanner includes hidden and private albums and applies inherited
   filename filters. It checks MP4, MOV, AVI, MPG, MPEG, M4V, MTS, M2TS, MKV
   and WebM files in leaf albums.

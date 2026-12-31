@@ -92,7 +92,7 @@ def test_video_estimate_keeps_large_clips_in_the_summary(library, monkeypatch, c
     assert main(["estimate", str(root), "--video", "--no-progress"]) == 0
     report = capsys.readouterr()
     assert not report.err
-    assert "Video originals: 256.0 MiB" in report.out
+    assert "Unique video originals: 256.0 MiB" in report.out
     assert "Duration: 01:30" in report.out.splitlines()
     assert "Video codecs: hevc (1)\nAudio codecs: aac (1)\nResolutions: 1080×1920 (1)\n" in report.out
     assert "Estimated playback MP4s:" in report.out
