@@ -210,7 +210,12 @@ prefix. With listing denied LBX falls back to one HEAD per source, which
 can exceed the 180-second client timeout on large libraries.
 
 Back up [SQLite and the source objects](deployment.md#backups-and-recovery)
-together. Variants can be rebuilt. `lbx audit` and `--purge` only support
-filesystem storage. Preview removals with `sync --prune`. Confirming with
+together. Variants can be rebuilt. Preview removals with `sync --prune`. Confirming with
 `sync --prune --apply` keeps the objects in the bucket and records their
 names and hashes in the server's SQLite trash.
+
+After changing the size cutoff, [preview and purge redundant variants](deployment.md#server-disk-cleanup)
+with `lbx audit`. This keeps uploaded sources and removes obsolete variants
+from the bucket, disk and local S3 cache. With
+[Hetzner versioning](https://docs.hetzner.com/storage/object-storage/howto-protect-objects/protect-versioning/),
+older versions can still occupy space. LBX leaves those versions alone.

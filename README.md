@@ -455,8 +455,8 @@ a separate backup of your originals.**
 Display mode requires a positive `max_size`. Raising the limit lets the next
 sync create larger copies from your local files. Changing the mode or size
 can require a whole new set of uploads. The server keeps replaced sources in
-[trash](#review-removals). Use [the disk audit](#audit-server-storage)
-to review local storage and clean up obsolete cached images.
+[trash](#review-removals). Use [the storage audit](#audit-server-storage)
+to review disk and S3 usage and clean up obsolete cached images.
 Restart the server with the updated code before your first display sync.
 
 LBX converts missing display JPEGs in parallel on the master machine. The
@@ -1150,12 +1150,19 @@ command previews the cleanup. Add `-v` to list individual files.
 ```
 
 `--purge` alone clears obsolete cached images. That includes redundant
-full-size display JPEGs, sizes and formats no longer in use, and thumbnails
-of photos that have left the library. It keeps current cache entries and all
-uploads. Missing or wrong-sized live or trash uploads block cleanup.
-The audit checks byte counts without reading file contents.
+full-size display JPEGs, old sizes and formats, and thumbnails of photos
+that have left the library. It keeps current cache entries and all uploads.
+Missing or wrong-sized live or trash uploads block cleanup. The audit
+checks byte counts without reading file contents.
 
-Unused uploads can include full-resolution originals left by an
+With S3, run the command in the [deployed service](docs/deployment.md#server-disk-cleanup)
+so it sees the correct bucket, prefix and size cutoff. **Old placement**
+marks variants the server no longer uses at that location. After changing
+`LBX_S3_MIN_SIZE`, preview and purge to clear those copies from disk,
+S3 and the local S3 cache. The active location can fill on first view.
+All S3 uploads are protected, including originals, video and trash.
+
+**Filesystem only.** Unused uploads can include full-resolution originals left by an
 interrupted sync or an older server. Pause sync and verify your backups
 before removing them. Review the expanded preview first.
 
@@ -1168,7 +1175,7 @@ Only registered uploads with no live or trash references qualify.
 Private and hidden albums count. Untracked uploads are reported and left
 alone. After an interrupted cleanup, the report lists any unused database
 records whose files are gone separately. The same two flags retire those
-records. Audit works with filesystem storage only.
+records. S3 deployments reject `--include-sources`.
 
 ### Running the server
 

@@ -196,10 +196,11 @@ The Docker image and bundles built with `--s3` include the S3 dependency. Set `L
 provide AWS SDK credentials (for example `AWS_ACCESS_KEY_ID`,
 `AWS_SECRET_ACCESS_KEY`, and `AWS_DEFAULT_REGION`) in the application environment.
 For another provider set `LBX_S3_ENDPOINT` to its HTTPS endpoint and optionally
-`LBX_S3_PREFIX` (default `lbx`). Keep the bucket private. LBX needs object
-read/write/head permission within that prefix; it does not need public bucket
-access or object deletion for this prototype. For fast syncs, also allow
-listing the `sources/` prefix. SQLite still uses the local volume.
+`LBX_S3_PREFIX` (default `lbx`). Keep the bucket private. Use a dedicated
+prefix for each library. Serving and sync need object read/write/head
+permission within that prefix. For fast syncs, also allow listing the
+`sources/` prefix. [Cache cleanup](#server-disk-cleanup) needs additional
+permissions. SQLite still uses the local volume.
 
 ### Choosing the storage split
 
@@ -278,8 +279,8 @@ An eligible display JPEG can serve directly from the S3 upload. The local
 store keeps a separate stripped copy when that bound belongs on disk.
 Switching back can reuse existing copies. Enabling prewarming or repeating
 sync leaves already uploaded photos alone. Missing variants fill on demand.
-Allow for both copies when changing placement. Estimates assume an empty
-server and `audit --purge` only supports filesystem deployments.
+Allow for both copies until you [purge old variants](#server-disk-cleanup).
+Estimates assume an empty server.
 
 #### Preview placement and capacity
 
@@ -352,13 +353,43 @@ source objects and backups of the private profile are essential.
 
 ## Server disk cleanup
 
-For filesystem storage, pause owner syncs and run
-`docker compose exec lbx lbx audit --data /data` to preview obsolete files.
-Use `--purge` for cache cleanup. A separate `--include-sources` option also
-selects registered uploads with no live or trash references. Verify your
-master and backup copies before combining it with `--purge`. A purge holds
-the SQLite write lock, so schedule it outside uploads and backups. The
-command never contacts S3.
+Run `audit` in the running LBX container after applying storage changes.
+It uses the container's current environment and the published catalog.
+For a [laptop deployment](#deploy-from-a-laptop-over-ssh), substitute your
+Docker context for `gallery`. For Compose on the server, omit
+`--context gallery` and `--env-file deploy/.env`.
+
+```sh
+docker --context gallery compose --env-file deploy/.env exec lbx lbx audit --data /data
+```
+
+With S3, check the reported bucket, prefix, cutoff and selected bytes on disk, in
+S3 and in the local LRU cache. Add `-v` to inspect individual keys. The
+audit needs permission to list both `sources/` and `variants/v1/` inside
+the library's prefix. Only purging S3 variants requires
+[`s3:DeleteObject`](https://docs.aws.amazon.com/boto3/latest/reference/services/s3/client/delete_objects.html)
+on `<prefix>/variants/v1/*`. No delete permission on `sources/` is needed.
+Keep each prefix exclusive to one catalog.
+
+Pause owner syncs and backups before purging. A purge holds the SQLite
+write lock, rechecks the published revision and verifies the sizes of all
+live and trash uploads before deleting anything.
+
+```sh
+docker --context gallery compose --env-file deploy/.env exec lbx lbx audit --data /data --purge
+```
+
+**Old placement** includes copies at the previous cutoff's location, even
+if the new location has yet to fill. The server can recreate a missing
+variant from the uploaded source. Cleanup preserves intentional disk copies
+of display JPEGs and active LRU entries for S3 sizes. A failed batch can
+leave a partially completed purge. Run the preview again before retrying.
+Reported sizes count image bytes. SQLite overhead and previous object
+versions can affect the space reclaimed.
+
+On filesystem deployments only, [`--include-sources`](../README.md#audit-server-storage)
+also selects registered uploads with no live or trash references. Verify
+your master and backup copies before combining it with `--purge`.
 
 ## Backups and recovery
 

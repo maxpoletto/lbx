@@ -648,14 +648,18 @@ the database consistently even in WAL mode. Derived variants can be omitted
 and regenerated. Never copy a live WAL database's main file alone. Both
 backends retain uploads after a photo or album leaves the gallery.
 
-`lbx audit --data DIR` compares local object names and sizes with a published
-SQLite snapshot. It follows the same size, format and display JPEG rules as
-the renderer. A purge reserves the SQLite writer while checking references
-and removing files. Uploads write objects under the same lock. Only
-`--purge --include-sources` removes registered uploads without live or trash references,
-along with their display mappings. An older database backup can depend on
-those files, so keep its object backup too. File deletion cannot be rolled
-back. After interruption, run the audit again to finish cleanup.
+`lbx audit --data DIR` compares object names and sizes with a published
+SQLite snapshot. With S3, it lists the library's sources and variants,
+scans local variants and reads the LRU index without touching recency.
+The same size, placement, format and display JPEG rules as the renderer
+determine which copies to keep. A purge reserves the SQLite writer while
+checking references and removing files. Uploads write objects under the
+same lock. S3 deletions are confined to generated variants. Only filesystem
+deployments support `--purge --include-sources` to remove registered uploads
+without live or trash references and their display mappings. An older
+database backup can depend on those files, so keep its object backup too.
+File deletion cannot be rolled back. After interruption, run the audit
+again to finish cleanup.
 
 Deferred features also include view statistics, automatic pruning, browser
 administration, background jobs, and rate limiting (terminate/limit requests at
