@@ -340,6 +340,32 @@ def test_s3_without_sampling_uses_environment_and_only_known_sizes(library, hybr
     assert f"First sync: ~{byte_size(size)} in S3" in capsys.readouterr().out
 
 
+def test_expanding_a_manifest_selection_only_uploads_new_sources(library, hybrid, tmp_path, monkeypatch):
+    root, _, owner = library
+    build, objects, _ = hybrid
+    app = create_app(tmp_path / "server", api_key=owner["api_key"], storage=build())
+    calls = connect_to_test_server(monkeypatch, app)
+    manifest = root / "private/manifest.json"
+    original = read_json(manifest)
+    write_json(manifest, original | {"sync": []})
+    sync = ["sync", str(root), "--no-progress"]
+    assert main(sync) == 0
+    assert list(objects.values()) == [(root / "trips/norway/fjord.jpg").read_bytes()]
+
+    write_json(manifest, original)
+    calls.clear()
+    assert main(sync) == 0
+    assert len(objects) == 2
+    assert sum(call.startswith("sources/") for call in calls) == 1
+    calls.clear()
+    assert main(sync) == 0
+    assert calls == ["sync/negotiate"]
+
+    write_json(manifest, original | {"sync": []})
+    assert main(sync) == 1
+    assert app.extensions["lbx"].state()["revision"] == 2
+
+
 @pytest.mark.parametrize(
     ("mode", "cap", "formats", "bounds"),
     [

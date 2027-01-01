@@ -97,6 +97,30 @@ Stop the test server with Ctrl-C. You can now revoke the test keys and
 remove only the `lbx-test/` objects in the console. An empty bucket can
 still incur charges.
 
+## Plan a staged rollout
+
+On the master, use `./dev lbx my-photos album 2018` and choose **none**
+for **Synchronize** to leave a whole year out. This sets `"sync": []`
+in that directory's manifest. Repeat for other collections or albums.
+Keep the root selection nonempty. LBX skips everything below an excluded
+directory, including any child overrides. Hidden and private albums still
+upload unless excluded.
+
+```sh
+./dev lbx my-photos tree --summary
+./dev lbx my-photos estimate --s3
+./dev lbx my-photos estimate --s3 --video
+```
+
+Match the [placement settings](deployment.md#choosing-the-storage-split)
+to your intended deployment. Once the server is running, start with
+`sync --server https://photos.example.org --dry-run`. Check the selection
+and visibility, then repeat without `--dry-run`. To add a year, restore
+its previous **Synchronize** choice (**inherit** if previously unset) and
+repeat. Each sync sends the complete selected catalog and transfers only
+missing uploads. Excluding a previously published directory requests its
+removal. Ordinary sync stops for [review](../README.md#review-removals).
+
 ## 3. Configure a Linux server with Docker Compose
 
 Follow the [HTTPS deployment prerequisites](deployment.md#running-lbx-behind-https)
