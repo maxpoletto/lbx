@@ -229,6 +229,35 @@ def test_all_remote_and_no_lru(hybrid, monkeypatch):
     assert len(objects) == 2
 
 
+@pytest.mark.parametrize("first,second", [(1600, 1601), (1601, 1600)])
+def test_changing_cutoff_fills_new_store_on_demand_and_keeps_previous_copy(hybrid, monkeypatch, first, second):
+    build, objects, calls = hybrid
+    monkeypatch.setenv("LBX_S3_CACHE_MIB", "0")
+
+    def restart(cutoff):
+        monkeypatch.setenv("LBX_S3_MIN_SIZE", str(cutoff))
+        return build()
+
+    def view(store):
+        return variant(store, "abc", size="medium", fmt="jpeg", cap=2400)
+
+    store = restart(first)
+    upload_image(store)
+    expected = view(store)
+    remote = ("private-bucket", "archive/variants/v1/abc/1600.jpeg")
+    local = store.local.root / "variants/v1/abc/1600.jpeg"
+    calls.clear()
+    store = restart(second)
+    assert not calls
+    assert (remote in objects) == (first == 1600)
+    assert local.exists() == (first == 1601)
+    assert view(store) == expected
+    assert objects[remote] == local.read_bytes() == expected
+    calls.clear()
+    assert view(restart(first)) == expected
+    assert calls == (["GET"] if first == 1600 else [])
+
+
 def test_only_sources_remote_and_cached_remote_hits(hybrid, monkeypatch):
     build, objects, calls = hybrid
     monkeypatch.setenv("LBX_S3_MIN_SIZE", "sources")

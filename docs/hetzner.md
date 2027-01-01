@@ -157,8 +157,10 @@ HETZNER_S3_SECRET_KEY=YOUR_HETZNER_SECRET_KEY
 ```
 
 Change [the storage split](deployment.md#choosing-the-storage-split)
-with `LBX_S3_MIN_SIZE` and `LBX_S3_CACHE_MIB`. With `LBX_S3_PREWARM=1`,
-LBX generates local images during upload. All three settings are optional.
+with `LBX_S3_MIN_SIZE` and `LBX_S3_CACHE_MIB`. Prewarming is on by
+default. Set `LBX_S3_PREWARM=1` to prepare local images on new photo
+uploads or `0` to wait for the first request. See
+[applying changes and switching cutoffs](deployment.md#enable-prewarming-or-change-the-cutoff).
 
 For [an existing Apache or nginx proxy](deployment.md#using-an-existing-apache-or-nginx-server),
 set `COMPOSE_FILE=compose.backend.yaml:compose.hetzner.yaml` and omit

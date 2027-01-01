@@ -209,9 +209,85 @@ to S3 and these optional settings apply.
 
 | Variable | Default | Meaning |
 | --- | --- | --- |
-| `LBX_S3_MIN_SIZE` | `1600` | Variants with a pixel bound at or above this value go to S3. Use `0` for every variant or `sources` to keep all variants on disk. |
-| `LBX_S3_CACHE_MIB` | `10240` | Local budget in MiB for recently viewed large images. Set `0` to disable it. |
-| `LBX_S3_PREWARM` | `1` | Generate local sizes during upload. Use `0` to generate them on first request. |
+| `LBX_S3_MIN_SIZE` | `1600` | Any nonnegative integer in pixels, or `sources`. Bounds at or above the number go to S3. |
+| `LBX_S3_CACHE_MIB` | `10240` | Any nonnegative integer in MiB for recently viewed S3 images. Set `0` to disable this cache. |
+| `LBX_S3_PREWARM` | `1` | `1` prepares local photo sizes during upload. `0` waits for the first request. |
+
+#### Which sizes go where?
+
+The cutoff selects among [existing image sizes](../README.md#uploads-and-display-limits).
+It never creates a size. LBX first caps each requested bound at the root
+manifest's `max_size` and combines equal bounds. Placement uses that bound
+even when the photo itself is smaller. With the default `max_size` of 2400,
+the following splits apply to every configured image format.
+
+| `LBX_S3_MIN_SIZE` | Local variants (px) | S3 variants (px) |
+| --- | --- | --- |
+| `0`–`480` | None | 480, 800, 1600, 2400 |
+| `481`–`800` | 480 | 800, 1600, 2400 |
+| `801`–`1600` | 480, 800 | 1600, 2400 |
+| `1601`–`2400` | 480, 800, 1600 | 2400 |
+| Above `2400` or `sources` | 480, 800, 1600, 2400 | None |
+
+Use `sources` to keep all variants on disk regardless of future cap changes.
+The uploaded sources still live in S3. For example, with `"max_size": 1500`
+and the default cutoff, the only bounds are 480, 800 and 1500, all local.
+With a cutoff of 1500, that last size goes to S3.
+
+#### Enable prewarming or change the cutoff
+
+**Prewarming is on by default with S3.** To enable it explicitly, set
+`LBX_S3_PREWARM=1` in the server environment. Use `0` to disable it.
+For the [laptop deployment](#deploy-from-a-laptop-over-ssh), edit
+`deploy/.env`. For Compose on the server, edit its `.env`. For example,
+these settings prepare 480 and 800 px variants during each new photo
+upload with the default manifest.
+
+```dotenv
+LBX_S3_MIN_SIZE=1600
+LBX_S3_PREWARM=1
+```
+
+Apply the changes with [Compose up](https://docs.docker.com/reference/cli/docker/compose/up/).
+A plain restart retains the container's previous environment. From the
+laptop, substitute your Docker context for `gallery`.
+
+```sh
+docker --context gallery compose --env-file deploy/.env up --wait lbx
+```
+
+For Compose in the server checkout use `docker compose up --wait lbx`.
+For a native service, update its environment and restart the service.
+
+Prewarming generates each local size and configured format while the
+server has the uploaded photo decoded. It trades CPU during sync for
+fewer S3 reads on first view. With `sources`, it prepares every size.
+With `0` as the cutoff, there are no local sizes to prepare. The separate
+LRU cache for S3 sizes fills only on request.
+
+**Changing the cutoff leaves existing objects in place.** No master
+sync is needed. New requests follow the new placement. For example,
+with the default manifest and original uploads, consider the 1600 px image.
+
+| Change | What happens on the next request |
+| --- | --- |
+| Raise `1600` to `2400` | LBX checks disk. On a miss it reads the source from S3, renders the variant and saves it on disk. The old S3 variant remains. |
+| Lower `2400` to `1600` | LBX checks the local S3 cache, then S3. On a miss it renders from the source and saves the variant in S3. The old disk variant remains. |
+
+An eligible display JPEG can serve directly from the S3 upload. The local
+store keeps a separate stripped copy when that bound belongs on disk.
+Switching back can reuse existing copies. Enabling prewarming or repeating
+sync leaves already uploaded photos alone. Missing variants fill on demand.
+Allow for both copies when changing placement. Estimates assume an empty
+server and `audit --purge` only supports filesystem deployments.
+
+#### Preview placement and capacity
+
+Check the effective bounds for your own manifest without encoding photos.
+
+```sh
+./dev lbx my-photos estimate --s3-min-size 1500 --sample 0
+```
 
 Use [`estimate --s3`](../README.md#estimate-server-storage) on the master
 before provisioning. The planner uses the defaults above and reads the
@@ -228,18 +304,13 @@ With `--sample 0`, photo variants and the cache are excluded. With
 `--video`, playback and selected original backups go to S3 and upload
 staging stays on disk. Video previews and their variants are excluded.
 
-LBX compares the requested longest edge after applying the library's
-`max_size`. With the default settings, 480 and 800 px images live under
-`objects/variants/` on the local volume. The 1600 and 2400 px images use
-S3. Changing the threshold affects subsequent requests. LBX can rebuild
-missing variants from the source. Existing objects stay in place.
+The budget covers rendered image bytes in `s3-cache.sqlite3`, a disposable
+least-recently-used cache for the S3 sizes. Allow extra room for SQLite
+overhead, temporary uploads, the catalog and local variants under
+`objects/variants/`. Full-resolution uploads are never put in this cache.
+A restart applies a smaller budget.
 
-With prewarming enabled, a sync prepares local variants in each configured
-format from the decoded upload. This spends CPU during sync and avoids
-downloading the source to serve the first thumbnail. The setting only
-affects new uploads. Existing albums and changes to size or format fill
-in on demand. Setting `LBX_S3_MIN_SIZE=sources` with prewarming enabled
-generates every configured size locally during upload.
+#### Video storage
 
 For [video sync](../README.md#publish-videos), install FFmpeg only on
 the master. The server stages uploads in `<data>/uploads/` even with S3.
@@ -270,11 +341,7 @@ pixel cutoff. Keep the bucket private. The 8 MiB upload chunks fit the
 sample proxy limits. Allow enough time for the final request to hash the
 whole file and transfer it to the bucket.
 
-The budget covers rendered image bytes in `s3-cache.sqlite3`, a disposable
-least-recently-used cache for the S3 sizes. Allow extra room for SQLite
-overhead, temporary uploads, the catalog and smaller images. Disk copies
-of reusable display JPEGs contain only the delivered image. Full-resolution
-uploads are never put in this cache. A restart applies a smaller budget.
+#### Moving sources between disk and S3
 
 To migrate existing filesystem objects, pause sync and copy
 `/data/objects/sources/` to the chosen S3 prefix under `sources/`. Preserve
