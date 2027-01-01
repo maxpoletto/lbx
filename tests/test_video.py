@@ -225,6 +225,11 @@ def test_video_capacity_stages_one_full_file_under_the_selected_backup_policy(
     assert "Estimated playback MP4s: ~25.0 MiB" in report
     assert f"Temporary upload space: ~{temporary} MiB" in report
     assert f"Suggested capacity with upload space and 20% extra: ~{capacity} MiB" in report
+    assert main(["estimate", str(root), "--video", "--s3", "--sample", "1"]) == 0
+    report = capsys.readouterr().out
+    stored = 25 + sum((40, 24, 128)[index] for index in backups)
+    assert f"S3: ~{stored}.0 MiB" in report
+    assert f"Server disk: ~{temporary} MiB" in report
 
 
 @pytest.mark.parametrize("hardware_available", [False, True])

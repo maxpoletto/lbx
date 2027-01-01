@@ -535,10 +535,23 @@ the full size of the selected originals even with `--sample 0`.
 
 Use `--sample 64` for a larger sample. `--sample 0` skips image encoding.
 In display mode that leaves only local original sizes to report. Budget
-separately for backups and growth. With S3, uploads and large variants go in
-the bucket. The estimate covers the image set across both stores. Allow
-additional local space for the [disk cache](docs/deployment.md#choosing-the-storage-split)
-and any display JPEGs copied locally to serve smaller sizes.
+separately for backups and growth.
+
+For a [split deployment](docs/deployment.md#choosing-the-storage-split),
+compare layouts offline. No bucket or credentials are required.
+
+```sh
+./dev lbx estimate ./photos --s3
+./dev lbx estimate ./photos --s3 --video
+./dev lbx estimate ./photos --s3-min-size 2400 --s3-cache-mib 4096
+./dev lbx estimate ./photos --s3-min-size sources
+```
+
+The report gives separate S3 and server disk totals, including the local
+copies of display JPEGs, a bounded disk cache for S3 images, and temporary
+upload space on the server. Both capacity figures include 20% headroom.
+Use the same cutoff and cache budget as the server. These options only
+affect the estimate. Without S3, the entire estimate is for local disk.
 
 For an **existing server**, use `./dev lbx sync ./photos --dry-run` to see
 the extra bytes needed for this upload. In display mode this encodes every

@@ -381,17 +381,17 @@ def measure(samples, progress, override=None, *, show_speed):
     return playback, largest
 
 
-def print_video_capacity(playback, largest_mp4, backup_sizes):
+def print_video_capacity(playback, largest_mp4, backup_sizes, *, layout):
     stored = playback + sum(backup_sizes)
     if backup_sizes:
         print(f"Playback and selected original backups: ~{byte_size(stored)} ({round(stored):,} bytes)")
     # The server stages one complete MP4 or original at a time, even with S3.
     scratch = max(largest_mp4, max(backup_sizes, default=0))
     print(f"Temporary upload space: ~{byte_size(scratch)}")
-    print_suggested_capacity(stored, scratch)
+    print_suggested_capacity(stored, scratch, s3=stored if layout else 0)
 
 
-def playback_trial(sources, sample_size, progress, *, benchmark, verbose):
+def playback_trial(sources, sample_size, progress, *, benchmark, verbose, layout):
     jobs, profiles = [], {}
     backup_sizes = []
     for clip, policies in sources:
@@ -417,7 +417,7 @@ def playback_trial(sources, sample_size, progress, *, benchmark, verbose):
 
     def trial(encoder):
         playback, largest = measure(samples, progress, encoder, show_speed=benchmark or verbose)
-        print_video_capacity(playback, largest, backup_sizes)
+        print_video_capacity(playback, largest, backup_sizes, layout=layout)
 
     trial("libx264" if benchmark else None)
     if benchmark and sys.platform == "darwin":
@@ -430,7 +430,7 @@ def playback_trial(sources, sample_size, progress, *, benchmark, verbose):
     print("Assumes all clips need conversion. Excludes JPEG previews and thumbnails.")
 
 
-def plan_videos(root, credentials, sample_size, progress, *, benchmark=False, verbose=False):
+def plan_videos(root, credentials, sample_size, progress, *, benchmark=False, verbose=False, layout=None):
     if sample_size < 0 or (benchmark and not sample_size):
         raise LBXError("--sample must be positive for benchmarks and nonnegative for estimates")
     sources, errors = video_inventory(root, credentials, progress, verbose=verbose)
@@ -439,6 +439,6 @@ def plan_videos(root, credentials, sample_size, progress, *, benchmark=False, ve
         for error in errors:
             print(f"Warning: {error}", file=sys.stderr)
     if sources and sample_size:
-        playback_trial(sources, sample_size, progress, benchmark=benchmark, verbose=verbose)
+        playback_trial(sources, sample_size, progress, benchmark=benchmark, verbose=verbose, layout=layout)
     if errors:
         raise LBXError(f"Could not inspect {quantity(len(errors), 'video')}")

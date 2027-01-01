@@ -24,7 +24,7 @@ from .library import (
     validate_manifest,
 )
 from .progress import ProgressDisplay, ProgressEvent, byte_size, quantity
-from .storage import storage_from_environment
+from .storage import S3Layout, storage_from_environment
 from .tree import album_counts, print_inventory, print_published, published_report, visibility
 from .urls import LOOPBACK_HOSTS, parse_server_url, server_origin
 from .util import LBXError, canonical, new_identity, read_json
@@ -603,6 +603,15 @@ the master. Use lbx library add to register an existing library.""",
         f"With --video, estimate playback MP4s, selected backups and upload space. {video_scope} No sync or cache updates.",
     )
     library_arguments(estimate)
+    estimate.add_argument("--s3", action="store_true", help="Split capacity between S3 and server disk, offline")
+    estimate.add_argument(
+        "--s3-min-size",
+        metavar="PX|sources",
+        help="Put variants at or above PX in S3 (default 1600), 0 for all, sources for uploads only. Implies --s3",
+    )
+    estimate.add_argument(
+        "--s3-cache-mib", metavar="MIB", help="Server cache budget for S3 images (default 10240). Implies --s3"
+    )
     estimate.add_argument("--video", action="store_true", help="Plan videos only using ffprobe and FFmpeg")
     estimate.add_argument(
         "-v",
@@ -864,6 +873,11 @@ def main(argv=None):
 
             edit_album(args.directory, library_name=args.library_name, video_only=args.video)
         elif args.command in ("estimate", "benchmark"):
+            layout = None
+            if args.command == "estimate" and (
+                args.s3 or args.s3_min_size is not None or args.s3_cache_mib is not None or os.getenv("LBX_S3_BUCKET")
+            ):
+                layout = S3Layout.from_environment(min_size=args.s3_min_size, cache_mib=args.s3_cache_mib)
             with ProgressDisplay(enabled=not args.no_progress, compact=True) as progress:
                 if args.video:
                     from .video import plan_videos
@@ -875,13 +889,14 @@ def main(argv=None):
                         progress,
                         benchmark=args.command == "benchmark",
                         verbose=getattr(args, "verbose", False),
+                        layout=layout,
                     )
                 elif args.command == "estimate":
                     from .estimate import estimate_library
 
                     if args.verbose:
                         raise LBXError("Use --verbose with --video to list individual clips")
-                    estimate_library(args.root, args.profile, args.sample, progress)
+                    estimate_library(args.root, args.profile, args.sample, progress, layout=layout)
                 else:
                     from .benchmark import benchmark_library
 

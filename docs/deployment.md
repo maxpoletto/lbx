@@ -144,6 +144,21 @@ to S3 and these optional settings apply.
 | `LBX_S3_CACHE_MIB` | `10240` | Local budget in MiB for recently viewed large images. Set `0` to disable it. |
 | `LBX_S3_PREWARM` | `1` | Generate local sizes during upload. Use `0` to generate them on first request. |
 
+Use [`estimate --s3`](../README.md#estimate-server-storage) on the master
+before provisioning. The planner uses the defaults above and reads the
+three settings from its own environment. Either `--s3-min-size` or
+`--s3-cache-mib` overrides its corresponding variable and implies `--s3`.
+Setting `LBX_S3_BUCKET` locally also selects S3 estimates. LBX never reads
+the remote server's environment or contacts the bucket to estimate space.
+
+The first sync includes prewarmed disk variants. The full estimate counts
+all configured sizes and reserves the smaller of the local cache budget and
+the estimated cacheable bytes. Display JPEGs reused at multiple S3 sizes
+share one cache entry. Each matching local size needs a separate copy.
+With `--sample 0`, photo variants and the cache are excluded. With
+`--video`, playback and selected original backups go to S3 and upload
+staging stays on disk. Video previews and their variants are excluded.
+
 LBX compares the requested longest edge after applying the library's
 `max_size`. With the default settings, 480 and 800 px images live under
 `objects/variants/` on the local volume. The 1600 and 2400 px images use

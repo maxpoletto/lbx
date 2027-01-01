@@ -7,7 +7,8 @@ from PIL import Image
 
 from conftest import connect_to_test_server, source_id
 from lbx.cli import main
-from lbx.images import source_key, variant
+from lbx.images import SIZES, source_key, variant
+from lbx.progress import byte_size
 from lbx.storage import FilesystemStorage, S3Storage, storage_from_environment
 from lbx.util import LBXError, read_json, write_json
 from lbx.web import create_app
@@ -272,6 +273,71 @@ def test_invalid_storage_configuration_fails_at_startup(hybrid, monkeypatch, nam
     monkeypatch.setenv(name, value)
     with pytest.raises(LBXError, match=name):
         hybrid[0]()
+
+
+@pytest.mark.parametrize(
+    "mode,cutoff", [("original", "1600"), ("display", "1600"), ("display", "sources"), ("original", "0")]
+)
+def test_offline_split_matches_stored_objects(library, hybrid, monkeypatch, capsys, mode, cutoff):
+    root, _, owner = library
+    manifest = root / "manifest.json"
+    formats = ["jpeg", "webp"]
+    write_json(manifest, dict(read_json(manifest), upload_mode=mode, max_size=1800, cache_formats=formats))
+    build, objects, calls = hybrid
+    monkeypatch.setenv("LBX_S3_MIN_SIZE", cutoff)
+    store = build()
+    monkeypatch.delenv("LBX_S3_BUCKET")
+    monkeypatch.delenv("LBX_S3_MIN_SIZE")
+    args = ["estimate", str(root), "--s3", "--s3-min-size", cutoff, "--no-progress"]
+    assert main(args) == 0
+    report = capsys.readouterr().out
+    assert not calls
+
+    app = create_app(store.local.root.parent, api_key=owner["api_key"], storage=store)
+    connect_to_test_server(monkeypatch, app)
+    assert main(["sync", str(root)]) == 0
+    uploads = sum(map(len, objects.values()))
+    initial = sum(path.stat().st_size for path in store.local.root.rglob("*.*"))
+    for _, key in list(objects):
+        for size in SIZES:
+            for fmt in formats:
+                variant(
+                    store,
+                    key.split("/")[-1],
+                    size=size,
+                    fmt=fmt,
+                    cap=1800,
+                    display_edge=600 if mode == "display" else None,
+                )
+    disk = sum(path.stat().st_size for path in store.local.root.rglob("*.*"))
+    remote = sum(map(len, objects.values()))
+    with store.cache._connect() as db:
+        lru = db.execute("SELECT COALESCE(SUM(size), 0) FROM recent").fetchone()[0]
+    assert f"Server variants: ~{byte_size(disk)}" in report
+    assert f"Local S3 cache: ~{byte_size(lru)}" in report
+    assert f"S3: ~{byte_size(remote)}" in report
+    database = 1024**2 + 4096 * 7  # Five directories and two photos.
+    assert f"Server disk: ~{byte_size(disk + lru + database)}" in report
+    assert f"First sync: ~{byte_size(uploads)} in S3 · ~{byte_size(database + initial)} on disk" in report
+
+
+def test_s3_cache_and_prewarming_can_be_disabled(library, monkeypatch, capsys):
+    root, _, _ = library
+    monkeypatch.setenv("LBX_S3_PREWARM", "0")
+    monkeypatch.setenv("LBX_S3_CACHE_MIB", "1")
+    assert main(["estimate", str(root), "--s3-cache-mib", "0"]) == 0
+    report = capsys.readouterr().out
+    assert "in S3 · ~1.0 MiB on disk" in report
+    assert "Local S3 cache: ~0 B (limit 0 B)" in report
+    assert "Server image bounds in pixels: 480, 800" in report
+    assert "S3 image bounds in pixels: 1600, 2400" in report
+
+
+def test_s3_without_sampling_uses_environment_and_only_known_sizes(library, hybrid, capsys):
+    root, _, _ = library
+    size = sum(p.stat().st_size for p in root.rglob("*.jpg"))
+    assert main(["estimate", str(root), "--sample", "0"]) == 0
+    assert f"First sync: ~{byte_size(size)} in S3" in capsys.readouterr().out
 
 
 @pytest.mark.parametrize(

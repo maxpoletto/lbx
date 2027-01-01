@@ -3,11 +3,42 @@
 import io
 import os
 import shutil
+from dataclasses import dataclass
 from pathlib import Path
 
 from .disk_cache import DiskCache
 from .images import MAX_SIZE_LIMIT, source_key
 from .util import LBXError, atomic_writer
+
+
+@dataclass(frozen=True)
+class S3Layout:
+    """Placement rules shared by the server and offline capacity planner."""
+
+    min_size: int = 1600
+    cache_bytes: int = 10240 * 1024**2
+    prewarm: bool = True
+
+    def on_disk(self, bound):
+        return bound < self.min_size
+
+    @classmethod
+    def from_environment(cls, *, min_size=None, cache_mib=None):
+        def number(name, value):
+            if not value.isdecimal():
+                raise LBXError(f"{name} must be a nonnegative integer")
+            return int(value)
+
+        if min_size is None:
+            min_size = os.getenv("LBX_S3_MIN_SIZE", str(cls.min_size))
+        if cache_mib is None:
+            cache_mib = os.getenv("LBX_S3_CACHE_MIB", str(cls.cache_bytes // 1024**2))
+        cutoff = MAX_SIZE_LIMIT + 1 if min_size == "sources" else number("LBX_S3_MIN_SIZE", min_size)
+        budget = number("LBX_S3_CACHE_MIB", cache_mib)
+        prewarm = os.getenv("LBX_S3_PREWARM", "1")
+        if prewarm not in ("0", "1"):
+            raise LBXError("LBX_S3_PREWARM must be 0 or 1")
+        return cls(cutoff, budget * 1024**2, prewarm == "1")
 
 
 class Storage:
@@ -52,21 +83,19 @@ class FilesystemStorage(Storage):
 class S3Storage(Storage):
     MISSING_CODES = ("404", "NoSuchKey", "NotFound")
 
-    def __init__(
-        self, bucket, *, prefix="lbx", endpoint=None, region=None, local=None, min_size=1600, cache=None, prewarm=True
-    ):
+    def __init__(self, bucket, *, prefix="lbx", endpoint=None, region=None, local=None, layout=S3Layout(), cache=None):
         import boto3
 
-        self.prewarm = prewarm and local is not None and min_size > 0
+        self.prewarm = layout.prewarm and local is not None and layout.min_size > 0
         self.local = local
-        self.min_size = min_size
+        self.layout = layout
         self.cache = cache
         self.bucket = bucket
         self.prefix = prefix.strip("/")
         self.client = boto3.client("s3", endpoint_url=endpoint, region_name=region)
 
     def variant_store(self, bound):
-        if self.local is not None and bound < self.min_size:
+        if self.local is not None and self.layout.on_disk(bound):
             return self.local
         return self
 
@@ -132,34 +161,19 @@ class S3Storage(Storage):
         self.client.upload_fileobj(stream, self.bucket, self._key(key))
 
 
-def nonnegative_setting(name, default):
-    value = os.getenv(name, str(default))
-    if not value.isdecimal():
-        raise LBXError(f"{name} must be a nonnegative integer")
-    return int(value)
-
-
 def storage_from_environment(data_dir):
     data_dir = Path(data_dir)
     bucket = os.getenv("LBX_S3_BUCKET")
     if not bucket:
         return FilesystemStorage(data_dir / "objects")
 
-    if os.getenv("LBX_S3_MIN_SIZE") == "sources":
-        min_size = MAX_SIZE_LIMIT + 1
-    else:
-        min_size = nonnegative_setting("LBX_S3_MIN_SIZE", 1600)
-    budget = nonnegative_setting("LBX_S3_CACHE_MIB", 10240) * 1024**2
-    prewarm = os.getenv("LBX_S3_PREWARM", "1")
-    if prewarm not in ("0", "1"):
-        raise LBXError("LBX_S3_PREWARM must be 0 or 1")
+    layout = S3Layout.from_environment()
     return S3Storage(
         bucket,
-        prewarm=prewarm == "1",
+        layout=layout,
         prefix=os.getenv("LBX_S3_PREFIX", "lbx"),
         endpoint=os.getenv("LBX_S3_ENDPOINT"),
         region=os.getenv("AWS_DEFAULT_REGION"),
         local=FilesystemStorage(data_dir / "objects"),
-        min_size=min_size,
-        cache=DiskCache(data_dir / "s3-cache.sqlite3", budget),
+        cache=DiskCache(data_dir / "s3-cache.sqlite3", layout.cache_bytes),
     )

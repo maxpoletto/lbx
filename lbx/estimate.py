@@ -11,6 +11,7 @@ from .images import (
     UPLOAD_SPOOL_BYTES,
     cache_formats,
     display_copy,
+    display_pixels,
     encode_variant,
     open_source,
     resize_variant,
@@ -25,9 +26,15 @@ from .util import LBXError
 CAPACITY_MARGIN_PERCENT = 20
 
 
-def print_suggested_capacity(stored, scratch):
-    capacity = (stored + scratch) * (1 + CAPACITY_MARGIN_PERCENT / 100)
-    print(f"Suggested capacity with upload space and {CAPACITY_MARGIN_PERCENT}% extra: ~{byte_size(capacity)}")
+def print_suggested_capacity(stored, scratch, *, s3=0):
+    factor = 1 + CAPACITY_MARGIN_PERCENT / 100
+    label = f"Suggested capacity with upload space and {CAPACITY_MARGIN_PERCENT}% extra"
+    if s3:
+        disk = stored - s3 + scratch
+        print(f"S3: ~{byte_size(s3)} · Server disk: ~{byte_size(disk)} including upload space")
+        print(f"{label}: ~{byte_size(s3 * factor)} in S3 · ~{byte_size(disk * factor)} on disk")
+    else:
+        print(f"{label}: ~{byte_size((stored + scratch) * factor)}")
 
 
 def source_groups(tree, progress, *, video=False):
@@ -103,10 +110,13 @@ def sample_bands(sources, sample_size):
         yield group[len(group) // 2], len(group)
 
 
-def cache_estimate(sources, bounds, sample_size, progress, *, display_size=None, formats=DEFAULT_CACHE_FORMATS):
+def cache_estimate(
+    sources, bounds, sample_size, progress, *, display_size=None, formats=DEFAULT_CACHE_FORMATS, layout=None
+):
     """Measure one representative per file-size band, weighted by band population."""
     count = min(len(sources), sample_size)
     totals = dict.fromkeys(formats, 0)
+    totals.update(disk_variants=0, cacheable_uploads=0)
     if display_size:
         totals.update(upload_bytes=0, largest_upload=0)
     for index, ((path, stat), weight) in enumerate(sample_bands(sources, sample_size)):
@@ -121,6 +131,16 @@ def cache_estimate(sources, bounds, sample_size, progress, *, display_size=None,
                 source = io.BytesIO(payload)
             with open_source(source) as original:
                 display_edge = max(original.size) if display_size else None
+                if layout and display_size and "jpeg" in formats:
+                    # Each local bound stores its own copy. Remote bounds
+                    # share the upload and a single EXIF-free LRU entry.
+                    reused = [b for b in bounds if reuse_display_jpeg("jpeg", b, display_edge)]
+                    copies = sum(layout.on_disk(b) for b in reused)
+                    pixels = len(display_pixels(payload)) * weight
+                    totals["disk_variants"] += copies * pixels
+                    totals["jpeg"] += copies * pixels
+                    if copies < len(reused):
+                        totals["cacheable_uploads"] += pixels
                 for bound in bounds:
                     needed = [fmt for fmt in formats if not reuse_display_jpeg(fmt, bound, display_edge)]
                     if not needed:
@@ -128,7 +148,10 @@ def cache_estimate(sources, bounds, sample_size, progress, *, display_size=None,
                     with resize_variant(original, bound) as image:
                         for fmt in needed:
                             with encode_variant(image, fmt) as output:
-                                totals[fmt] += output.getbuffer().nbytes * weight
+                                size = output.getbuffer().nbytes * weight
+                                totals[fmt] += size
+                                if layout and layout.on_disk(bound):
+                                    totals["disk_variants"] += size
             if stamp(path.stat()) != stamp(stat):
                 raise LBXError("file changed while estimating storage")
         except (LBXError, OSError) as exc:
@@ -137,7 +160,7 @@ def cache_estimate(sources, bounds, sample_size, progress, *, display_size=None,
     return totals
 
 
-def estimate_library(root, credentials, sample_size, progress):
+def estimate_library(root, credentials, sample_size, progress, *, layout=None):
     if sample_size < 0:
         raise LBXError("--sample must be zero or a positive number")
     tree = inventory(root, credentials, progress=progress)
@@ -149,6 +172,14 @@ def estimate_library(root, credentials, sample_size, progress):
     bounds = variant_bounds(tree.site)
     # A planning allowance for ordinary metadata and indexes, not a size limit.
     database = 1024 * 1024 + 4096 * (photos + len(tree.nodes))
+
+    def sample():
+        result = cache_estimate(
+            sources, bounds, sample_size, progress, display_size=display_size, formats=formats, layout=layout
+        )
+        progress.clear()
+        return result
+
     print_estimate_header(tree, progress, len(sources), originals)
     if photos > len(sources):
         saved = tree.totals.photo_bytes - originals
@@ -159,8 +190,7 @@ def estimate_library(root, credentials, sample_size, progress):
         if sources and not sample_size:
             print("Display storage requires sampling. Omit --sample 0 to estimate uploaded JPEGs.")
             return
-        variants = cache_estimate(sources, bounds, sample_size, progress, display_size=display_size, formats=formats)
-        progress.clear()
+        variants = sample()
         stored = variants["upload_bytes"]
         largest = variants["largest_upload"]
         print(f"Estimated display JPEGs to store: {byte_size(stored)}")
@@ -173,25 +203,47 @@ def estimate_library(root, credentials, sample_size, progress):
                 )
         stored = originals
         largest = max((stat.st_size for _, stat in sources), default=0)
+        variants = None
     scratch = largest if largest > UPLOAD_SPOOL_BYTES else 0
-    initial = stored + database + scratch
     print(f"SQLite allowance: {byte_size(database)}")
     print(f"Temporary upload space: {byte_size(scratch)}")
-    print(f"Estimated space for first sync to an empty server: {byte_size(initial)}", flush=True)
+    if layout and stored:
+        disk = database + scratch
+        if layout.prewarm and sample_size:
+            variants = variants or sample()
+            disk += variants["disk_variants"]
+        print(f"First sync: ~{byte_size(stored)} in S3 · ~{byte_size(disk)} on disk", flush=True)
+    else:
+        initial = stored + database + scratch
+        print(f"Estimated space for first sync to an empty server: {byte_size(initial)}", flush=True)
     if not sample_size or not sources:
-        print("On-demand image cache excluded.")
+        print("Image variants and cache excluded.")
         return
 
-    if not display_size:
-        variants = cache_estimate(sources, bounds, sample_size, progress, formats=formats)
-        progress.clear()
+    variants = variants or sample()
     count = min(sample_size, len(sources))
-    print(f"\nOn-demand cache · sampled {count:,} of {quantity(len(sources), 'original')}")
-    print("Image bounds in pixels: " + ", ".join(map(str, bounds)))
-    if display_size and "jpeg" in formats:
+    heading = "Image variants" if layout else "On-demand cache"
+    print(f"\n{heading} · sampled {count:,} of {quantity(len(sources), 'original')}")
+    if layout:
+        for label, local in [("Server", True), ("S3", False)]:
+            sizes = [str(b) for b in bounds if layout.on_disk(b) == local]
+            if sizes:
+                print(f"{label} image bounds in pixels: " + ", ".join(sizes))
+    else:
+        print("Image bounds in pixels: " + ", ".join(map(str, bounds)))
+    if not layout and display_size and "jpeg" in formats:
         print("JPEGs that fit the requested size reuse the display upload and need no extra cache space.")
     for fmt in formats:
         print(f"Additional {CACHE_FORMATS[fmt]} cache: ~{byte_size(variants[fmt])}")
-    full = stored + database + sum(variants[fmt] for fmt in formats)
-    print(f"Stored sources, SQLite and all configured image sizes: ~{byte_size(full)}")
-    print_suggested_capacity(full, scratch)
+    additional = sum(variants[fmt] for fmt in formats)
+    full = stored + database + additional
+    if layout:
+        local = variants["disk_variants"]
+        remote = additional - local
+        lru = min(layout.cache_bytes, remote + variants["cacheable_uploads"])
+        print(f"Server variants: ~{byte_size(local)} · S3 variants: ~{byte_size(remote)}")
+        print(f"Local S3 cache: ~{byte_size(lru)} (limit {byte_size(layout.cache_bytes)})")
+        print_suggested_capacity(full + lru, scratch, s3=stored + remote)
+    else:
+        print(f"Stored sources, SQLite and all configured image sizes: ~{byte_size(full)}")
+        print_suggested_capacity(full, scratch)
