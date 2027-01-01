@@ -4,7 +4,8 @@ import io
 import pytest
 
 from lbx.cli import main
-from lbx.images import display_copy, source_key
+from lbx.images import display_copy, source_key, variant, variant_key
+from lbx.library import scan
 from lbx.web import create_app
 
 
@@ -135,7 +136,7 @@ def test_purge_skips_symlinks_and_does_not_follow_external_directories(deployed,
     assert (keep.parent / "800.jpeg").is_symlink()
 
 
-def test_audit_refuses_wrong_directory_empty_server_and_s3(tmp_path, monkeypatch, capsys):
+def test_audit_refuses_wrong_directory_and_empty_server(tmp_path, monkeypatch, capsys):
     directory = tmp_path / "unknown"
     assert main(["audit", "--data", str(directory)]) == 1
     assert not directory.exists()
@@ -145,8 +146,161 @@ def test_audit_refuses_wrong_directory_empty_server_and_s3(tmp_path, monkeypatch
     assert "Run sync first" in capsys.readouterr().err
     monkeypatch.setenv("LBX_S3_BUCKET", "example")
     assert run_audit(repo, "--purge") == 1
-    assert "filesystem storage only" in capsys.readouterr().err
+    assert "Run sync first" in capsys.readouterr().err
     assert stale.exists()
+
+
+@pytest.fixture
+def bucket_library(hybrid, library, tmp_path):
+    root, _, owner = library
+    repo = create_app(tmp_path / "server").extensions["lbx"]
+    snapshot, files, _ = scan(root, owner)
+    for sha, path in files.items():
+        with path.open("rb") as stream:
+            repo.upload(sha, stream, path.stat().st_size)
+    repo.commit(snapshot, 0)
+    return repo, snapshot
+
+
+@pytest.mark.parametrize("cutoff", ["800", "1601"])
+def test_s3_audit_purges_only_the_old_placement(bucket_library, hybrid, monkeypatch, capsys, cutoff):
+    repo, snapshot = bucket_library
+    build, objects, calls = hybrid
+    sha = snapshot["media"][0]["source_hash"]
+    key = variant_key(sha, 1600, "jpeg")
+    local = repo.storage.local.root / key
+    remote = ("private-bucket", f"archive/{key}")
+    for bound in ("800", "1601"):
+        monkeypatch.setenv("LBX_S3_MIN_SIZE", bound)
+        variant(build(), sha, size="medium", fmt="jpeg", cap=2400)
+    assert local.read_bytes() == objects[remote]
+    monkeypatch.setenv("LBX_S3_MIN_SIZE", cutoff)
+    before = objects.copy()
+    calls.clear()
+    assert run_audit(repo, "-v") == 0
+    report = capsys.readouterr().out
+    assert "s3://private-bucket/archive" in report and key in report
+    assert "Old placement" in report
+    assert set(calls) == {"LIST"} and objects == before and local.exists()
+    assert run_audit(repo, "--purge") == 0
+    assert (remote in objects) == (cutoff == "800")
+    assert local.exists() == (cutoff == "1601")
+    assert (repo.storage.cache.get(key) is not None) == (cutoff == "800")
+    assert repo.plan(snapshot)["unchanged"]
+    assert run_audit(repo) == 0
+    assert "Would remove 0 items" in capsys.readouterr().out
+
+
+def test_s3_audit_batches_only_recognized_variants_inside_prefix(bucket_library, hybrid, capsys):
+    repo, snapshot = bucket_library
+    _, objects, calls = hybrid
+    sha = snapshot["media"][0]["source_hash"]
+    bucket = repo.storage.bucket
+    key = variant_key(sha, 1600, "jpeg")
+    for path in (
+        key,
+        "archive/" + key,
+        "archive/" + key + ".bak",
+        "archive/variants/v1/other/800.jpeg",
+        "archive/variants/v2/x",
+        "archive/" + source_key("a" * 64),
+    ):
+        objects[bucket, path] = b"keep"
+    protected = objects.copy()
+    for bound in range(1, 1002):
+        objects[bucket, "archive/" + variant_key(sha, bound, "webp")] = b"obsolete"
+    calls.clear()
+    assert run_audit(repo, "--purge") == 0
+    assert calls.count("DELETE") == 2 and "GET" not in calls and "HEAD" not in calls
+    assert objects == protected
+    assert "Removed 1,001 items" in capsys.readouterr().out
+
+
+def test_display_jpeg_keeps_local_copy_and_shared_s3_cache_entry(bucket_library, hybrid, monkeypatch):
+    repo, snapshot = bucket_library
+    _, objects, _ = hybrid
+    snapshot["site"].update(upload_mode="display", max_size=2400)
+    store = repo.storage
+    for item in snapshot["media"]:
+        master = item["source_hash"]
+        with store.open(source_key(master)) as stream:
+            data = display_copy(stream, 2400)
+        sha = hashlib.sha256(data).hexdigest()
+        repo.upload(sha, io.BytesIO(data), len(data), master_hash=master, display_size=2400)
+    repo.commit(snapshot, 1)
+    for size in ("small", "medium", "large"):
+        variant(store, sha, size=size, fmt="jpeg", cap=2400, display_edge=600)
+    local = variant_key(sha, 800, "jpeg")
+    remote = variant_key(sha, 1600, "jpeg")
+    store.put(remote, io.BytesIO(b"duplicate"))
+    uploads = {key: value for key, value in objects.items() if "/sources/" in key[1]}
+    cached = f"display/v1/{sha}"
+    assert run_audit(repo, "--purge") == 0
+    assert store.local.exists(local) and store.cache.get(cached)
+    assert objects == uploads
+
+    monkeypatch.setenv("LBX_S3_MIN_SIZE", "sources")
+    monkeypatch.setenv("LBX_S3_CACHE_MIB", "0")
+    assert run_audit(repo) == 0
+    assert store.cache.get(cached)
+    assert run_audit(repo, "--purge") == 0
+    assert store.cache.get(cached) is None and store.local.exists(local)
+    assert objects == uploads
+
+
+def test_incomplete_s3_listing_never_starts_a_purge(bucket_library, monkeypatch, capsys):
+    from botocore.exceptions import ClientError
+
+    repo, snapshot = bucket_library
+    store = repo.storage
+    key = variant_key(snapshot["media"][0]["source_hash"], 320, "jpeg")
+    store.put(key, io.BytesIO(b"obsolete"))
+    paginate = store.client.paginate
+
+    def interrupted(**kwargs):
+        yield from paginate(**kwargs)
+        if kwargs["Prefix"].endswith("variants/v1/"):
+            raise ClientError({"Error": {"Code": "AccessDenied"}}, "ListObjectsV2")
+
+    monkeypatch.setattr(store.client, "paginate", interrupted)
+    assert run_audit(repo, "--purge") == 1
+    assert "AccessDenied" in capsys.readouterr().err
+    assert store.exists(key)
+
+
+def test_s3_audit_refuses_source_deletion_and_blocks_purge_on_broken_uploads(bucket_library, hybrid, capsys):
+    repo, snapshot = bucket_library
+    _, objects, calls = hybrid
+    sha = snapshot["media"].pop()["source_hash"]
+    repo.commit(snapshot, 1, prune=True)
+    bucket = repo.storage.bucket
+    objects[bucket, "archive/" + source_key(sha)] = b"short trash upload"
+    del objects[bucket, "archive/" + source_key(snapshot["media"][0]["source_hash"])]
+    key = variant_key(sha, 480, "jpeg")
+    repo.storage.local.put(key, io.BytesIO(b"local"))
+    objects[bucket, "archive/" + key] = b"remote"
+    calls.clear()
+    assert run_audit(repo, "--purge", "--include-sources") == 1
+    assert "--include-sources" in capsys.readouterr().err and not calls
+    assert run_audit(repo, "--purge") == 1
+    errors = capsys.readouterr().err
+    assert "Wrong upload size" in errors and "Missing upload" in errors
+    assert "DELETE" not in calls and repo.storage.local.exists(key)
+
+
+def test_failed_s3_deletion_is_reported_before_disk_cleanup(bucket_library, monkeypatch, capsys):
+    repo, snapshot = bucket_library
+    key = variant_key(snapshot["media"][0]["source_hash"], 320, "jpeg")
+    for store in (repo.storage, repo.storage.local):
+        store.put(key, io.BytesIO(b"obsolete"))
+
+    def denied(**kwargs):
+        return {"Errors": [{"Key": "archive/" + key, "Code": "AccessDenied"}]}
+
+    monkeypatch.setattr(repo.storage.client, "delete_objects", denied)
+    assert run_audit(repo, "--purge") == 1
+    assert "AccessDenied" in capsys.readouterr().err
+    assert repo.storage.local.exists(key)
 
 
 def test_failed_upload_does_not_publish_storage_rows(deployed, monkeypatch):

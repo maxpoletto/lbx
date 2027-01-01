@@ -824,16 +824,20 @@ its keys work. Only list and inspect accept the read-only --server selector.""",
 
     audit = maintain(
         "audit",
-        "Inspect disk usage and optionally purge obsolete files",
-        description="Compare local server files with the published library. The default is a read-only preview. "
-        "Pause sync before purging. Back up originals before including unreferenced uploads.",
+        "Inspect disk and S3 usage and optionally purge obsolete files",
+        description="Preview cleanup against the published library. Run with the server's storage settings. "
+        "With LBX_S3_BUCKET set, check the bucket, disk variants and local S3 cache. "
+        "Use --purge after changing LBX_S3_MIN_SIZE to remove obsolete copies from their old locations. "
+        "Pause sync before purging. All S3 uploads are preserved.",
     )
-    audit.add_argument("--data", type=Path, required=True, help="Server data directory used by serve (filesystem only)")
-    audit.add_argument("--purge", action="store_true", help="Delete obsolete cached images after checking live uploads")
+    audit.add_argument("--data", type=Path, required=True, help="Server data directory used by serve")
+    audit.add_argument(
+        "--purge", action="store_true", help="Delete selected files after checking live and trash uploads"
+    )
     audit.add_argument(
         "--include-sources",
         action="store_true",
-        help="Also select unused uploads, possibly originals. Live and trash uploads are always protected",
+        help="Filesystem only. Also select unused uploads. Back up originals first",
     )
     audit.add_argument("-v", "--verbose", action="store_true", help="List obsolete files and their sizes")
     backup = maintain("backup", "Back up SQLite (copy media storage separately)")
