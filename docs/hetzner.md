@@ -123,6 +123,12 @@ removal. Ordinary sync stops for [review](../README.md#review-removals).
 
 ## 3. Configure a Linux server with Docker Compose
 
+If the host already runs Apache or nginx, you can
+[deploy directly from your laptop over SSH](deployment.md#deploy-from-a-laptop-over-ssh)
+using [deploy/hetzner.env.example](../deploy/hetzner.env.example).
+Continue with [publishing](#4-publish-from-the-master) after that setup.
+The instructions below run Compose from a checkout on the server.
+
 Follow the [HTTPS deployment prerequisites](deployment.md#running-lbx-behind-https)
 for DNS, Docker and your reverse proxy. Start with an empty server data
 volume and a new prefix. For an existing local gallery, first
@@ -165,14 +171,7 @@ overrides `COMPOSE_FILE` and can accidentally omit the storage settings.
 ```sh
 docker compose config --quiet
 docker compose up --build -d
-docker compose exec -T lbx python - <<'PY'
-from lbx.storage import S3Storage, storage_from_environment
-storage = storage_from_environment("/data")
-if not isinstance(storage, S3Storage):
-    raise SystemExit("S3 is inactive. Check COMPOSE_FILE and recreate the lbx service.")
-storage.client.head_bucket(Bucket=storage.bucket)
-print(storage.client.meta.endpoint_url, storage.bucket, storage.prefix)
-PY
+docker compose exec -T lbx python - < deploy/check-s3.py
 ```
 
 Check that the output names your production endpoint, bucket and prefix.

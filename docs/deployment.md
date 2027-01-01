@@ -63,7 +63,12 @@ hostname and certificate paths, check the configuration and reload the proxy.
 - [nginx](../deploy/nginx.conf) belongs in the `http` context. Use
   `nginx -t`. The example streams uploads and disables proxy caching.
 - [Apache 2.4](../deploy/apache.conf) needs `ssl`, `headers`, `proxy` and
-  `proxy_http`. Adjust the access log directory and use `apachectl configtest`.
+  `proxy_http`. Install [apache-proxy.conf](../deploy/apache-proxy.conf)
+  in `/etc/apache2/lbx/`. Adjust the access log directory and use
+  `apachectl configtest`. In an existing TLS vhost, set
+  `RequestHeader set X-Forwarded-Host "photos.example.org"` with your own
+  hostname and include the snippet after any legacy redirects. Keep the
+  path-only log format from the example.
 
 Both examples allow 128 MiB requests, use a 190-second upstream timeout
 and replace forwarded headers. Keep Gunicorn reachable only by the trusted
@@ -78,6 +83,70 @@ Verify `https://photos.example.org/_/health` and run
 After the first sync, compare `lbx --server photos.example.org tree --summary`
 with the local report. Test a private invitation in a fresh browser. The
 redirect should remove the query and the session cookie should be Secure.
+
+### Deploy from a laptop over SSH
+
+The host needs Docker Engine, the proxy and a certificate. Keep the
+checkout and a private Compose environment file on the laptop. Verify
+the host's SSH key and use a login already authorized to manage Docker.
+Create a [Docker context over SSH](https://docs.docker.com/engine/security/protect-access/)
+once, replacing the example SSH destination.
+
+```sh
+docker context create gallery --docker host=ssh://operator@server.example.org
+docker --context gallery info
+```
+
+From the LBX checkout on the laptop, create `deploy/.env` once. For
+[Hetzner Object Storage](hetzner.md#1-create-a-private-bucket-and-credentials),
+copy the example and fill in the owner API key, private bucket, region,
+prefix and credentials. Choose a fresh prefix for a new gallery.
+
+```sh
+(umask 077 && cp -n deploy/hetzner.env.example deploy/.env)
+```
+
+For a **disk-only** deployment, instead create `deploy/.env` with mode
+`0600` and just these three lines, substituting the master's API key.
+
+```dotenv
+COMPOSE_PROJECT_NAME=lbx
+COMPOSE_FILE=compose.backend.yaml
+LBX_API_KEY=YOUR_LBX_OWNER_API_KEY
+```
+
+Keep the project name stable across releases and hostname changes. It
+identifies the named volume on the Docker host. Back up the environment
+file securely. Run the following for the initial deployment and updates.
+Use a clean checkout of the release you want to publish.
+
+```sh
+docker --context gallery compose --env-file deploy/.env config --quiet
+LBX_REVISION=$(git rev-parse HEAD) docker --context gallery compose --env-file deploy/.env up --build --wait
+docker --context gallery compose --env-file deploy/.env ps
+```
+
+Compose selects the files in `deploy/.env`. Keep `COMPOSE_FILE` and
+credentials out of the shell environment so they cannot override this
+file. Omit `-f` to keep the storage overlay active. The remote engine
+builds the image from the [allowed build inputs](../.dockerignore).
+The service receives credentials at runtime. The [health check](../compose.service.yaml)
+tests HTTP inside the container. With Hetzner, also check bucket access.
+
+```sh
+docker --context gallery compose --env-file deploy/.env exec -T lbx python - < deploy/check-s3.py
+```
+
+Verify the HTTPS proxy from the laptop. To test before changing DNS,
+replace the example address with the server IP and use the real hostname
+on the certificate.
+
+```sh
+curl --fail --resolve photos.example.org:443:192.0.2.1 https://photos.example.org/_/health
+```
+
+After DNS resolves, try a [staged sync](hetzner.md#plan-a-staged-rollout).
+Run maintenance commands with the same context and environment file.
 
 ## Versioned builds and offline installation
 

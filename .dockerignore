@@ -1,12 +1,14 @@
-.git
-.venv
-.demo
+# Send only server build inputs to a remote Docker engine.
+**
+!LICENSE
+!README.md
+!pyproject.toml
+!uv.lock
+!tools/release.py
+!lbx/
+!lbx/**
 **/.lbx
-.pytest_cache
 **/__pycache__
-data
-*.owner.json
-.env
-*.sqlite3*
-*.egg-info
-node_modules
+**/*.owner.json
+**/.env*
+**/*.sqlite3*

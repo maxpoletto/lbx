@@ -534,7 +534,8 @@ Sources retain the exact uploaded bytes. With filesystem
 storage, the server keeps a separate copy of every unique source under its data
 directory; it does not reference the master files in place. Allow disk space
 for these sources, SQLite, and generated variants in addition to the master
-tree. Derivatives are first generated when a viewer requests them.
+tree. Derivatives are generated on demand unless S3 prewarming prepares
+the local variants during upload.
 
 The photo estimate uses the same inventory and filters as sync without contacting
 a server or updating the hash cache. Distinct lengths imply distinct sources.
@@ -549,12 +550,16 @@ into up to 16 equal-count groups and encodes the middle photo of each group
 at each distinct bound in each configured format. It multiplies the measured sizes by
 the corresponding group counts. Display mode first measures each sample's
 upload JPEG and then uses it to generate the variants. JPEG bounds at or
-above that sample's actual longest edge require no additional storage.
-Its upload scratch
-allowance uses the largest sampled JPEG. `--sample N` sets the group count,
+above that sample's longest edge can reuse the upload in the same store.
+With `--s3`, a disk variant still needs its own copy of the stripped JPEG.
+Remote bounds sharing an upload contribute one entry to the local LRU
+estimate. The first sync includes prewarmed variants and the final capacity
+counts each of them once. SQLite, scratch space and the LRU stay on disk.
+The upload scratch allowance uses the largest sampled JPEG.
+`--sample N` sets the group count,
 and zero skips all decoding, so display upload sizes are unavailable.
-The suggested capacity adds 20% to the initial estimate plus the projected
-cache for every size and enabled format. It assumes an empty server and
+Suggested capacity adds 20% to each store's total after accounting for
+every size and enabled format. It assumes an empty server and
 the current size cap. Use `sync --dry-run` to preview pending uploads to
 an existing server. Older cached sizes, retained originals from previous
 syncs and backups can require additional space.

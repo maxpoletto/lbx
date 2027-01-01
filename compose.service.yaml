@@ -5,6 +5,11 @@ services:
       args:
         LBX_REVISION: ${LBX_REVISION:-local}
     restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "python", "-c", "from urllib.request import urlopen; urlopen('http://127.0.0.1:8001/_/health', timeout=3).close()"]
+      interval: 10s
+      timeout: 5s
+      start_period: 15s
     environment:
       LBX_API_KEY: ${LBX_API_KEY:?Set LBX_API_KEY in .env}
       LBX_PROXY_HOPS: "1"

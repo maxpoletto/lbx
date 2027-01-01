@@ -1168,6 +1168,8 @@ Put a TLS reverse proxy in front. Set `LBX_PROXY_HOPS=1` only when exactly one
 trusted proxy fronts the application and the application port is inaccessible
 to clients. The [deployment guide](docs/deployment.md) covers Docker with Caddy and
 [existing Apache or nginx installations](docs/deployment.md#using-an-existing-apache-or-nginx-server).
+You can also [deploy from a laptop over SSH](docs/deployment.md#deploy-from-a-laptop-over-ssh)
+with the checkout and private Compose settings on the laptop.
 SQLite uses the portable rollback journal by default; set
 `LBX_SQLITE_JOURNAL=WAL` on a local disk that supports SQLite shared memory.
 

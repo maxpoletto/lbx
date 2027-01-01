@@ -74,6 +74,9 @@ http {{
 """
         command = ["nginx", "-p", str(work), "-c", str(work / "proxy.conf"), "-e", "stderr"]
     elif proxy == "apache":
+        snippet = (DEPLOY / "apache-proxy.conf").read_text().replace("127.0.0.1:8001", f"127.0.0.1:{backend}")
+        (work / "apache-proxy.conf").write_text(snippet)
+        text = text.replace("/etc/apache2/lbx/apache-proxy.conf", str(work / "apache-proxy.conf"))
         modules = Path(os.getenv("LBX_APACHE_MODULES", "/usr/lib/apache2/modules"))
         names = ["mpm_event", "authz_core", "ssl", "headers", "proxy", "proxy_http"]
         loads = "\n".join(f"LoadModule {name}_module {modules}/mod_{name}.so" for name in names)
@@ -196,7 +199,11 @@ def check_https(proxy, library, tmp_path, monkeypatch):
                     stream.write(MAX_UPLOAD_BYTES.to_bytes(4, "big") + b"free")
                     stream.truncate(stream.tell() + MAX_UPLOAD_BYTES - 8)
             sync = ["sync", str(root), "--server", url, "--no-progress"]
+            assert get("/_/health")[0].status == 200
             assert main(sync) == 0
+            response, body = get("/_/raw/trips/norway/fjord.jpg?size=thumb")
+            assert response.status == 200 and body.startswith(b"\xff\xd8")
+            assert get("/_/raw/private/family/secret.jpg")[0].status == 404
             assert main(["--server", url, "tree", "--summary"]) == 0
             path = "/private/family"
             keys = [key["token"] for key in owner["access"].values()]
