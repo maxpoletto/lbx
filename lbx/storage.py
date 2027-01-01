@@ -24,16 +24,16 @@ class S3Layout:
 
     @classmethod
     def from_environment(cls, *, min_size=None, cache_mib=None):
-        def number(name, value):
+        def number(name, value, alternative=""):
             if not value.isdecimal():
-                raise LBXError(f"{name} must be a nonnegative integer")
+                raise LBXError(f"{name} must be a nonnegative integer{alternative}")
             return int(value)
 
         if min_size is None:
             min_size = os.getenv("LBX_S3_MIN_SIZE", str(cls.min_size))
         if cache_mib is None:
             cache_mib = os.getenv("LBX_S3_CACHE_MIB", str(cls.cache_bytes // 1024**2))
-        cutoff = MAX_SIZE_LIMIT + 1 if min_size == "sources" else number("LBX_S3_MIN_SIZE", min_size)
+        cutoff = MAX_SIZE_LIMIT + 1 if min_size == "sources" else number("LBX_S3_MIN_SIZE", min_size, " or 'sources'")
         budget = number("LBX_S3_CACHE_MIB", cache_mib)
         prewarm = os.getenv("LBX_S3_PREWARM", "1")
         if prewarm not in ("0", "1"):

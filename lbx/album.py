@@ -20,7 +20,9 @@ from .library import (
     DEFAULT_SYNC,
     EXTENSIONS,
     GRID_DEFAULTS,
+    MAX_THUMBNAIL_SIZE,
     MEDIA_TYPES,
+    MIN_THUMBNAIL_SIZE,
     VIDEO_EXTENSIONS,
     included_by_filters,
     inventory,
@@ -429,7 +431,8 @@ def edit_library_defaults(data):
         edit_number(data, "max_size", f"Longest edge including downloads (0–{MAX_SIZE_LIMIT} px, 0 removes the cap)", 0)
     edit_cache_formats(data)
     print("\nAlbum layout")
-    edit_number(data, "thumbnail_size", "Maximum thumbnail width in pixels (64–1600)", GRID_DEFAULTS["thumbnail_size"])
+    label = f"Maximum thumbnail width in pixels ({MIN_THUMBNAIL_SIZE}–{MAX_THUMBNAIL_SIZE})"
+    edit_number(data, "thumbnail_size", label, GRID_DEFAULTS["thumbnail_size"])
     edit_field(
         data,
         "thumbnail_shape",

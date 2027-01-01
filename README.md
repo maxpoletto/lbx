@@ -421,8 +421,8 @@ displays the same photograph in another page.
      alt="A morning on the fjord">
 ```
 
-Use `thumb` (480 px), `small` (800), `medium` (1600) or `large` (2400,
-the default) for the longest edge. The library's size limit and configured
+Use a [named image size](#uploads-and-display-limits) for the longest
+edge. The default is `large`. The library's size limit and configured
 formats still apply. LBX serves a display image and checks access to that
 exact album and filename. Replacing the file at the same path updates the
 embed on sync. Moving or renaming it requires updating the link.
@@ -542,12 +542,14 @@ compare layouts offline. No bucket or credentials are required.
 
 ```sh
 ./dev lbx estimate ./photos --s3
+./dev lbx estimate ./photos --s3-min-size 1500 --sample 0
 ./dev lbx estimate ./photos --s3 --video
 ./dev lbx estimate ./photos --s3-min-size 2400 --s3-cache-mib 4096
 ./dev lbx estimate ./photos --s3-min-size sources
 ```
 
-The report gives separate S3 and server disk totals, including the local
+Use `--sample 0` to see which sizes go where without encoding photos.
+The sampled report gives separate S3 and server disk totals, including the local
 copies of display JPEGs, a bounded disk cache for S3 images, and temporary
 upload space on the server. Both capacity figures include 20% headroom.
 Use the same cutoff and cache budget as the server. These options only
@@ -905,12 +907,28 @@ corruption, extracts image
 metadata, and stores the **uploaded bytes unchanged**. Display mode resizes
 photos locally in parallel while the previous upload completes.
 
-The root `max_size` setting limits the longest edge of images delivered to
-viewers, including downloads. It also caps uploads in display mode. `init`
-sets it to 2400 pixels in a new manifest. Allowed values are 1–20,000.
-In original mode, 0 removes the site cap. The largest generated version still
-has a 20,000-pixel bound. See the [image pipeline](docs/design.md#storage-image-pipeline-and-operating-limits)
-for variant sizes and processing details.
+Use `lbx help album` for the image sizes or `lbx album` at the master
+root to edit the settings interactively. The two manifest fields accept
+integer values throughout their ranges.
+
+| Manifest field | Where | Valid values | Effect |
+| --- | --- | --- | --- |
+| `max_size` | Root only | 1–20,000 px. In `original` upload mode, 0 or omission removes the site cap. | Caps the longest edge of delivered images, including downloads, and of display uploads. `init` sets 2400. |
+| `thumbnail_size` | Root, collection or album | 64–1600 CSS px, default 320 | Sets the maximum grid width per thumbnail. Changing it leaves the generated sizes alone. |
+
+The `size` parameter in [image URLs](#embed-a-photograph) accepts one of
+five names. Each bound is a maximum longest edge in pixels.
+
+| Name | `thumb` | `small` | `medium` | `large` | `original` |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Uncapped | 480 | 800 | 1600 | 2400 | 20,000 |
+| `"max_size": 2400` | 480 | 800 | 1600 | 2400 | 2400 |
+| `"max_size": 1500` | 480 | 800 | 1500 | 1500 | 1500 |
+
+Equal bounds share one variant per format. Even `size=original` serves a
+processed image. LBX applies the [S3 cutoff](docs/deployment.md#choosing-the-storage-split)
+to the capped bounds. Only the server configuration controls storage
+placement and [prewarming](docs/deployment.md#enable-prewarming-or-change-the-cutoff).
 
 ### Inspect the hierarchy
 

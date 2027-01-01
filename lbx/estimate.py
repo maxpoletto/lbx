@@ -160,6 +160,19 @@ def cache_estimate(
     return totals
 
 
+def print_image_bounds(bounds, layout):
+    if layout is None:
+        print("Image bounds in pixels: " + ", ".join(map(str, bounds)))
+        return
+    local = [str(b) for b in bounds if layout.on_disk(b)]
+    remote = [str(b) for b in bounds if not layout.on_disk(b)]
+    if local:
+        timing = "prewarmed on upload" if layout.prewarm else "on demand"
+        print(f"Server image bounds in pixels: {', '.join(local)} ({timing})")
+    if remote:
+        print("S3 image bounds in pixels: " + ", ".join(remote))
+
+
 def estimate_library(root, credentials, sample_size, progress, *, layout=None):
     if sample_size < 0:
         raise LBXError("--sample must be zero or a positive number")
@@ -181,6 +194,7 @@ def estimate_library(root, credentials, sample_size, progress, *, layout=None):
         return result
 
     print_estimate_header(tree, progress, len(sources), originals)
+    print_image_bounds(bounds, layout)
     if photos > len(sources):
         saved = tree.totals.photo_bytes - originals
         label = "Duplicate original bytes" if display_size else "Space saved by deduplication"
@@ -224,13 +238,6 @@ def estimate_library(root, credentials, sample_size, progress, *, layout=None):
     count = min(sample_size, len(sources))
     heading = "Image variants" if layout else "On-demand cache"
     print(f"\n{heading} · sampled {count:,} of {quantity(len(sources), 'original')}")
-    if layout:
-        for label, local in [("Server", True), ("S3", False)]:
-            sizes = [str(b) for b in bounds if layout.on_disk(b) == local]
-            if sizes:
-                print(f"{label} image bounds in pixels: " + ", ".join(sizes))
-    else:
-        print("Image bounds in pixels: " + ", ".join(map(str, bounds)))
     if not layout and display_size and "jpeg" in formats:
         print("JPEGs that fit the requested size reuse the display upload and need no extra cache space.")
     for fmt in formats:

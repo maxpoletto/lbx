@@ -20,6 +20,8 @@ from .video_settings import VIDEO_DEFAULTS, video_settings
 LANGUAGE = re.compile(r"[A-Za-z]{2,8}(?:-[A-Za-z0-9]{2,8})*")
 EXTENSIONS = {".jpg", ".jpeg", ".png", ".webp", ".tif", ".tiff"}
 VIDEO_EXTENSIONS = {".mp4", ".mov", ".avi", ".mpg", ".mpeg", ".m4v", ".mts", ".m2ts", ".mkv", ".webm"}
+MIN_THUMBNAIL_SIZE = 64
+MAX_THUMBNAIL_SIZE = 1600
 GRID_DEFAULTS = {
     "thumbnail_shape": "original",
     "thumbnail_size": 320,
@@ -115,8 +117,8 @@ def validate_grid(settings):
     if settings.get("thumbnail_shape", "original") not in ("original", "square"):
         raise LBXError("thumbnail_shape must be original or square")
     size = settings.get("thumbnail_size", GRID_DEFAULTS["thumbnail_size"])
-    if type(size) is not int or not 64 <= size <= 1600:
-        raise LBXError("thumbnail_size must be an integer between 64 and 1600")
+    if type(size) is not int or not MIN_THUMBNAIL_SIZE <= size <= MAX_THUMBNAIL_SIZE:
+        raise LBXError(f"thumbnail_size must be an integer between {MIN_THUMBNAIL_SIZE} and {MAX_THUMBNAIL_SIZE}")
     for key in ("show_captions", "show_photo_numbers"):
         if key in settings and type(settings[key]) is not bool:
             raise LBXError(f"{key} must be true or false")

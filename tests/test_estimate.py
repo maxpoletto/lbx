@@ -23,6 +23,21 @@ def test_estimate_help_distinguishes_first_sync_from_pending_uploads(capsys):
     assert "empty server" in help_text and "sync --dry-run" in help_text
 
 
+@pytest.mark.parametrize("mode", ["original", "display"])
+def test_unsampled_estimate_shows_capped_bounds_and_prewarming(library, monkeypatch, capsys, mode):
+    root, _, _ = library
+    manifest = root / "manifest.json"
+    write_json(manifest, dict(read_json(manifest), max_size=1500, upload_mode=mode))
+    args = ["estimate", str(root), "--sample", "0", "--s3-min-size"]
+    assert main([*args, "1500"]) == 0
+    report = capsys.readouterr().out
+    assert "Server image bounds in pixels: 480, 800 (prewarmed on upload)" in report
+    assert "S3 image bounds in pixels: 1500\n" in report
+    monkeypatch.setenv("LBX_S3_PREWARM", "0")
+    assert main([*args, "1501"]) == 0
+    assert "Server image bounds in pixels: 480, 800, 1500 (on demand)" in capsys.readouterr().out
+
+
 def test_mixed_estimates_share_selection_but_count_albums_by_media_type(library, monkeypatch, capsys):
     root, _, _ = library
     path = root / "manifest.json"

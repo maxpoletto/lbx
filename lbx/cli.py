@@ -13,10 +13,12 @@ from . import __version__, profiles
 from .conversion import DEFAULT_JOBS, convert_batch
 from .credentials import owner_command
 from .db import Repository
-from .images import DEFAULT_MAX_SIZE, MAX_UPLOAD_BYTES, cache_formats
+from .images import DEFAULT_MAX_SIZE, MAX_SIZE_LIMIT, MAX_UPLOAD_BYTES, SIZES, cache_formats
 from .library import (
     DEFAULT_HIDDEN,
     EXTENSIONS,
+    MAX_THUMBNAIL_SIZE,
+    MIN_THUMBNAIL_SIZE,
     LibraryValidationError,
     inventory,
     scan,
@@ -548,6 +550,11 @@ the master. Use lbx library add to register an existing library.""",
     rename.add_argument("new_name")
     operations.add_parser("forget", help="Remove only the registration").add_argument("name")
 
+    sizes = ", ".join(f"{name}={bound}" for name, bound in SIZES.items())
+    image_help = (
+        f"Image bounds in pixels are {sizes}. The root manifest's max_size caps each bound. "
+        f"Use any integer from 1 to {MAX_SIZE_LIMIT}, or 0 for no site cap in original upload mode."
+    )
     album = setup(
         "album",
         "Edit the library, a collection or an album",
@@ -557,6 +564,8 @@ the master. Use lbx library add to register an existing library.""",
         "visibility and assign key names created with lbx access. "
         "Use --video to edit encoding and backup settings alone. "
         "Press Tab to complete tags and choices. Review changes before saving.",
+        epilog=f"{image_help} Set thumbnail_size to {MIN_THUMBNAIL_SIZE}–{MAX_THUMBNAIL_SIZE} CSS pixels "
+        "to change only the grid layout.",
     )
     album.add_argument("directory", type=Path, nargs="?", help="Library root, collection or album")
     album.add_argument(
@@ -595,22 +604,26 @@ the master. Use lbx library add to register an existing library.""",
     doctor.add_argument("--no-progress", action="store_true", help="Hide progress output on stderr")
 
     video_scope = "Video trials cover all albums until a manifest sets sync, then only albums that sync videos."
+    cache_mib = S3Layout.cache_bytes // 1024**2
     estimate = inspect(
         "estimate",
         "Estimate photo or video storage locally",
         description="Estimate initial photo storage and the on-demand cache on an empty server. "
         "Use sync --dry-run to preview pending uploads to an existing server. "
         f"With --video, estimate playback MP4s, selected backups and upload space. {video_scope} No sync or cache updates.",
+        epilog=f"{image_help} Use --s3 --sample 0 to see placement without encoding. "
+        "Set LBX_S3_PREWARM=0 to model local variants generated on demand instead of during upload.",
     )
     library_arguments(estimate)
     estimate.add_argument("--s3", action="store_true", help="Split capacity between S3 and server disk, offline")
     estimate.add_argument(
         "--s3-min-size",
         metavar="PX|sources",
-        help="Put variants at or above PX in S3 (default 1600), 0 for all, sources for uploads only. Implies --s3",
+        help=f"Store bounds at or above PX in S3. Use any nonnegative integer (default {S3Layout.min_size}), "
+        "0 for all sizes or sources for uploads only. Implies --s3",
     )
     estimate.add_argument(
-        "--s3-cache-mib", metavar="MIB", help="Server cache budget for S3 images (default 10240). Implies --s3"
+        "--s3-cache-mib", metavar="MIB", help=f"Server cache budget for S3 images (default {cache_mib}). Implies --s3"
     )
     estimate.add_argument("--video", action="store_true", help="Plan videos only using ffprobe and FFmpeg")
     estimate.add_argument(
@@ -661,12 +674,19 @@ the master. Use lbx library add to register an existing library.""",
         description="Select a mounted master by local name or path to load its API key.\n"
         "On a standalone server, set LBX_API_KEY in the service environment.\n"
         "That server needs neither the master nor a local name.",
-        epilog="""With the master mounted
+        epilog=f"""With the master mounted
   lbx my-photos serve --data ./gallery
   lbx --root ./photos serve --data ./gallery
 
 With LBX_API_KEY set
-  lbx serve --data /srv/lbx/data""",
+  lbx serve --data /srv/lbx/data
+
+With LBX_S3_BUCKET set, uploads go to S3
+  LBX_S3_MIN_SIZE={S3Layout.min_size}    Store this pixel bound and larger ones in S3.
+                          Use 0 for all sizes or sources for uploads only.
+  LBX_S3_PREWARM=1        Prepare disk sizes on upload (default). Use 0 for
+                          generation on first request.
+  LBX_S3_CACHE_MIB={cache_mib}  Disk cache for S3 images. Use 0 to disable.""",
     )
     server.add_argument(
         "--data",
