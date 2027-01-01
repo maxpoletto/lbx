@@ -10,6 +10,7 @@ from werkzeug.serving import make_server
 
 from lbx.cli import initialize
 from lbx.library import scan
+from lbx.storage import S3Storage, storage_from_environment
 from lbx.util import read_json, write_json
 from lbx.web import create_app
 
@@ -122,6 +123,67 @@ def deployed(library, tmp_path):
         repo.upload(source_hash, io.BytesIO(path.read_bytes()), path.stat().st_size)
     repo.commit(snapshot, 0)
     return app, repo, snapshot
+
+
+@pytest.fixture
+def s3(monkeypatch):
+    boto3 = pytest.importorskip("boto3")
+    from botocore.exceptions import ClientError
+
+    objects = {}
+    calls = []
+
+    class FakeS3:
+        def head_object(self, *, Bucket, Key):
+            calls.append("HEAD")
+            if (Bucket, Key) not in objects:
+                raise ClientError({"Error": {"Code": "404"}}, "HeadObject")
+
+        def get_paginator(self, operation):
+            assert operation == "list_objects_v2"
+            return self
+
+        def paginate(self, *, Bucket, Prefix):
+            assert Prefix in ("archive/sources/", "archive/variants/v1/")
+            keys = [key for bucket, key in objects if bucket == Bucket and key.startswith(Prefix)]
+            for i in range(0, len(keys), 50):
+                calls.append("LIST")
+                yield {"Contents": [{"Key": key, "Size": len(objects[Bucket, key])} for key in keys[i : i + 50]]}
+
+        def delete_objects(self, *, Bucket, Delete):
+            calls.append("DELETE")
+            assert 1 <= len(Delete["Objects"]) <= 1000
+            for item in Delete["Objects"]:
+                assert item["Key"].startswith("archive/variants/v1/")
+                del objects[Bucket, item["Key"]]
+            return {}
+
+        def get_object(self, *, Bucket, Key):
+            calls.append("GET")
+            if (Bucket, Key) not in objects:
+                raise ClientError({"Error": {"Code": "NoSuchKey"}}, "GetObject")
+            return {"Body": io.BytesIO(objects[(Bucket, Key)])}
+
+        def upload_fileobj(self, stream, bucket, key):
+            calls.append("PUT")
+            objects[(bucket, key)] = stream.read()
+            stream.close()
+
+    client = FakeS3()
+    monkeypatch.setattr(boto3, "client", lambda *args, **kwargs: client)
+    storage = S3Storage("private-bucket", prefix="archive")
+    return storage, objects, calls
+
+
+@pytest.fixture
+def hybrid(tmp_path, s3, monkeypatch):
+    monkeypatch.setenv("LBX_S3_BUCKET", "private-bucket")
+    monkeypatch.setenv("LBX_S3_PREFIX", "archive")
+
+    def build():
+        return storage_from_environment(tmp_path / "server")
+
+    return build, s3[1], s3[2]
 
 
 def run_browser_test(app, script_name):

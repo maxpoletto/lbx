@@ -102,18 +102,39 @@ class S3Storage(Storage):
     def _key(self, key):
         return f"{self.prefix}/{key}" if self.prefix else key
 
+    def list_objects(self, directory):
+        """Stream keys relative to this library, without downloading objects."""
+        prefix = self._key(directory)
+        pages = self.client.get_paginator("list_objects_v2")
+        for page in pages.paginate(Bucket=self.bucket, Prefix=prefix):
+            for obj in page.get("Contents", ()):
+                key = obj["Key"]
+                if key.startswith(prefix):
+                    yield key.removeprefix(self._key("")), obj["Size"]
+
+    def delete_variants(self, keys):
+        """Delete one batch of generated images. S3 can return per-key errors on HTTP 200."""
+        if any(not key.startswith("variants/v1/") for key in keys):
+            raise LBXError("S3 cleanup only accepts variant keys")
+        objects = [{"Key": self._key(key)} for key in keys]
+        response = self.client.delete_objects(Bucket=self.bucket, Delete={"Objects": objects, "Quiet": True})
+        if errors := response.get("Errors"):
+            first = errors[0]
+            raise LBXError(
+                f"S3 could not delete {first['Key']} ({first['Code']}). "
+                "Other deletions may have succeeded. Run audit again."
+            )
+
     def missing_sources(self, hashes):
         from botocore.exceptions import ClientError
 
         # A single HEAD is cheaper for a small gallery in a large prefix.
         if len(hashes) < 64:
             return super().missing_sources(hashes)
-        missing = {self._key(source_key(sha)): sha for sha in hashes}
-        pages = self.client.get_paginator("list_objects_v2")
+        missing = {source_key(sha): sha for sha in hashes}
         try:
-            for page in pages.paginate(Bucket=self.bucket, Prefix=self._key("sources/")):
-                for obj in page.get("Contents", ()):
-                    missing.pop(obj["Key"], None)
+            for key, _ in self.list_objects("sources/"):
+                missing.pop(key, None)
                 if not missing:
                     break
         except ClientError as exc:
@@ -161,11 +182,11 @@ class S3Storage(Storage):
         self.client.upload_fileobj(stream, self.bucket, self._key(key))
 
 
-def storage_from_environment(data_dir):
-    data_dir = Path(data_dir)
+def s3_from_environment(data_dir=None):
+    """Omit the data directory for inspection without creating or trimming local storage."""
     bucket = os.getenv("LBX_S3_BUCKET")
     if not bucket:
-        return FilesystemStorage(data_dir / "objects")
+        return None
 
     layout = S3Layout.from_environment()
     return S3Storage(
@@ -174,6 +195,11 @@ def storage_from_environment(data_dir):
         prefix=os.getenv("LBX_S3_PREFIX", "lbx"),
         endpoint=os.getenv("LBX_S3_ENDPOINT"),
         region=os.getenv("AWS_DEFAULT_REGION"),
-        local=FilesystemStorage(data_dir / "objects"),
-        cache=DiskCache(data_dir / "s3-cache.sqlite3", layout.cache_bytes),
+        local=FilesystemStorage(data_dir / "objects") if data_dir else None,
+        cache=DiskCache(data_dir / "s3-cache.sqlite3", layout.cache_bytes) if data_dir else None,
     )
+
+
+def storage_from_environment(data_dir):
+    data_dir = Path(data_dir)
+    return s3_from_environment(data_dir) or FilesystemStorage(data_dir / "objects")

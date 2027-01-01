@@ -9,7 +9,7 @@ from conftest import connect_to_test_server, source_id
 from lbx.cli import main
 from lbx.images import SIZES, source_key, variant
 from lbx.progress import byte_size
-from lbx.storage import FilesystemStorage, S3Storage, storage_from_environment
+from lbx.storage import FilesystemStorage
 from lbx.util import LBXError, read_json, write_json
 from lbx.web import create_app
 
@@ -43,47 +43,6 @@ def test_filesystem_atomic_replace_and_containment(tmp_path):
     assert list((tmp_path / "sources/ab").iterdir()) == [tmp_path / "sources/ab/hash"]
     with pytest.raises(ValueError):
         storage.open("../../outside")
-
-
-@pytest.fixture
-def s3(monkeypatch):
-    boto3 = pytest.importorskip("boto3")
-    from botocore.exceptions import ClientError
-
-    objects = {}
-    calls = []
-
-    class FakeS3:
-        def head_object(self, *, Bucket, Key):
-            calls.append("HEAD")
-            if (Bucket, Key) not in objects:
-                raise ClientError({"Error": {"Code": "404"}}, "HeadObject")
-
-        def get_paginator(self, operation):
-            assert operation == "list_objects_v2"
-            return self
-
-        def paginate(self, *, Bucket, Prefix):
-            assert Prefix == "archive/sources/"
-            keys = [key for bucket, key in objects if bucket == Bucket and key.startswith(Prefix)]
-            for i in range(0, len(keys), 50):
-                calls.append("LIST")
-                yield {"Contents": [{"Key": key} for key in keys[i : i + 50]]}
-
-        def get_object(self, *, Bucket, Key):
-            calls.append("GET")
-            if (Bucket, Key) not in objects:
-                raise ClientError({"Error": {"Code": "NoSuchKey"}}, "GetObject")
-            return {"Body": io.BytesIO(objects[(Bucket, Key)])}
-
-        def upload_fileobj(self, stream, bucket, key):
-            calls.append("PUT")
-            objects[(bucket, key)] = stream.read()
-            stream.close()
-
-    monkeypatch.setattr(boto3, "client", lambda *args, **kwargs: FakeS3())
-    storage = S3Storage("private-bucket", prefix="archive")
-    return storage, objects, calls
 
 
 def test_s3_uses_identical_portable_keys(s3):
@@ -167,17 +126,6 @@ def test_s3_small_plans_and_restricted_buckets_use_head(s3, monkeypatch):
     calls.clear()
     assert storage.missing_sources({"abc"}) == {"abc"}
     assert calls == ["HEAD"]
-
-
-@pytest.fixture
-def hybrid(tmp_path, s3, monkeypatch):
-    monkeypatch.setenv("LBX_S3_BUCKET", "private-bucket")
-    monkeypatch.setenv("LBX_S3_PREFIX", "archive")
-
-    def build():
-        return storage_from_environment(tmp_path / "server")
-
-    return build, s3[1], s3[2]
 
 
 def upload_image(storage):

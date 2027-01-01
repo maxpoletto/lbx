@@ -4,10 +4,37 @@ import logging
 import sqlite3
 from contextlib import closing, contextmanager
 
+from .util import LBXError
+
 logger = logging.getLogger(__name__)
 
 
 class DiskCache:
+    @staticmethod
+    @contextmanager
+    def _existing(path, mode):
+        if path.is_symlink():
+            raise LBXError(f"Cannot audit a symlinked image cache: {path}")
+        uri = f"{path.resolve().as_uri()}?mode={mode}"
+        try:
+            with closing(sqlite3.connect(uri, uri=True)) as db, db:
+                yield db
+        except sqlite3.Error as exc:
+            raise LBXError(f"Cannot audit image cache {path}: {exc}") from exc
+
+    @classmethod
+    def entries(cls, path):
+        """Inspect the LRU without changing recency, imposing a budget or reading image data."""
+        if path.exists():
+            with cls._existing(path, "ro") as db:
+                yield from db.execute("SELECT key,size FROM recent")
+
+    @classmethod
+    def discard(cls, path, keys):
+        with cls._existing(path, "rw") as db:
+            db.executemany("DELETE FROM images WHERE key=?", ((key,) for key in keys))
+            db.executemany("DELETE FROM recent WHERE key=?", ((key,) for key in keys))
+
     def __init__(self, path, budget):
         self.path = path
         self.budget = budget
